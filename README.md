@@ -827,6 +827,29 @@ On load, the generator pipeline's background task calls `try_load_chunk` first. 
 
 `Chunk::is_dirty()` reports whether a chunk has unsaved changes. `Chunk::set` and `Chunk::set_state` track them for you; if you write the public `Chunk::states` array directly, call `Chunk::mark_dirty()` so the change is saved.
 
+## Meshing budget
+
+Chunk meshes are built on the main thread. When a whole region finishes loading at once (the initial load, or flying fast into unloaded terrain), thousands of chunks ask for a mesh in the same frame. `ChunkMeshBudget` bounds how many are built per frame; the rest wait in `PendingChunkMeshes` and are built on the following frames, nearest to the viewer first.
+
+```rust
+use voxel_framework::prelude::*;
+
+App::new()
+    .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
+    // Default is 64 meshes per frame.
+    .insert_resource(ChunkMeshBudget::new(32));
+```
+
+| Value | Effect |
+|---|---|
+| `ChunkMeshBudget::default()` | 64 meshes per frame |
+| `ChunkMeshBudget::new(n)` | `n` meshes per frame: lower means shorter frames and slower fill-in |
+| `ChunkMeshBudget::UNLIMITED` | Everything in the frame it was requested (the behavior before this budget existed) |
+
+Only chunks that reach the mesher count against the budget. All-air chunks and chunks that were unloaded meanwhile are skipped at a small fraction of the cost (up to 16 of them per unit of budget each frame). `PendingChunkMeshes::len()` tells how many chunks are still waiting, and `MeshSystems` is the system set to order after if you want to read it for the current frame.
+
+A voxel edit on a chunk border asks for two chunks to be remeshed. With a very small budget, or in the middle of a backlog, the two can be rebuilt on different frames.
+
 ## LOD System
 
 Chunks have two discrete detail levels driven by distance from the viewer. The `ChunkLod` component on each chunk entity tracks the current level and is updated every frame by `lod_update_system`.
@@ -957,7 +980,7 @@ app.insert_resource(PlacementConfig { cooldown: 0.5 });
 `LoadingPlugin` tracks the initial chunk load and emits two message types:
 
 - `LoadingProgress` — fired every frame while loading, carries `loaded`, `total`, and `progress` (0.0–1.0).
-- `WorldReady` — fired exactly once when all chunks within `load_distance` are loaded for the first time.
+- `WorldReady` — fired exactly once when all chunks within `load_distance` are loaded for the first time and none of them is still waiting for its mesh (see [Meshing budget](#meshing-budget)). `LoadingProgress::progress` can therefore sit at `1.0` for a few frames before `WorldReady` arrives.
 
 ```rust
 App::new()

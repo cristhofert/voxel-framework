@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ChunkMeshBudget` resource: bounds how many chunk meshes
+  `chunk_mesh_system` builds per frame (default 64). Requests beyond the
+  budget wait in the new `PendingChunkMeshes` resource and are processed on
+  the following frames, nearest to the viewer first. `MeshPlugin` installs
+  both. `ChunkMeshBudget::UNLIMITED` restores the previous behavior.
+- `MeshSystems` system set with the chunk meshing systems, to order game
+  systems after this frame's meshing.
+
+### Changed
+
+- Loading a region no longer builds every mesh in one frame. In a headless
+  measurement of the initial load of a solid terrain world (4,224 chunks,
+  dev profile) the longest frame went from about 800 ms to about 54 ms, and
+  the time until every mesh existed went from 2.4 s to 3.5 s. Terrain now
+  appears from the viewer outward over a few frames.
+- `WorldReady` is emitted once the initial region is loaded **and** no chunk
+  is waiting for its mesh, so a loading screen no longer disappears while
+  terrain is still popping in. `LoadingProgress` is unchanged.
+- `chunk_mesh_system` merges repeated requests for the same chunk in a frame,
+  keeps requests that arrive before the chunk material exists (they used to
+  be dropped), and no longer gathers neighbour borders for all-air chunks.
+
 ## [0.11.0] - 2026-11-28
 
 Version 0.10.5 was prepared but never published; its changes ship here.

@@ -51,11 +51,165 @@ pub struct EmptyMesh;
 #[derive(Resource, Default)]
 pub struct PendingNeighborRemesh(pub Vec<ChunkCoord>);
 
+// ─── ChunkMeshBudget ──────────────────────────────────────────────────────────
+
+/// Upper bound on how many chunks [`chunk_mesh_system`] meshes in one frame.
+///
+/// Building a mesh runs on the main thread. When a whole region finishes
+/// loading at once (the initial load, or a fast move into unloaded terrain)
+/// thousands of chunks ask for a mesh in the same frame; without a bound that
+/// frame takes as long as all of them together. With the budget, the excess
+/// waits in [`PendingChunkMeshes`] and is meshed on the following frames,
+/// nearest to the viewer first.
+///
+/// [`MeshPlugin`](crate::mesh::MeshPlugin) inserts the default. Insert your own
+/// value to trade load time against frame time:
+///
+/// ```rust,no_run
+/// use bevy::prelude::*;
+/// use voxel_framework::prelude::*;
+///
+/// App::new()
+///     .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
+///     // Smoother frames, slower fill-in.
+///     .insert_resource(ChunkMeshBudget::new(16));
+/// ```
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ChunkMeshBudget {
+    /// Meshes built per frame at most. `0` is treated as `1`, so meshing
+    /// always makes progress. Chunks that turn out to need no geometry (all
+    /// air, or no longer loaded) do not count.
+    pub max_chunks_per_frame: usize,
+}
+
+impl ChunkMeshBudget {
+    /// Default number of chunks meshed per frame.
+    pub const DEFAULT_MAX_CHUNKS_PER_FRAME: usize = 64;
+
+    /// How many chunks without geometry to build (all air, unloaded, or not
+    /// attached yet) may be visited for each unit of the budget. Those cost a
+    /// small fraction of a real mesh.
+    const CHEAP_CHUNKS_PER_MESH: usize = 16;
+
+    /// No bound: every requested chunk is meshed in the frame it was
+    /// requested, as before this budget existed.
+    pub const UNLIMITED: Self = Self {
+        max_chunks_per_frame: usize::MAX,
+    };
+
+    /// Meshes at most `max_chunks_per_frame` chunks per frame.
+    pub const fn new(max_chunks_per_frame: usize) -> Self {
+        Self {
+            max_chunks_per_frame,
+        }
+    }
+}
+
+impl Default for ChunkMeshBudget {
+    fn default() -> Self {
+        Self::new(Self::DEFAULT_MAX_CHUNKS_PER_FRAME)
+    }
+}
+
+// ─── PendingChunkMeshes ───────────────────────────────────────────────────────
+
+/// Chunks waiting for [`chunk_mesh_system`] to (re)build their mesh.
+///
+/// Every [`ChunkModified`] coord enters this queue once (duplicates are
+/// merged) and leaves it when the mesh system reaches it under
+/// [`ChunkMeshBudget`]. Neighbour remeshes staged by the mesh system are
+/// queued here as soon as they are flushed, so the queue is empty only when
+/// meshing has caught up, which is what [`loading_progress_system`](crate::world::loading::loading_progress_system)
+/// waits for before it reports the world ready.
+#[derive(Resource, Debug, Default)]
+pub struct PendingChunkMeshes {
+    order: Vec<ChunkCoord>,
+    queued: bevy::platform::collections::HashSet<ChunkCoord>,
+    /// Set while the mesh system cannot build anything (no chunk material).
+    stalled: bool,
+}
+
+impl PendingChunkMeshes {
+    /// Number of chunks waiting for a mesh.
+    pub fn len(&self) -> usize {
+        self.order.len()
+    }
+
+    /// `true` when no chunk is waiting for a mesh.
+    pub fn is_empty(&self) -> bool {
+        self.order.is_empty()
+    }
+
+    /// `true` while meshing cannot proceed because no chunk material exists
+    /// (for example a headless app with [`MeshPlugin`](crate::mesh::MeshPlugin)
+    /// but no render setup). Requests are kept, but nothing will consume them,
+    /// so callers waiting for the queue to drain should not wait.
+    pub fn is_stalled(&self) -> bool {
+        self.stalled
+    }
+
+    /// `true` if `coord` is waiting for a mesh.
+    pub fn contains(&self, coord: ChunkCoord) -> bool {
+        self.queued.contains(&coord)
+    }
+
+    /// Queues `coord` unless it is already waiting.
+    pub(crate) fn push(&mut self, coord: ChunkCoord) {
+        if self.queued.insert(coord) {
+            self.order.push(coord);
+        }
+    }
+
+    /// Orders the backlog nearest to `viewer` first.
+    ///
+    /// Skipped while everything fits in one frame (`len() <= max`): then the
+    /// chunks are processed in the order they were requested.
+    fn prioritize(&mut self, max: usize, viewer: Vec3) {
+        if self.order.len() <= max {
+            return;
+        }
+        let chunk_size = CHUNK_SIZE as f32;
+        let distance = |coord: &ChunkCoord| {
+            let center = coord.as_vec3() * chunk_size + Vec3::splat(chunk_size * 0.5);
+            center.distance_squared(viewer)
+        };
+        self.order
+            .sort_unstable_by(|a, b| distance(a).total_cmp(&distance(b)));
+    }
+
+    /// Keeps only the queued chunks for which `keep` returns `true`.
+    fn retain(&mut self, mut keep: impl FnMut(ChunkCoord) -> bool) {
+        let queued = &mut self.queued;
+        self.order.retain(|&coord| {
+            let kept = keep(coord);
+            if !kept {
+                queued.remove(&coord);
+            }
+            kept
+        });
+    }
+
+    /// Drops the first `count` chunks of the backlog: the ones just processed.
+    fn finish(&mut self, count: usize) {
+        for coord in self.order.drain(..count) {
+            self.queued.remove(&coord);
+        }
+    }
+}
+
 // ─── chunk_mesh_system ────────────────────────────────────────────────────────
 
 /// Regenerates the mesh for any chunk that received a [`ChunkModified`] message.
 ///
-/// For each modified coord this system:
+/// Requests are first merged into [`PendingChunkMeshes`]. Each frame at most
+/// [`ChunkMeshBudget::max_chunks_per_frame`] of them are processed, nearest to
+/// the viewer first; the rest wait for the following frames. This keeps a
+/// frame short when a whole region asks for meshes at once. Without a
+/// [`ChunkMeshBudget`] resource the default budget applies, and without a
+/// [`PendingChunkMeshes`] resource the backlog is kept inside the system.
+///
+/// For each processed coord this system:
 ///
 /// 1. Looks up the entity in [`ChunkManager`].
 /// 2. Fetches its [`Chunk<V>`] component.
@@ -68,8 +222,9 @@ pub struct PendingNeighborRemesh(pub Vec<ChunkCoord>);
 ///    `Mesh3d`, `MeshMaterial3d<StandardMaterial>` or `MeshMaterial3d<ChunkMaterial>`,
 ///    `Transform`, `Visibility`, AABB, [`ChunkRendered`], and [`ChunkLod`].
 ///
-/// If the chunk material has not yet been created (startup system hasn't run)
-/// or the entity no longer exists, the event is silently skipped.
+/// If the chunk material has not been created yet, requests stay queued and
+/// are processed once it exists. A request for a chunk that is no longer
+/// loaded is dropped.
 pub fn chunk_mesh_system<V: VoxelType>(
     mut commands: Commands,
     mut modified_reader: MessageReader<ChunkModified>,
@@ -84,13 +239,32 @@ pub fn chunk_mesh_system<V: VoxelType>(
         Option<&ChunkLod>,
         Has<EmptyMesh>,
     )>,
+    budget: Option<Res<ChunkMeshBudget>>,
+    shared_queue: Option<ResMut<PendingChunkMeshes>>,
+    mut local_queue: Local<PendingChunkMeshes>,
 ) {
+    crate::profile_span!("voxel::mesh::chunk_mesh");
+
+    // Merge this frame's requests into the backlog before anything can return
+    // early, so a request is never lost with its message.
+    let mut shared_queue = shared_queue;
+    let queue: &mut PendingChunkMeshes = match shared_queue.as_deref_mut() {
+        Some(queue) => queue,
+        None => &mut local_queue,
+    };
+    for &ChunkModified(coord) in modified_reader.read() {
+        queue.push(coord);
+    }
+
     // Determine which material path is active.
     // Custom (texture array) takes priority; fall back to StandardMaterial.
     let use_custom = chunk_material.custom.is_some();
     let has_material = chunk_material.custom.is_some() || chunk_material.standard.is_some();
+    queue.stalled = !has_material;
     if !has_material {
-        // Material not yet set up — skip until next frame.
+        // Material not set up: keep the requests for later, but forget the
+        // chunks that were unloaded meanwhile so the backlog stays bounded.
+        queue.retain(|coord| manager.is_loaded(coord));
         return;
     }
 
@@ -111,7 +285,23 @@ pub fn chunk_mesh_system<V: VoxelType>(
     // the opposite direction. The face convention pairs are (0,1), (2,3), (4,5),
     // so opposite = i ^ 1.
 
-    for &ChunkModified(coord) in modified_reader.read() {
+    let max_chunks = budget
+        .map(|budget| budget.max_chunks_per_frame)
+        .unwrap_or(ChunkMeshBudget::DEFAULT_MAX_CHUNKS_PER_FRAME)
+        .max(1);
+
+    // Chunks with nothing to mesh (unloaded, not attached yet, all air) cost
+    // very little, so they get a much larger allowance than real meshes.
+    let max_visited = max_chunks.saturating_mul(ChunkMeshBudget::CHEAP_CHUNKS_PER_MESH);
+
+    queue.prioritize(max_chunks, viewer.position);
+    let mut visited = 0;
+    let mut meshed = 0;
+
+    while visited < queue.order.len() && meshed < max_chunks && visited < max_visited {
+        let coord = queue.order[visited];
+        visited += 1;
+
         let Some(entity) = manager.get_entity(coord) else {
             // Entity not registered — task may have been cancelled or coord
             // arrived out of order; ignore.
@@ -124,41 +314,6 @@ pub fn chunk_mesh_system<V: VoxelType>(
             pending_neighbors.0.push(coord);
             continue;
         };
-
-        // Compute LOD from the chunk center to the viewer.
-        let chunk_center = coord.as_vec3() * chunk_size_f + Vec3::splat(chunk_size_f * 0.5);
-        let lod = compute_lod(chunk_center, viewer.position);
-        let lod_step = lod_to_step(lod);
-
-        // Clamp the step to the minimum among this chunk and all loaded neighbors
-        // to prevent border cracks when adjacent chunks have finer LOD levels.
-        let effective_step = {
-            let mut min_step = lod_step;
-            for &offset in &NEIGHBOR_OFFSETS {
-                let neighbor_coord = coord + offset;
-                if let Some(neighbor_entity) = manager.get_entity(neighbor_coord) {
-                    if let Ok((_, _, Some(neighbor_lod), _)) = chunks.get(neighbor_entity) {
-                        let neighbor_step = lod_to_step(neighbor_lod.0);
-                        min_step = min_step.min(neighbor_step);
-                    }
-                }
-            }
-            min_step
-        };
-
-        // Build ChunkNeighbors from the six adjacent loaded chunks.
-        let mut neighbors = ChunkNeighbors::<V>::default();
-        for (face_index, &offset) in NEIGHBOR_OFFSETS.iter().enumerate() {
-            let neighbor_coord = coord + offset;
-            if let Some(neighbor_entity) = manager.get_entity(neighbor_coord) {
-                if let Ok((neighbor_chunk, _, _, _)) = chunks.get(neighbor_entity) {
-                    // The face of the neighbor that is adjacent to our face_index
-                    // is the opposite direction: face_index ^ 1.
-                    let opposite_face = face_index ^ 1;
-                    neighbors.faces[face_index] = Some(neighbor_chunk.border_slice(opposite_face));
-                }
-            }
-        }
 
         // Helper: remove all material-related render components from an entity.
         // Both MeshMaterial3d variants must be removed regardless of which path
@@ -202,7 +357,43 @@ pub fn chunk_mesh_system<V: VoxelType>(
             continue;
         }
 
+        // Compute LOD from the chunk center to the viewer.
+        let chunk_center = coord.as_vec3() * chunk_size_f + Vec3::splat(chunk_size_f * 0.5);
+        let lod = compute_lod(chunk_center, viewer.position);
+        let lod_step = lod_to_step(lod);
+
+        // Clamp the step to the minimum among this chunk and all loaded neighbors
+        // to prevent border cracks when adjacent chunks have finer LOD levels.
+        let effective_step = {
+            let mut min_step = lod_step;
+            for &offset in &NEIGHBOR_OFFSETS {
+                let neighbor_coord = coord + offset;
+                if let Some(neighbor_entity) = manager.get_entity(neighbor_coord) {
+                    if let Ok((_, _, Some(neighbor_lod), _)) = chunks.get(neighbor_entity) {
+                        let neighbor_step = lod_to_step(neighbor_lod.0);
+                        min_step = min_step.min(neighbor_step);
+                    }
+                }
+            }
+            min_step
+        };
+
+        // Build ChunkNeighbors from the six adjacent loaded chunks.
+        let mut neighbors = ChunkNeighbors::<V>::default();
+        for (face_index, &offset) in NEIGHBOR_OFFSETS.iter().enumerate() {
+            let neighbor_coord = coord + offset;
+            if let Some(neighbor_entity) = manager.get_entity(neighbor_coord) {
+                if let Ok((neighbor_chunk, _, _, _)) = chunks.get(neighbor_entity) {
+                    // The face of the neighbor that is adjacent to our face_index
+                    // is the opposite direction: face_index ^ 1.
+                    let opposite_face = face_index ^ 1;
+                    neighbors.faces[face_index] = Some(neighbor_chunk.border_slice(opposite_face));
+                }
+            }
+        }
+
         // Run the neighbor-aware greedy mesher at the effective LOD step.
+        meshed += 1;
         let new_mesh = generate_chunk_mesh_with_neighbors(chunk, &neighbors, effective_step);
 
         if new_mesh.count_vertices() == 0 {
@@ -301,6 +492,8 @@ pub fn chunk_mesh_system<V: VoxelType>(
             }
         }
     }
+
+    queue.finish(visited);
 }
 
 // ─── flush_neighbor_remesh_system ────────────────────────────────────────────
@@ -316,12 +509,21 @@ pub fn chunk_mesh_system<V: VoxelType>(
 /// By staging neighbor coords in [`PendingNeighborRemesh`] and draining them
 /// here — after `chunk_mesh_system` has finished — we keep the two accesses in
 /// separate systems, which Bevy schedules sequentially via `.after()`.
+///
+/// The coords are also added to [`PendingChunkMeshes`] right away. The mesh
+/// system would queue them from the messages on the next frame anyway; doing
+/// it here keeps the queue non-empty in between, so a system that waits for an
+/// empty queue does not see a false "meshing done".
 pub fn flush_neighbor_remesh_system(
     mut pending: ResMut<PendingNeighborRemesh>,
     mut modified_writer: MessageWriter<ChunkModified>,
+    mut queue: Option<ResMut<PendingChunkMeshes>>,
 ) {
     for coord in pending.0.drain(..) {
         modified_writer.write(ChunkModified(coord));
+        if let Some(queue) = queue.as_deref_mut() {
+            queue.push(coord);
+        }
     }
 }
 
@@ -447,6 +649,7 @@ pub fn chunk_despawn_system<V: VoxelType>(
 mod tests {
     use super::*;
     use crate::chunk::persistence as chunk_persistence;
+    use crate::mesh::MeshPlugin;
     use crate::test_support::{filled_chunk, world_with_chunks};
     use crate::voxel::DefaultVoxel;
     use bevy::ecs::message::Messages;
@@ -461,6 +664,7 @@ mod tests {
         world.init_resource::<Messages<ChunkModified>>();
         world.init_resource::<Messages<ChunkUnloadRequest>>();
         world.init_resource::<PendingNeighborRemesh>();
+        world.init_resource::<PendingChunkMeshes>();
         world.init_resource::<ViewerPosition>();
         world.init_resource::<Assets<Mesh>>();
         let mut materials = Assets::<StandardMaterial>::default();
@@ -524,6 +728,255 @@ mod tests {
         let mut chunk = Chunk::<V>::new();
         chunk.set(8, 8, 8, DefaultVoxel::Rock);
         chunk
+    }
+
+    // ── mesh budget ──────────────────────────────────────────────────────────
+
+    /// Five single-voxel chunks in a row along +X, far enough apart that they
+    /// are not neighbours of each other.
+    fn row_coords() -> [IVec3; 5] {
+        [0, 2, 4, 6, 8].map(|x| IVec3::new(x, 0, 0))
+    }
+
+    fn row_world() -> World {
+        mesh_world(row_coords().map(|coord| (coord, single_voxel_chunk())))
+    }
+
+    fn meshed(world: &World) -> Vec<IVec3> {
+        row_coords()
+            .into_iter()
+            .filter(|&coord| world.entity(entity_at(world, coord)).contains::<Mesh3d>())
+            .collect()
+    }
+
+    #[test]
+    fn budget_bounds_the_meshes_built_in_one_frame() {
+        let mut world = row_world();
+        world.insert_resource(ChunkMeshBudget::new(2));
+        for coord in row_coords() {
+            modify(&mut world, coord);
+        }
+
+        run_mesh(&mut world);
+        assert_eq!(meshed(&world).len(), 2);
+        assert_eq!(world.resource::<PendingChunkMeshes>().len(), 3);
+
+        clear_modified(&mut world);
+        run_mesh(&mut world);
+        assert_eq!(meshed(&world).len(), 4);
+        run_mesh(&mut world);
+        assert_eq!(meshed(&world).len(), 5);
+        assert!(world.resource::<PendingChunkMeshes>().is_empty());
+    }
+
+    #[test]
+    fn budget_meshes_the_chunks_nearest_to_the_viewer_first() {
+        let mut world = row_world();
+        world.insert_resource(ChunkMeshBudget::new(1));
+        // Viewer inside the chunk at x = 6.
+        world.resource_mut::<ViewerPosition>().position = Vec3::new(6.5 * 16.0, 8.0, 8.0);
+        for coord in row_coords() {
+            modify(&mut world, coord);
+        }
+
+        run_mesh(&mut world);
+        assert_eq!(meshed(&world), vec![IVec3::new(6, 0, 0)]);
+
+        clear_modified(&mut world);
+        run_mesh(&mut world);
+        run_mesh(&mut world);
+        assert_eq!(
+            meshed(&world),
+            vec![
+                IVec3::new(4, 0, 0),
+                IVec3::new(6, 0, 0),
+                IVec3::new(8, 0, 0)
+            ]
+        );
+    }
+
+    #[test]
+    fn repeated_requests_for_a_chunk_are_queued_once() {
+        let mut world = row_world();
+        world.insert_resource(ChunkMeshBudget::new(1));
+        let far = IVec3::new(8, 0, 0);
+        for _ in 0..3 {
+            modify(&mut world, far);
+        }
+        modify(&mut world, IVec3::ZERO);
+
+        run_mesh(&mut world);
+
+        let pending = world.resource::<PendingChunkMeshes>();
+        assert_eq!(pending.len(), 1);
+        assert!(pending.contains(far));
+    }
+
+    #[test]
+    fn zero_budget_still_makes_progress() {
+        let mut world = row_world();
+        world.insert_resource(ChunkMeshBudget::new(0));
+        modify(&mut world, IVec3::ZERO);
+        modify(&mut world, IVec3::new(2, 0, 0));
+
+        run_mesh(&mut world);
+
+        assert_eq!(meshed(&world).len(), 1);
+    }
+
+    #[test]
+    fn unlimited_budget_meshes_everything_at_once() {
+        // More chunks than the default budget, so the default would stop early.
+        let count = ChunkMeshBudget::DEFAULT_MAX_CHUNKS_PER_FRAME as i32 + 6;
+        let coords: Vec<IVec3> = (0..count).map(|i| IVec3::new(i * 2, 0, 0)).collect();
+        let mut world = mesh_world(coords.iter().map(|&c| (c, single_voxel_chunk())));
+        world.insert_resource(ChunkMeshBudget::UNLIMITED);
+        for &coord in &coords {
+            modify(&mut world, coord);
+        }
+
+        run_mesh(&mut world);
+
+        let meshed = coords
+            .iter()
+            .filter(|&&c| world.entity(entity_at(&world, c)).contains::<Mesh3d>())
+            .count();
+        assert_eq!(meshed, coords.len());
+        assert!(world.resource::<PendingChunkMeshes>().is_empty());
+    }
+
+    #[test]
+    fn chunks_without_geometry_do_not_use_the_budget() {
+        // Three all-air chunks and one unloaded coord nearer to the viewer
+        // than the only chunk with geometry.
+        let air = [1, 2, 3].map(|x| IVec3::new(x, 0, 0));
+        let solid = IVec3::new(9, 0, 0);
+        let unloaded = IVec3::new(0, 5, 0);
+        let mut world = mesh_world(
+            air.map(|c| (c, Chunk::<V>::new()))
+                .into_iter()
+                .chain([(solid, single_voxel_chunk())]),
+        );
+        world.insert_resource(ChunkMeshBudget::new(1));
+        for coord in air.into_iter().chain([unloaded, solid]) {
+            modify(&mut world, coord);
+        }
+
+        run_mesh(&mut world);
+
+        assert!(
+            world.entity(entity_at(&world, solid)).contains::<Mesh3d>(),
+            "the one real mesh must fit in a budget of one"
+        );
+        let pending = world.resource::<PendingChunkMeshes>();
+        assert!(pending.is_empty());
+        assert!(!pending.contains(unloaded), "unloaded coords are dropped");
+    }
+
+    #[test]
+    fn neighbour_remeshes_are_queued_as_soon_as_they_are_flushed() {
+        let a = IVec3::ZERO;
+        let b = IVec3::new(1, 0, 0);
+        let mut world = mesh_world([(a, single_voxel_chunk()), (b, single_voxel_chunk())]);
+        modify(&mut world, a);
+        run_mesh(&mut world);
+        assert!(world.resource::<PendingChunkMeshes>().is_empty());
+
+        world
+            .run_system_once(flush_neighbor_remesh_system)
+            .expect("flush_neighbor_remesh_system should run");
+
+        // `a` just got its first mesh, so its neighbour `b` needs a remesh.
+        // It must already be visible as pending, not only next frame.
+        assert!(world.resource::<PendingChunkMeshes>().contains(b));
+    }
+
+    #[test]
+    fn queue_reports_stalled_and_forgets_unloaded_chunks_without_a_material() {
+        let mut world = row_world();
+        world.insert_resource(ChunkMaterialHandle::default());
+        let unloaded = IVec3::new(0, 7, 0);
+        modify(&mut world, IVec3::ZERO);
+        modify(&mut world, unloaded);
+
+        run_mesh(&mut world);
+
+        let pending = world.resource::<PendingChunkMeshes>();
+        assert!(pending.is_stalled());
+        assert!(pending.contains(IVec3::ZERO));
+        assert!(!pending.contains(unloaded));
+    }
+
+    #[test]
+    fn requests_made_before_the_material_exists_are_kept() {
+        let mut world = row_world();
+        let material = world.remove_resource::<ChunkMaterialHandle>().unwrap();
+        world.insert_resource(ChunkMaterialHandle::default());
+        modify(&mut world, IVec3::ZERO);
+
+        run_mesh(&mut world);
+        assert!(meshed(&world).is_empty());
+        // The message is gone by the time the material is ready.
+        clear_modified(&mut world);
+        world.insert_resource(material);
+
+        run_mesh(&mut world);
+        assert_eq!(meshed(&world), vec![IVec3::ZERO]);
+        assert!(!world.resource::<PendingChunkMeshes>().is_stalled());
+    }
+
+    #[test]
+    fn system_works_without_the_budget_and_queue_resources() {
+        // A game that registers the system by hand, without `MeshPlugin`.
+        let mut app = App::new();
+        app.add_message::<ChunkModified>();
+        app.init_resource::<PendingNeighborRemesh>();
+        app.init_resource::<ViewerPosition>();
+        app.init_resource::<Assets<Mesh>>();
+        let mut materials = Assets::<StandardMaterial>::default();
+        let standard = materials.add(StandardMaterial::default());
+        app.insert_resource(materials);
+        app.insert_resource(ChunkMaterialHandle {
+            standard: Some(standard),
+            custom: None,
+        });
+        let mut manager = ChunkManager::default();
+        let mut entities = Vec::new();
+        for i in 0..(ChunkMeshBudget::DEFAULT_MAX_CHUNKS_PER_FRAME as i32 + 3) {
+            let coord = IVec3::new(i * 2, 0, 0);
+            let entity = app.world_mut().spawn(single_voxel_chunk()).id();
+            manager.register(coord, entity);
+            entities.push((coord, entity));
+        }
+        app.insert_resource(manager);
+        app.add_systems(Update, chunk_mesh_system::<V>);
+        for &(coord, _) in &entities {
+            app.world_mut().write_message(ChunkModified(coord));
+        }
+        let meshed = |app: &App| {
+            entities
+                .iter()
+                .filter(|(_, entity)| app.world().entity(*entity).contains::<Mesh3d>())
+                .count()
+        };
+
+        app.update();
+        assert_eq!(meshed(&app), ChunkMeshBudget::DEFAULT_MAX_CHUNKS_PER_FRAME);
+
+        // The backlog survives between frames without a queue resource.
+        app.update();
+        assert_eq!(meshed(&app), entities.len());
+    }
+
+    #[test]
+    fn mesh_plugin_installs_the_budget_and_the_queue() {
+        let mut app = App::new();
+        app.add_plugins(MeshPlugin::<V>::new());
+        assert_eq!(
+            *app.world().resource::<ChunkMeshBudget>(),
+            ChunkMeshBudget::default()
+        );
+        assert!(app.world().resource::<PendingChunkMeshes>().is_empty());
     }
 
     // ── chunk_mesh_system ────────────────────────────────────────────────────

@@ -56,6 +56,7 @@ use bevy::prelude::*;
 
 use crate::chunk::{CHUNK_SIZE, VOXEL_SIZE};
 use crate::generator::GeneratorSystems;
+use crate::mesh::{MeshSystems, PendingChunkMeshes};
 
 use super::ChunkManager;
 
@@ -94,7 +95,11 @@ pub struct LoadingProgress {
 /// One-shot signal emitted when the initial chunk sphere is fully loaded.
 ///
 /// [`loading_progress_system`] emits this message exactly once, on the first
-/// frame that [`LoadingProgress::progress`] reaches `1.0`. After it fires,
+/// frame that [`LoadingProgress::progress`] has reached `1.0` and no chunk is
+/// still waiting for its mesh (see [`PendingChunkMeshes`]). Without
+/// [`MeshPlugin`](crate::mesh::MeshPlugin) there is no mesh queue and only the
+/// progress counts; the same applies while the queue is stalled because no
+/// chunk material exists. After it fires,
 /// [`WorldLoadingState::ready`] is set to `true` and the progress system
 /// becomes a no-op — no further [`LoadingProgress`] or `WorldReady` messages
 /// are written.
@@ -197,6 +202,7 @@ pub fn loading_progress_system(
     mut loading_state: ResMut<WorldLoadingState>,
     mut progress_writer: MessageWriter<LoadingProgress>,
     mut ready_writer: MessageWriter<WorldReady>,
+    pending_meshes: Option<Res<PendingChunkMeshes>>,
 ) {
     // Compute the expected chunk count once.
     if loading_state.expected == 0 {
@@ -219,7 +225,13 @@ pub fn loading_progress_system(
         progress,
     });
 
-    if progress >= 1.0 {
+    // Chunks are meshed a bounded number per frame, so the last ones to load
+    // can still be waiting for geometry. The world is ready once they have it.
+    // A stalled queue (no chunk material) will never drain, so do not wait.
+    let meshing_done =
+        pending_meshes.is_none_or(|pending| pending.is_empty() || pending.is_stalled());
+
+    if progress >= 1.0 && meshing_done {
         ready_writer.write(WorldReady);
         loading_state.ready = true;
     }
@@ -233,7 +245,8 @@ pub fn loading_progress_system(
 ///
 /// - [`WorldLoadingState`] resource (via `init_resource`).
 /// - [`LoadingProgress`] and [`WorldReady`] messages.
-/// - [`loading_progress_system`] scheduled in [`Update`] after [`GeneratorSystems`].
+/// - [`loading_progress_system`] scheduled in [`Update`] after [`GeneratorSystems`]
+///   and [`MeshSystems`].
 ///
 /// Must be used together with [`super::WorldPlugin`], which provides the
 /// [`ChunkManager`] resource this plugin reads.
@@ -262,7 +275,12 @@ impl Plugin for LoadingPlugin {
         app.init_resource::<WorldLoadingState>();
         app.add_message::<LoadingProgress>();
         app.add_message::<WorldReady>();
-        app.add_systems(Update, loading_progress_system.after(GeneratorSystems));
+        app.add_systems(
+            Update,
+            loading_progress_system
+                .after(GeneratorSystems)
+                .after(MeshSystems),
+        );
     }
 }
 
@@ -299,6 +317,135 @@ mod tests {
         assert_eq!(progress, 1.0);
         // Simulate the ready trigger.
         assert!(progress >= 1.0);
+    }
+
+    use bevy::ecs::message::Messages;
+    use bevy::ecs::system::RunSystemOnce;
+
+    /// World whose initial sphere is a single chunk, already loaded.
+    fn fully_loaded_world() -> World {
+        let mut world = World::new();
+        let mut manager = ChunkManager::new(0.0, 0.0);
+        let entity = world.spawn_empty().id();
+        manager.register(IVec3::ZERO, entity);
+        world.insert_resource(manager);
+        world.init_resource::<WorldLoadingState>();
+        world.init_resource::<Messages<LoadingProgress>>();
+        world.init_resource::<Messages<WorldReady>>();
+        world
+    }
+
+    fn run_loading(world: &mut World) {
+        world
+            .run_system_once(loading_progress_system)
+            .expect("loading_progress_system should run");
+    }
+
+    fn ready_count(world: &World) -> usize {
+        world.resource::<Messages<WorldReady>>().len()
+    }
+
+    #[test]
+    fn world_is_ready_when_loaded_and_there_is_no_mesh_queue() {
+        let mut world = fully_loaded_world();
+
+        run_loading(&mut world);
+
+        assert_eq!(ready_count(&world), 1);
+        assert!(world.resource::<WorldLoadingState>().ready);
+    }
+
+    #[test]
+    fn world_ready_waits_for_pending_chunk_meshes() {
+        let mut world = fully_loaded_world();
+        let mut pending = PendingChunkMeshes::default();
+        pending.push(IVec3::ZERO);
+        world.insert_resource(pending);
+
+        run_loading(&mut world);
+        assert_eq!(ready_count(&world), 0, "a chunk still has no mesh");
+        assert!(!world.resource::<WorldLoadingState>().ready);
+        let progress = world
+            .resource::<Messages<LoadingProgress>>()
+            .iter_current_update_messages()
+            .last()
+            .map(|message| message.progress);
+        assert_eq!(progress, Some(1.0), "loading itself is complete");
+
+        world.insert_resource(PendingChunkMeshes::default());
+        run_loading(&mut world);
+        assert_eq!(ready_count(&world), 1);
+    }
+
+    #[test]
+    fn world_ready_does_not_wait_for_a_stalled_mesh_queue() {
+        use crate::mesh::chunk_mesh_system;
+        use crate::render::material::ChunkMaterialHandle;
+        use crate::voxel::DefaultVoxel;
+        use crate::world::{ChunkModified, ViewerPosition};
+
+        // MeshPlugin-like setup with no chunk material: nothing can be meshed.
+        let mut world = fully_loaded_world();
+        world.init_resource::<Messages<ChunkModified>>();
+        world.init_resource::<crate::mesh::PendingNeighborRemesh>();
+        world.init_resource::<PendingChunkMeshes>();
+        world.init_resource::<ViewerPosition>();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<ChunkMaterialHandle>();
+        world.write_message(ChunkModified(IVec3::ZERO));
+        world
+            .run_system_once(chunk_mesh_system::<DefaultVoxel>)
+            .expect("chunk_mesh_system should run");
+        assert!(!world.resource::<PendingChunkMeshes>().is_empty());
+
+        run_loading(&mut world);
+
+        assert_eq!(ready_count(&world), 1);
+    }
+
+    #[test]
+    fn world_ready_is_evaluated_after_this_frame_meshing() {
+        use crate::chunk::Chunk;
+        use crate::mesh::{ChunkMeshBudget, MeshPlugin};
+        use crate::render::material::ChunkMaterialHandle;
+        use crate::voxel::DefaultVoxel;
+        use crate::world::{ChunkModified, ChunkUnloadRequest, ViewerPosition};
+
+        let mut app = App::new();
+        app.add_message::<ChunkModified>();
+        app.add_message::<ChunkUnloadRequest>();
+        app.init_resource::<ViewerPosition>();
+        app.init_resource::<Assets<Mesh>>();
+        let mut materials = Assets::<StandardMaterial>::default();
+        let standard = materials.add(StandardMaterial::default());
+        app.insert_resource(materials);
+        app.insert_resource(ChunkMaterialHandle {
+            standard: Some(standard),
+            custom: None,
+        });
+        // Two loaded chunks with geometry, far apart, in a one-chunk region.
+        let mut manager = ChunkManager::new(0.0, 0.0);
+        let coords = [IVec3::ZERO, IVec3::new(5, 0, 0)];
+        for coord in coords {
+            let mut chunk = Chunk::<DefaultVoxel>::new();
+            chunk.set(8, 8, 8, DefaultVoxel::Rock);
+            let entity = app.world_mut().spawn(chunk).id();
+            manager.register(coord, entity);
+        }
+        app.insert_resource(manager);
+        app.add_plugins((MeshPlugin::<DefaultVoxel>::new(), LoadingPlugin));
+        app.insert_resource(ChunkMeshBudget::new(1));
+        for coord in coords {
+            app.world_mut().write_message(ChunkModified(coord));
+        }
+
+        // Frame 1 meshes one chunk; the other is still queued when the loading
+        // system looks, because it runs after the mesh system.
+        app.update();
+        assert!(!app.world().resource::<WorldLoadingState>().ready);
+
+        app.update();
+        assert!(app.world().resource::<WorldLoadingState>().ready);
     }
 
     #[test]
