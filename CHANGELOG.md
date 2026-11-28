@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-11-28
+
+### Upgrading from 0.11.0
+
+- Meshes for a freshly loaded region are built over several frames (64 per
+  frame by default) instead of all in the frame the chunks arrive. Insert
+  `ChunkMeshBudget::UNLIMITED` to keep the old one-frame behavior, or
+  `ChunkMeshBudget::new(n)` to tune it.
+- `WorldReady` arrives later than before: after the initial region is loaded
+  and its meshes are built. `LoadingProgress::progress` can be `1.0` for a few
+  frames first. Code that hides a loading screen on `WorldReady` needs no
+  change.
+
 ### Added
 
 - `ChunkMeshBudget` resource: bounds how many chunk meshes
