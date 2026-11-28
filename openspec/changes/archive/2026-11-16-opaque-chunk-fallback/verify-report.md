@@ -18,7 +18,7 @@ Normal cargo test linking and two intermediate low-memory attempts were interrup
 - Checked docs/multiplayer-readiness.md; no affected rendering invariant found.
 - No integration-test or graphical executable run; the library harness is the reported regression scope.
 ## Limitations
-No native screenshot comparison or downstream Astrohabita dependency change.
+No native screenshot comparison or downstream dependency change.
 The source-level defect and headless material regression do not prove the sole cause of every reported missing face.
 OpenSpec CLI and SDD skills are not installed in this environment; the documented repository artifact workflow is followed directly.
 Engram lookup for voxel-framework failed with unknown_project; no memory write or cross-project fallback was attempted.
