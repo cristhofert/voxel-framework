@@ -27,5 +27,5 @@ Key mental model: implement (or use the built-in `DefaultVoxel`) the `VoxelType`
 
 ## Optional
 
-- [CLAUDE.md](./CLAUDE.md): For agents working ON the crate itself (repo workflow, architecture, SDD) — not for consumers.
+- [AGENTS.md § Working on the crate itself](./AGENTS.md#working-on-the-crate-itself): For agents working ON the crate itself (repo workflow, architecture, SDD) — not for consumers.
 - [CHANGELOG.md](./CHANGELOG.md): Version history and public-API changes.
