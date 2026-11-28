@@ -135,4 +135,4 @@ At the start of a session, list open requests:
 gh issue list --label game-request --state open
 ```
 
-Evaluate each against CONTRACT.md. Implement it as a generic feature, never game-specific. When done, close it with a comment describing the new public API. If it breaks the contract, comment why and label it wontfix.
+Evaluate each one. Implement it as a generic feature, never game-specific. When done, close it with a comment describing the new public API. If it cannot be done as a generic feature, comment why and label it wontfix.
