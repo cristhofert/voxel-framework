@@ -6,13 +6,14 @@ non-obvious runtime contracts. For the deep API, read the rustdoc
 (`cargo doc --open`) and the [README](./README.md).
 
 > Not building a game *with* the crate but working *on* the crate itself?
-> See [`CLAUDE.md`](./CLAUDE.md) instead — that covers the repo's own workflow.
+> See [`CONTRIBUTING.md`](./CONTRIBUTING.md) instead — that covers the repo's own
+> workflow. It lives in the repository and is not part of the published crate.
 
 ---
 
 ## Stability & scope
 
-`voxel-framework` 0.10 is the current package line intended for real Bevy
+`voxel-framework` 0.11 is the current package line intended for real Bevy
 consumer crates, examples, and experiments. It targets Bevy 0.18 and Rust MSRV
 1.89 (Bevy 0.18.1 requires 1.89.0). Treat it as useful but pre-1.0: public APIs
 and the local persistence format may still change across 0.x minor releases.

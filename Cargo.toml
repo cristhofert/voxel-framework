@@ -24,6 +24,7 @@ exclude = [
     "Cargo.toml.orig",
     "worlds/**",
     "CLAUDE.md",
+    "CONTRIBUTING.md",
     "docs/sdd/**",
 ]
 
