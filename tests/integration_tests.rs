@@ -714,3 +714,173 @@ fn chunk_lifecycle_generate_modify_autosave_and_reload_from_disk() {
         Some(DefaultVoxel::IronOre)
     );
 }
+
+// ── 8. Initial load pacing probe ─────────────────────────────────────────────
+
+mod load_pacing_probe {
+    //! Probe: how long do single updates take while the initial region loads?
+    //!
+    //! Ignored by default. Run with:
+    //! `cargo test --test integration_tests load_pacing -- --ignored --nocapture`
+
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    use bevy::prelude::*;
+    use voxel_framework::generator::terrain::{TerrainConfig, TerrainGenerator};
+    use voxel_framework::generator::{GeneratorPlugin, GeneratorResource};
+    use voxel_framework::mesh::{ChunkMeshBudget, MeshPlugin, PendingChunkMeshes};
+    use voxel_framework::render::material::ChunkMaterialHandle;
+    use voxel_framework::voxel::{DefaultTerrainVoxel, DefaultVoxel, VoxelType};
+    use voxel_framework::world::{ChunkManager, OcclusionPlugin, WorldConfig, WorldPlugin};
+
+    #[derive(Clone, Copy, Debug)]
+    struct Variant {
+        name: &'static str,
+        mesh: bool,
+        occlusion: bool,
+        budget: Option<usize>,
+    }
+
+    fn build<V: VoxelType>(
+        load_distance: f32,
+        variant: Variant,
+        generator: GeneratorResource<V>,
+    ) -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.insert_resource(ChunkManager::new(load_distance, load_distance + 60.0));
+        app.add_plugins(WorldPlugin);
+        app.insert_resource(generator);
+        app.add_plugins(GeneratorPlugin::<V>::new());
+        if variant.mesh {
+            app.init_resource::<Assets<Mesh>>();
+            let mut materials = Assets::<StandardMaterial>::default();
+            let standard = materials.add(StandardMaterial::default());
+            app.insert_resource(materials);
+            app.insert_resource(ChunkMaterialHandle {
+                standard: Some(standard),
+                custom: None,
+            });
+            app.add_plugins(MeshPlugin::<V>::new());
+            app.insert_resource(match variant.budget {
+                Some(max) => ChunkMeshBudget::new(max),
+                None => ChunkMeshBudget::UNLIMITED,
+            });
+        }
+        if variant.occlusion {
+            app.add_plugins(OcclusionPlugin::<V>::new());
+        }
+        app
+    }
+
+    fn probe<V: VoxelType>(
+        world: &str,
+        load_distance: f32,
+        variant: Variant,
+        generator: GeneratorResource<V>,
+    ) {
+        let mut app = build(load_distance, variant, generator);
+        let mut frames: Vec<(Duration, usize)> = Vec::new();
+        let started = Instant::now();
+        let mut idle = 0;
+        let mut last_loaded = 0;
+
+        while started.elapsed() < Duration::from_secs(120) && idle < 60 {
+            let t = Instant::now();
+            app.update();
+            let dt = t.elapsed();
+            let manager = app.world().resource::<ChunkManager>();
+            let loaded = manager.loaded_count();
+            let pending = manager.pending_count();
+            frames.push((dt, loaded - last_loaded));
+            let queued = app
+                .world()
+                .get_resource::<PendingChunkMeshes>()
+                .map_or(0, |queue| queue.len());
+            if loaded == last_loaded && pending == 0 && queued == 0 {
+                idle += 1;
+            } else {
+                idle = 0;
+            }
+            last_loaded = loaded;
+            // Roughly a 60 Hz frame: give background tasks time to finish.
+            if dt < Duration::from_millis(16) {
+                std::thread::sleep(Duration::from_millis(16) - dt);
+            }
+        }
+
+        let total: Duration = frames.iter().map(|f| f.0).sum();
+        let max = frames.iter().map(|f| f.0).max().unwrap_or_default();
+        let over = |ms: u64| {
+            let slow: Vec<_> = frames
+                .iter()
+                .filter(|f| f.0 > Duration::from_millis(ms))
+                .collect();
+            (slow.len(), slow.iter().map(|f| f.0).sum::<Duration>())
+        };
+        let (n50, t50) = over(50);
+        let (n250, t250) = over(250);
+        let max_batch = frames.iter().map(|f| f.1).max().unwrap_or(0);
+        let mut sorted: Vec<_> = frames.iter().map(|f| f.0).collect();
+        sorted.sort();
+        let p95 = sorted[(sorted.len() * 95 / 100).min(sorted.len() - 1)];
+        let mut worst: Vec<_> = frames.iter().enumerate().collect();
+        worst.sort_by_key(|(_, f)| std::cmp::Reverse(f.0));
+        let worst: Vec<String> = worst
+            .iter()
+            .take(5)
+            .map(|(i, f)| format!("#{i}:{:.0}ms/{}ch", f.0.as_secs_f64() * 1000.0, f.1))
+            .collect();
+
+        let meshed = app.world_mut().query::<&Mesh3d>().iter(app.world()).count();
+        println!(
+            "PROBE {world} meshed={meshed} dist={load_distance} {:<14} loaded={last_loaded} frames={} wall={:.1}s update_total={:.2}s max={:.0}ms p95={:.1}ms >50ms: {n50} ({:.2}s) >250ms: {n250} ({:.2}s) max_chunks_per_frame={max_batch} worst=[{}]",
+            variant.name,
+            frames.len(),
+            started.elapsed().as_secs_f64(),
+            total.as_secs_f64(),
+            max.as_secs_f64() * 1000.0,
+            p95.as_secs_f64() * 1000.0,
+            t50.as_secs_f64(),
+            t250.as_secs_f64(),
+            worst.join(" "),
+        );
+    }
+
+    #[test]
+    #[ignore = "timing probe, prints a report"]
+    fn initial_load_frame_times() {
+        let budgets = [None, Some(256), Some(128), Some(64), Some(32)];
+        for budget in budgets {
+            let variant = Variant {
+                name: match budget {
+                    None => "unlimited",
+                    Some(256) => "budget=256",
+                    Some(128) => "budget=128",
+                    Some(64) => "budget=64",
+                    _ => "budget=32",
+                },
+                mesh: true,
+                occlusion: true,
+                budget,
+            };
+            probe(
+                "terrain",
+                160.0,
+                variant,
+                GeneratorResource::<DefaultTerrainVoxel> {
+                    generator: Arc::new(TerrainGenerator::new(TerrainConfig::default())),
+                },
+            );
+            probe(
+                "asteroids",
+                160.0,
+                variant,
+                GeneratorResource::<DefaultVoxel> {
+                    generator: Arc::new(WorldConfig::default().build_asteroid_generator()),
+                },
+            );
+        }
+    }
+}

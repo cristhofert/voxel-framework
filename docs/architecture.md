@@ -212,6 +212,7 @@ sequenceDiagram
     Generator->>Manager: register(coord, entity) when the task completes
     Generator->>Mesh: ChunkModified(coord)
 
+    Mesh->>Mesh: queue request (PendingChunkMeshes); each frame mesh up to ChunkMeshBudget, nearest first
     Mesh->>Mesh: neighbor-aware greedy mesh at current LOD
     Mesh->>Render: insert/update Mesh3d, material, transform, visibility, AABB
     Mesh->>Occlusion: ChunkModified triggers visibility recheck

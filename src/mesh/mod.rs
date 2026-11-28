@@ -66,8 +66,8 @@ pub mod systems;
 pub use greedy::{ATTRIBUTE_TEXTURE_LAYER, generate_chunk_mesh};
 pub use neighbor::generate_chunk_mesh_with_neighbors;
 pub use systems::{
-    PendingNeighborRemesh, chunk_despawn_system, chunk_mesh_system, flush_neighbor_remesh_system,
-    lod_update_system,
+    ChunkMeshBudget, PendingChunkMeshes, PendingNeighborRemesh, chunk_despawn_system,
+    chunk_mesh_system, flush_neighbor_remesh_system, lod_update_system,
 };
 
 use bevy::prelude::*;
@@ -75,6 +75,15 @@ use bevy::prelude::*;
 use crate::chunk::CHUNK_SIZE;
 use crate::generator::GeneratorSystems;
 use crate::voxel::VoxelType;
+
+/// System set containing the chunk meshing systems that
+/// [`MeshPlugin`] adds: [`chunk_mesh_system`] and
+/// [`flush_neighbor_remesh_system`].
+///
+/// Order your own systems `.after(MeshSystems)` to observe the state left by
+/// this frame's meshing, such as [`PendingChunkMeshes`].
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MeshSystems;
 
 // ─── MeshPlugin ───────────────────────────────────────────────────────────────
 
@@ -87,6 +96,8 @@ use crate::voxel::VoxelType;
 ///
 /// - [`lod_update_system`] — recomputes LOD levels every frame and emits
 ///   [`crate::world::ChunkModified`] when a level changes.
+/// - [`ChunkMeshBudget`] and [`PendingChunkMeshes`] resources: the per-frame
+///   bound on meshing and the queue of chunks waiting for it.
 /// - [`chunk_mesh_system`] — runs after [`crate::generator::GeneratorSystems`];
 ///   responds to [`crate::world::ChunkModified`] by (re)building chunk meshes.
 /// - [`chunk_despawn_system`] — responds to [`crate::world::ChunkUnloadRequest`]
@@ -127,12 +138,18 @@ impl<V: VoxelType> Default for MeshPlugin<V> {
 impl<V: VoxelType> Plugin for MeshPlugin<V> {
     fn build(&self, app: &mut App) {
         app.init_resource::<systems::PendingNeighborRemesh>();
+        app.init_resource::<systems::PendingChunkMeshes>();
+        app.init_resource::<systems::ChunkMeshBudget>();
         app.add_systems(
             Update,
             (
                 systems::lod_update_system::<V>,
-                systems::chunk_mesh_system::<V>.after(GeneratorSystems),
-                systems::flush_neighbor_remesh_system.after(systems::chunk_mesh_system::<V>),
+                systems::chunk_mesh_system::<V>
+                    .after(GeneratorSystems)
+                    .in_set(MeshSystems),
+                systems::flush_neighbor_remesh_system
+                    .after(systems::chunk_mesh_system::<V>)
+                    .in_set(MeshSystems),
                 systems::chunk_despawn_system::<V>,
             ),
         );
