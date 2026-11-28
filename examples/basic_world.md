@@ -83,7 +83,7 @@
   gameplay_active on the player. Together with PlayerPlugin, Escape opens the menu, a click in the
   focused window captures the cursor, and losing focus releases it.
 
-  (6) PlayerPlugin::<DefaultVoxel> — the full player: camera, movement, collision, mining input,
+  (6) PlayerPlugin::<DefaultVoxel> — the full player: camera, movement, collision, cursor capture,
   sprint/crouch, footsteps.
 
   SfxConfig (lines 55–77)
