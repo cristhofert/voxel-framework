@@ -74,7 +74,9 @@ With the `items` feature, explicitly compose `DropsPlugin<I>` for gameplay and
 `DropVisualPlugin<I>` for optional default presentation. The latter draws small,
 unlit cubes using item colors and shared assets; it requires no external art or
 lights. Full inventories retain drops, partial pickups retain their remainder,
-and lifetime expiration works without a collector. The game owns the camera,
+and lifetime expiration works without a collector. Insert a `DropVisualConfig`
+to make waiting drops spin and bob; the motion is applied to a child entity, so
+a drop's own position is never changed. The game owns the camera,
 mining input, mappings, and collector/container entities.
 
 See [the drop integration guide](docs/drops.md) and run
@@ -172,7 +174,7 @@ voxel-framework = "0.12"
 voxel-framework = { path = "../voxel-framework" }
 
 # Option C — from the matching release tag:
-voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", tag = "v0.12.0" }
+voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", tag = "v0.12.1" }
 
 # Option D — follow the dev branch (bleeding-edge):
 voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", branch = "dev" }
