@@ -532,7 +532,10 @@ impl Plugin for LoadingScreenPlugin {
 #[cfg(feature = "items")]
 pub mod hotbar;
 #[cfg(feature = "items")]
-pub use hotbar::{HotbarContentPlugin, HotbarUiConfig, HotbarUiPlugin, ItemIconPalette};
+pub use hotbar::{
+    HotbarContentPlugin, HotbarPickupPulse, HotbarSlotStyle, HotbarUiConfig, HotbarUiPlugin,
+    ItemIconPalette,
+};
 
 // ─── Pickup Notification ──────────────────────────────────────────────────────
 //

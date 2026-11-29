@@ -1,12 +1,16 @@
 //! Explicit item icons and the optional inventory-backed hotbar.
 use std::{collections::HashMap, marker::PhantomData};
 
+use bevy::ecs::message::MessageReader;
 use bevy::prelude::*;
+use bevy::ui::UiTransform;
 
-use crate::items::{Container, ContainerComponent, HotbarState, ItemType, PrimaryContainer};
+use crate::items::{
+    Container, ContainerComponent, HotbarState, ItemPickedUp, ItemType, PrimaryContainer,
+};
 use crate::voxel::VoxelType;
 
-use super::{HotbarSlot, HotbarUiRoot, spawn_hotbar_ui};
+use super::{HotbarSlot, HotbarUiRoot, SlotContent, spawn_hotbar_ui};
 
 /// Explicit item-to-icon colors in linear RGBA. No byte-id or name inference is used.
 ///
@@ -56,6 +60,66 @@ impl<I: ItemType> ItemIconPalette<I> {
     }
 }
 
+/// Optional reaction of a hotbar slot to a pickup: a brief change of scale.
+///
+/// [`HotbarContentPlugin`] initializes this resource disabled. Insert your own
+/// value (before or after the plugin) to enable it; it is read every frame.
+/// The framework only provides the mechanism: both values come from the game.
+///
+/// When an [`ItemPickedUp`] message for item `I` is read, every hotbar slot
+/// that holds that item and whose quantity grew since the previous frame
+/// starts a pulse: its scale goes from `1.0` to `scale` and back to `1.0` over
+/// `duration` seconds, following half a sine wave. A pickup that lands in a
+/// container slot outside the hotbar pulses nothing. A new pickup on a slot
+/// that is still pulsing restarts its pulse.
+///
+/// The scale is applied to the slot's `UiTransform`, so it is purely visual:
+/// the row layout and the neighboring slots do not move. The slot's content
+/// (icon, count) scales with it.
+///
+/// The pulse is disabled unless `duration` is finite and positive and `scale`
+/// is finite, positive and different from `1.0`. Disabling it returns pulsing
+/// slots to rest. It needs Bevy's `Time` resource to advance.
+///
+/// Write the message in `Update` (as `DropsPlugin` does), in the same frame
+/// the container changes; the reaction is evaluated in `PostUpdate`.
+///
+/// See [`HotbarSlotStyle`](super::HotbarSlotStyle) for a complete example.
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct HotbarPickupPulse {
+    /// Scale of the slot at the middle of the pulse; `1.0` is the resting size.
+    pub scale: f32,
+    /// Length of the pulse in seconds.
+    pub duration: f32,
+}
+
+impl Default for HotbarPickupPulse {
+    /// The disabled pulse: `scale` `1.0`, `duration` `0.0`.
+    fn default() -> Self {
+        Self {
+            scale: 1.0,
+            duration: 0.0,
+        }
+    }
+}
+
+impl HotbarPickupPulse {
+    /// Returns `true` when these values produce a visible pulse.
+    pub fn is_enabled(&self) -> bool {
+        self.duration.is_finite()
+            && self.duration > 0.0
+            && self.scale.is_finite()
+            && self.scale > 0.0
+            && self.scale != 1.0
+    }
+
+    // Scale `elapsed` seconds into an enabled pulse.
+    fn scale_at(&self, elapsed: f32) -> f32 {
+        let phase = (elapsed / self.duration).clamp(0.0, 1.0);
+        1.0 + (self.scale - 1.0) * (std::f32::consts::PI * phase).sin()
+    }
+}
+
 /// Adds inventory icons, counts, and the selected name to `HotbarUiPlugin`.
 ///
 /// Register exactly one item type per hotbar and explicitly add both plugins.
@@ -68,6 +132,10 @@ impl<I: ItemType> ItemIconPalette<I> {
 /// directly. The selected name is "Empty hands" for empty/out-of-range slots.
 /// Presentation runs in PostUpdate before Bevy UI preparation, after Update
 /// inventory/input writers, without changing inventory or selection.
+///
+/// The plugin also tells the slot row which slots are empty (see
+/// `empty_slot_alpha` in [`HotbarSlotStyle`](super::HotbarSlotStyle)) and
+/// drives the optional [`HotbarPickupPulse`].
 ///
 /// ```no_run
 /// use bevy::prelude::*;
@@ -101,13 +169,20 @@ pub(super) struct ContentEnabled;
 impl<I: ItemType> Plugin for HotbarContentPlugin<I> {
     fn build(&self, app: &mut App) {
         app.init_resource::<ItemIconPalette<I>>()
+            .init_resource::<HotbarPickupPulse>()
             .insert_resource(ContentEnabled)
+            // Ensure the message is registered even if DropsPlugin<I> is not used.
+            .add_message::<ItemPickedUp<I>>()
             .add_systems(Startup, spawn_content.after(spawn_hotbar_ui))
             .add_systems(
                 PostUpdate,
-                (publish_content::<I>, fit_content_text)
-                    .chain()
-                    .after(super::fit_hotbar)
+                (
+                    (publish_content::<I>, fit_content_text)
+                        .chain()
+                        .after(super::fit_hotbar)
+                        .before(super::update_hotbar_selection),
+                    pulse_picked_slots::<I>,
+                )
                     .before(bevy::ui::UiSystems::Prepare),
             );
     }
@@ -121,6 +196,12 @@ struct SlotSymbol(usize);
 struct SlotCount(usize);
 #[derive(Component)]
 struct SelectedName;
+
+/// Seconds into the pickup pulse of a slot, or `None` while it is at rest.
+#[derive(Component, Default)]
+struct SlotPulse {
+    elapsed: Option<f32>,
+}
 
 fn spawn_content(
     mut commands: Commands,
@@ -146,6 +227,9 @@ fn spawn_content(
         commands.entity(root).insert_children(0, &[name]);
     }
     for (entity, slot) in &slots {
+        commands
+            .entity(entity)
+            .insert((SlotContent { empty: true }, SlotPulse::default()));
         commands.entity(entity).with_children(|parent| {
             parent.spawn((
                 SlotIcon(slot.0),
@@ -199,6 +283,7 @@ fn publish_content<I: ItemType>(
         Option<&SlotCount>,
         Option<&SelectedName>,
     )>,
+    mut slots: Query<(&HotbarSlot, &mut SlotContent)>,
 ) {
     let container = containers.single().ok();
     let slot_at = |index| {
@@ -206,6 +291,12 @@ fn publish_content<I: ItemType>(
             .and_then(|c| c.slot_at(index))
             .filter(|slot| slot.count > 0 && !slot.item.is_empty())
     };
+    for (slot, mut content) in &mut slots {
+        let empty = slot_at(slot.0).is_none();
+        if content.empty != empty {
+            content.empty = empty;
+        }
+    }
     for (icon, mut node, mut background) in &mut icons {
         let color = slot_at(icon.0).and_then(|slot| palette.color(slot.item));
         let display = if color.is_some() {
@@ -253,6 +344,62 @@ fn publish_content<I: ItemType>(
     }
 }
 
+// Starts a pulse on the slots that received a picked-up item and advances the
+// running ones. `previous` holds last frame's (item, count) per hotbar slot; it
+// is the only way to tell which of several stacks of one item grew, because the
+// message carries no slot index.
+fn pulse_picked_slots<I: ItemType>(
+    mut pickups: MessageReader<ItemPickedUp<I>>,
+    pulse: Option<Res<HotbarPickupPulse>>,
+    time: Option<Res<Time>>,
+    containers: Query<&ContainerComponent<I>, With<PrimaryContainer>>,
+    mut previous: Local<Vec<Option<(I, u32)>>>,
+    mut slots: Query<(&HotbarSlot, &mut SlotPulse, &mut UiTransform)>,
+) {
+    // Always drain, so pickups from a disabled period are never replayed.
+    let picked: Vec<I> = pickups.read().map(|pickup| pickup.item).collect();
+    let pulse = pulse
+        .as_deref()
+        .copied()
+        .filter(HotbarPickupPulse::is_enabled);
+    let delta = time.map_or(0.0, |time| time.delta_secs());
+    let container = containers.single().ok();
+    for (slot, mut state, mut transform) in &mut slots {
+        let now = container
+            .and_then(|c| c.slot_at(slot.0))
+            .filter(|stack| stack.count > 0 && !stack.item.is_empty())
+            .map(|stack| (stack.item, stack.count));
+        if previous.len() <= slot.0 {
+            previous.resize(slot.0 + 1, None);
+        }
+        let before = std::mem::replace(&mut previous[slot.0], now);
+        let received = now.is_some_and(|(item, count)| {
+            picked.contains(&item)
+                && !matches!(before, Some((old, had)) if old == item && had >= count)
+        });
+        let elapsed = match pulse {
+            None => None,
+            Some(_) if received => Some(0.0),
+            Some(pulse) => state
+                .elapsed
+                .map(|elapsed| elapsed + delta)
+                .filter(|elapsed| *elapsed < pulse.duration),
+        };
+        // Leave the transform alone while the slot is at rest: a game may use it.
+        if state.elapsed.is_none() && elapsed.is_none() {
+            continue;
+        }
+        let scale = match (pulse, elapsed) {
+            (Some(pulse), Some(elapsed)) => Vec2::splat(pulse.scale_at(elapsed)),
+            _ => Vec2::ONE,
+        };
+        if transform.scale != scale {
+            transform.scale = scale;
+        }
+        state.elapsed = elapsed;
+    }
+}
+
 // Keep every decimal digit visible without changing the stored stack quantity.
 // Counts use Bevy's default font; one em per ASCII digit is a conservative bound.
 fn fit_content_text(
@@ -285,7 +432,7 @@ fn fit_content_text(
 mod tests {
     use super::*;
     use crate::items::{DefaultItem, HotbarPlugin, InventorySlot};
-    use crate::ui::{HotbarUiConfig, HotbarUiPlugin};
+    use crate::ui::{HotbarSlotStyle, HotbarUiConfig, HotbarUiPlugin};
     use crate::voxel::DefaultVoxel;
     use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 
@@ -360,6 +507,361 @@ mod tests {
             .find(|(s, _, _)| s.0 == index)
             .unwrap();
         (n.display, c.0)
+    }
+
+    fn slot_colors(app: &mut App, index: usize) -> (Color, BorderColor) {
+        let world = app.world_mut();
+        let (_, bg, border) = world
+            .query::<(&HotbarSlot, &BackgroundColor, &BorderColor)>()
+            .iter(world)
+            .find(|(slot, _, _)| slot.0 == index)
+            .unwrap();
+        (bg.0, *border)
+    }
+
+    fn pulsing(app: &mut App) -> Vec<usize> {
+        let world = app.world_mut();
+        let mut indices: Vec<usize> = world
+            .query::<(&HotbarSlot, &SlotPulse)>()
+            .iter(world)
+            .filter(|(_, pulse)| pulse.elapsed.is_some())
+            .map(|(slot, _)| slot.0)
+            .collect();
+        indices.sort_unstable();
+        indices
+    }
+
+    fn scale(app: &mut App, index: usize) -> Vec2 {
+        let world = app.world_mut();
+        world
+            .query::<(&HotbarSlot, &UiTransform)>()
+            .iter(world)
+            .find(|(slot, _)| slot.0 == index)
+            .unwrap()
+            .1
+            .scale
+    }
+
+    // Adds to the container and reports it the way the drop pipeline does.
+    fn pick_up(app: &mut App, entity: Entity, item: DefaultItem, count: u32) {
+        let rejected = app
+            .world_mut()
+            .get_mut::<ContainerComponent<DefaultItem>>(entity)
+            .unwrap()
+            .0
+            .add(item, count);
+        assert_eq!(rejected, 0);
+        app.world_mut().write_message(ItemPickedUp { item, count });
+    }
+
+    fn advance(app: &mut App, secs: f32) {
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs_f32(secs));
+        app.update();
+    }
+
+    // Slot 0: rock x1, slot 2: crystal x7, slot 3: a second rock stack x5.
+    fn pulse_app(pulse: HotbarPickupPulse) -> (App, Entity) {
+        let mut app = app();
+        app.init_resource::<Time>().insert_resource(pulse);
+        let entity = container(&mut app);
+        app.world_mut()
+            .get_mut::<ContainerComponent<DefaultItem>>(entity)
+            .unwrap()
+            .0
+            .slots[3] = Some(InventorySlot {
+            item: DefaultItem::RockFragment,
+            count: 5,
+        });
+        app.update();
+        (app, entity)
+    }
+
+    const PULSE: HotbarPickupPulse = HotbarPickupPulse {
+        scale: 1.5,
+        duration: 0.4,
+    };
+
+    #[test]
+    fn empty_slots_fade_fill_and_border_but_never_the_selection() {
+        let mut app = app();
+        app.insert_resource(HotbarSlotStyle {
+            border_color: [0.2, 0.4, 0.6, 0.8],
+            selected_border_color: [1.0, 0.9, 0.8, 0.7],
+            empty_slot_alpha: 0.25,
+            ..default()
+        });
+        let entity = container(&mut app);
+        app.update();
+        let config = app.world().resource::<HotbarUiConfig>().clone();
+        let [r, g, b, a] = config.slot_color;
+        let full = (
+            Color::srgba(r, g, b, a),
+            BorderColor::all(Color::srgba(0.2, 0.4, 0.6, 0.8)),
+        );
+        let faded = (
+            Color::srgba(r, g, b, a * 0.25),
+            BorderColor::all(Color::srgba(0.2, 0.4, 0.6, 0.8 * 0.25)),
+        );
+        let [r, g, b, a] = config.selected_color;
+        let selected = (
+            Color::srgba(r, g, b, a),
+            BorderColor::all(Color::srgba(1.0, 0.9, 0.8, 0.7)),
+        );
+        // Slot 0 is selected and occupied, 1 is empty, 2 is occupied.
+        assert_eq!(slot_colors(&mut app, 0), selected);
+        assert_eq!(slot_colors(&mut app, 1), faded);
+        assert_eq!(slot_colors(&mut app, 2), full);
+        // Selecting the empty slot shows the full selected style.
+        app.world_mut().resource_mut::<HotbarState>().select(1);
+        app.update();
+        assert_eq!(slot_colors(&mut app, 0), full);
+        assert_eq!(slot_colors(&mut app, 1), selected);
+        // Emptying a slot fades it in the same frame.
+        app.world_mut()
+            .get_mut::<ContainerComponent<DefaultItem>>(entity)
+            .unwrap()
+            .0
+            .slots[2] = None;
+        app.update();
+        assert_eq!(slot_colors(&mut app, 2), faded);
+        // Without a container every unselected slot is empty.
+        app.world_mut().despawn(entity);
+        app.update();
+        assert_eq!(slot_colors(&mut app, 0), faded);
+        assert_eq!(slot_colors(&mut app, 1), selected);
+    }
+
+    #[test]
+    fn invalid_empty_slot_alpha_is_clamped_or_ignored() {
+        let mut app = app();
+        container(&mut app);
+        let [r, g, b, a] = HotbarUiConfig::default().slot_color;
+        for (alpha, expected) in [
+            (f32::NAN, 1.0),
+            (f32::INFINITY, 1.0),
+            (7.0, 1.0),
+            (-1.0, 0.0),
+            (0.5, 0.5),
+        ] {
+            app.insert_resource(HotbarSlotStyle {
+                empty_slot_alpha: alpha,
+                ..default()
+            });
+            app.update();
+            let (bg, border) = slot_colors(&mut app, 1);
+            assert_eq!(bg, Color::srgba(r, g, b, a * expected), "alpha {alpha}");
+            assert_eq!(
+                border,
+                BorderColor::all(Color::srgba(0.6, 0.6, 0.6, 0.6 * expected)),
+                "alpha {alpha}"
+            );
+        }
+    }
+
+    #[test]
+    fn pickup_pulses_the_slot_that_received_the_item_and_ends_after_its_duration() {
+        let (mut app, entity) = pulse_app(PULSE);
+        assert_eq!(pulsing(&mut app), Vec::<usize>::new());
+        // `add` stacks onto the first rock stack (slot 0), not the one in slot 3.
+        pick_up(&mut app, entity, DefaultItem::RockFragment, 2);
+        advance(&mut app, 0.0);
+        assert_eq!(count(&mut app, 0), "3");
+        assert_eq!(pulsing(&mut app), vec![0]);
+        assert_eq!(scale(&mut app, 0), Vec2::ONE);
+        // Halfway through, the slot is at the configured scale; the rest are not.
+        advance(&mut app, 0.2);
+        assert!((scale(&mut app, 0) - Vec2::splat(1.5)).abs().max_element() < 1e-3);
+        for index in 1..14 {
+            assert_eq!(scale(&mut app, index), Vec2::ONE);
+        }
+        assert_eq!(pulsing(&mut app), vec![0]);
+        // Past the duration the slot is back at rest.
+        advance(&mut app, 0.25);
+        assert_eq!(pulsing(&mut app), Vec::<usize>::new());
+        assert_eq!(scale(&mut app, 0), Vec2::ONE);
+        // A pickup that opens a new stack pulses that slot.
+        pick_up(&mut app, entity, DefaultItem::Dirt, 1);
+        advance(&mut app, 0.0);
+        assert_eq!(count(&mut app, 1), "1");
+        assert_eq!(pulsing(&mut app), vec![1]);
+    }
+
+    #[test]
+    fn a_new_pickup_restarts_a_running_pulse() {
+        let (mut app, entity) = pulse_app(PULSE);
+        pick_up(&mut app, entity, DefaultItem::RockFragment, 1);
+        advance(&mut app, 0.0);
+        advance(&mut app, 0.3);
+        pick_up(&mut app, entity, DefaultItem::RockFragment, 1);
+        advance(&mut app, 0.3);
+        assert_eq!(scale(&mut app, 0), Vec2::ONE);
+        // 0.3 s after the restart the pulse is still running.
+        advance(&mut app, 0.3);
+        assert_eq!(pulsing(&mut app), vec![0]);
+        assert_ne!(scale(&mut app, 0), Vec2::ONE);
+    }
+
+    #[test]
+    fn pickup_outside_the_hotbar_or_without_a_matching_slot_pulses_nothing() {
+        let mut app = app();
+        app.init_resource::<Time>().insert_resource(PULSE);
+        // Twenty container slots behind a fourteen-slot hotbar, the first
+        // fourteen taken by other stacks so the pickup lands in slot 14.
+        let mut container = ContainerComponent::new(20);
+        for slot in container.0.slots.iter_mut().take(14) {
+            *slot = Some(InventorySlot {
+                item: DefaultItem::Crystal,
+                count: 1,
+            });
+        }
+        let entity = app.world_mut().spawn((PrimaryContainer, container)).id();
+        app.update();
+        pick_up(&mut app, entity, DefaultItem::RockFragment, 3);
+        assert_eq!(
+            app.world()
+                .get::<ContainerComponent<DefaultItem>>(entity)
+                .unwrap()
+                .0
+                .slots[14],
+            Some(InventorySlot {
+                item: DefaultItem::RockFragment,
+                count: 3,
+            })
+        );
+        advance(&mut app, 0.0);
+        advance(&mut app, 0.2);
+        assert_eq!(pulsing(&mut app), Vec::<usize>::new());
+        // A message alone, with no slot that grew, starts nothing either.
+        app.world_mut().write_message(ItemPickedUp {
+            item: DefaultItem::Crystal,
+            count: 1,
+        });
+        advance(&mut app, 0.0);
+        advance(&mut app, 0.2);
+        assert_eq!(pulsing(&mut app), Vec::<usize>::new());
+        for index in 0..14 {
+            assert_eq!(scale(&mut app, index), Vec2::ONE);
+        }
+    }
+
+    #[test]
+    fn default_invalid_or_missing_pulse_never_starts() {
+        assert!(PULSE.is_enabled());
+        assert!(
+            HotbarPickupPulse {
+                scale: 0.8,
+                duration: 0.1
+            }
+            .is_enabled()
+        );
+        let invalid = [
+            HotbarPickupPulse::default(),
+            HotbarPickupPulse {
+                scale: 1.0,
+                ..PULSE
+            },
+            HotbarPickupPulse {
+                scale: f32::NAN,
+                ..PULSE
+            },
+            HotbarPickupPulse {
+                scale: f32::INFINITY,
+                ..PULSE
+            },
+            HotbarPickupPulse {
+                scale: -1.5,
+                ..PULSE
+            },
+            HotbarPickupPulse {
+                scale: 0.0,
+                ..PULSE
+            },
+            HotbarPickupPulse {
+                duration: f32::NAN,
+                ..PULSE
+            },
+            HotbarPickupPulse {
+                duration: f32::INFINITY,
+                ..PULSE
+            },
+            HotbarPickupPulse {
+                duration: -0.4,
+                ..PULSE
+            },
+            HotbarPickupPulse {
+                duration: 0.0,
+                ..PULSE
+            },
+        ];
+        // The plugin initializes the disabled default.
+        let mut app = app();
+        app.init_resource::<Time>();
+        let entity = container(&mut app);
+        app.update();
+        assert_eq!(
+            *app.world().resource::<HotbarPickupPulse>(),
+            HotbarPickupPulse {
+                scale: 1.0,
+                duration: 0.0
+            }
+        );
+        for pulse in invalid {
+            assert!(!pulse.is_enabled(), "{pulse:?}");
+            app.insert_resource(pulse);
+            pick_up(&mut app, entity, DefaultItem::RockFragment, 1);
+            advance(&mut app, 0.0);
+            advance(&mut app, 0.1);
+            assert_eq!(pulsing(&mut app), Vec::<usize>::new(), "{pulse:?}");
+            assert_eq!(scale(&mut app, 0), Vec2::ONE, "{pulse:?}");
+        }
+        // The resource is optional: removing it disables the reaction.
+        app.world_mut().remove_resource::<HotbarPickupPulse>();
+        pick_up(&mut app, entity, DefaultItem::RockFragment, 1);
+        advance(&mut app, 0.0);
+        advance(&mut app, 0.1);
+        assert_eq!(pulsing(&mut app), Vec::<usize>::new());
+        assert_eq!(scale(&mut app, 0), Vec2::ONE);
+    }
+
+    #[test]
+    fn disabling_the_pulse_returns_a_pulsing_slot_to_rest() {
+        let (mut app, entity) = pulse_app(PULSE);
+        pick_up(&mut app, entity, DefaultItem::RockFragment, 1);
+        advance(&mut app, 0.0);
+        advance(&mut app, 0.2);
+        assert_ne!(scale(&mut app, 0), Vec2::ONE);
+        app.insert_resource(HotbarPickupPulse::default());
+        advance(&mut app, 0.01);
+        assert_eq!(pulsing(&mut app), Vec::<usize>::new());
+        assert_eq!(scale(&mut app, 0), Vec2::ONE);
+    }
+
+    #[test]
+    fn a_resting_slot_keeps_a_scale_set_by_the_game() {
+        let (mut app, _) = pulse_app(PULSE);
+        let world = app.world_mut();
+        for mut transform in world
+            .query_filtered::<&mut UiTransform, With<HotbarSlot>>()
+            .iter_mut(world)
+        {
+            transform.scale = Vec2::splat(0.9);
+        }
+        advance(&mut app, 0.1);
+        assert_eq!(scale(&mut app, 0), Vec2::splat(0.9));
+    }
+
+    #[test]
+    fn pulse_without_a_time_resource_does_not_panic_and_stays_at_rest() {
+        let mut app = app();
+        app.insert_resource(PULSE);
+        let entity = container(&mut app);
+        app.update();
+        pick_up(&mut app, entity, DefaultItem::RockFragment, 1);
+        app.update();
+        app.update();
+        assert_eq!(scale(&mut app, 0), Vec2::ONE);
     }
 
     #[test]
