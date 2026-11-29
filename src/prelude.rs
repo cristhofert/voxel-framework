@@ -114,7 +114,9 @@ pub use crate::render::{
 pub use crate::fragments::{Fragment, FragmentConfig, FragmentPlugin};
 
 // Audio SFX system
-pub use crate::audio::{DefaultAudioPlugin, SfxConfig, SfxEvent, SfxPlugin, SfxRequest};
+pub use crate::audio::{
+    DefaultAudioPlugin, PitchedSfxRequest, SfxConfig, SfxEvent, SfxFilter, SfxPlugin, SfxRequest,
+};
 
 // Test automation and inspection
 pub use crate::automation::AutomationId;

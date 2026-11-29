@@ -93,7 +93,7 @@ The core data structures (`Chunk<V>`, `GeneratorPlugin<V>`, `MeshPlugin<V>`, etc
 | `src/items/` | `Inventory`, `HotbarState`, `DroppedItem`, `DropTable`, item persistence |
 | `src/ui/` | `CrosshairPlugin`, `LoadingScreenPlugin`, `HotbarUiPlugin`, `PickupNotificationPlugin` |
 | `src/skybox/` | `SkyboxPlugin` with `SkyboxMode` (e.g. starfield) |
-| `src/audio/` | `SfxPlugin`, `SfxEvent`, `SfxRequest` |
+| `src/audio/` | `SfxPlugin`, `SfxEvent`, `SfxRequest`, `PitchedSfxRequest`, `SfxFilter`, `DefaultAudioPlugin` |
 | `src/fragments/` | `FragmentPlugin` for voxel fragment particles |
 | `src/prelude.rs` | Convenience re-export of all public types |
 
