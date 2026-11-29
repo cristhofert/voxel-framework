@@ -20,6 +20,10 @@ use super::{DroppedItem, ItemType};
 /// `MeshMaterial3d<StandardMaterial>` are left untouched. To own all presentation,
 /// omit this plugin. Drop transforms and quantities are never changed here.
 ///
+/// Optional idle motion (spin and bob) is configured through
+/// [`DropVisualConfig`]. With motion enabled the cube lives on a child entity
+/// marked [`DropVisual`] instead of on the drop, and only that child moves.
+///
 /// Colors are sampled on first use; changing a rendered drop's item identity or
 /// dynamically recoloring the palette is not supported by this default.
 ///
@@ -49,15 +53,89 @@ impl<I: ItemType> Default for DropVisualPlugin<I> {
     }
 }
 
+/// Idle motion for the default drop visuals: a slow spin and a bob.
+///
+/// The default is no motion, which keeps the visual on the drop entity itself.
+/// With any motion enabled, a drop's cube is spawned as a **child** entity
+/// marked [`DropVisual`] and only that child's local transform is animated, so
+/// the drop's own `Transform` (its logical position, used by attraction and
+/// pickup) is never touched.
+///
+/// [`DropVisualPlugin`] initializes this resource. Insert your own value to
+/// enable motion:
+///
+/// ```no_run
+/// use bevy::prelude::*;
+/// use voxel_framework::prelude::*;
+/// App::new()
+///     .add_plugins(DefaultPlugins)
+///     .add_plugins((DropsPlugin::<DefaultItem>::new(), DropVisualPlugin::<DefaultItem>::new()))
+///     .insert_resource(DropVisualConfig {
+///         spin_rad_per_sec: 1.5,
+///         bob_amplitude: 0.05,
+///         bob_period: 2.0,
+///     });
+/// ```
+///
+/// The values are read every frame, so they can be changed while drops exist.
+/// Whether a drop gets a child visual is decided once, when its visual is
+/// first attached.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Default)]
+pub struct DropVisualConfig {
+    /// Spin around the drop's local Y axis, in radians per second. `0.0`
+    /// disables spinning.
+    pub spin_rad_per_sec: f32,
+    /// Peak offset of the bob along the drop's local Y axis, in world units.
+    /// `0.0` disables bobbing.
+    pub bob_amplitude: f32,
+    /// Seconds for one full up-and-down cycle. Bobbing needs a positive,
+    /// finite period.
+    pub bob_period: f32,
+}
+
+impl DropVisualConfig {
+    /// `true` when the configuration produces any motion.
+    pub fn is_animated(&self) -> bool {
+        self.spins() || self.bobs()
+    }
+
+    fn spins(&self) -> bool {
+        self.spin_rad_per_sec.is_finite() && self.spin_rad_per_sec != 0.0
+    }
+
+    fn bobs(&self) -> bool {
+        self.bob_amplitude.is_finite()
+            && self.bob_amplitude != 0.0
+            && self.bob_period.is_finite()
+            && self.bob_period > 0.0
+    }
+}
+
+/// Marks the child entity that carries an animated drop's default visual.
+///
+/// Present only when [`DropVisualConfig`] had motion enabled when the visual
+/// was attached. The child is despawned together with its drop.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct DropVisual {
+    /// Per-drop offset, in seconds, so that drops do not move in unison.
+    pub phase_secs: f32,
+}
+
+/// Put on a drop whose default visual lives on a [`DropVisual`] child.
+#[derive(Component)]
+struct HasDropVisualChild;
+
 impl<I: ItemType> Plugin for DropVisualPlugin<I> {
     fn build(&self, app: &mut App) {
+        app.init_resource::<DropVisualConfig>();
         app.insert_resource(DropVisualAssets::<I> {
             mesh: None,
             materials: HashMap::new(),
         })
         .add_systems(
             PostUpdate,
-            attach_visuals::<I>
+            (attach_visuals::<I>, animate_drop_visuals)
+                .chain()
                 .before(TransformSystems::Propagate)
                 .before(VisibilitySystems::VisibilityPropagate)
                 .before(VisibilitySystems::CalculateBounds),
@@ -79,12 +157,15 @@ fn attach_visuals<I: ItemType>(
             With<Transform>,
             Without<Mesh3d>,
             Without<MeshMaterial3d<StandardMaterial>>,
+            Without<HasDropVisualChild>,
         ),
     >,
+    config: Res<DropVisualConfig>,
     mut cache: ResMut<DropVisualAssets<I>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
+    let animated = config.is_animated();
     for (entity, drop) in &drops {
         let mesh = cache
             .mesh
@@ -107,10 +188,68 @@ fn attach_visuals<I: ItemType>(
                 })
             })
             .clone();
-        commands
-            .entity(entity)
-            .insert((Mesh3d(mesh), MeshMaterial3d(material)))
-            .insert_if_new(Visibility::Inherited);
+        if animated {
+            // The cube goes on a child so its motion never touches the drop's
+            // own transform. Despawning the drop despawns the child with it.
+            commands
+                .entity(entity)
+                .insert(HasDropVisualChild)
+                .insert_if_new(Visibility::Inherited)
+                .with_child((
+                    DropVisual {
+                        phase_secs: phase_for(entity),
+                    },
+                    Mesh3d(mesh),
+                    MeshMaterial3d(material),
+                    Transform::IDENTITY,
+                ));
+        } else {
+            commands
+                .entity(entity)
+                .insert((Mesh3d(mesh), MeshMaterial3d(material)))
+                .insert_if_new(Visibility::Inherited);
+        }
+    }
+}
+
+/// A stable, per-entity offset in seconds, so drops spawned together do not
+/// spin and bob in unison.
+fn phase_for(entity: Entity) -> f32 {
+    // Golden-ratio spacing spreads consecutive indices evenly over [0, 8).
+    (entity.index_u32() as f32 * 0.618_034).fract() * 8.0
+}
+
+/// Applies [`DropVisualConfig`] to every [`DropVisual`] child.
+///
+/// Only the child's local transform is written. With motion disabled the
+/// children return to rest.
+fn animate_drop_visuals(
+    time: Res<Time>,
+    config: Res<DropVisualConfig>,
+    mut visuals: Query<(&DropVisual, &mut Transform)>,
+) {
+    for (visual, mut transform) in &mut visuals {
+        let t = time.elapsed_secs() + visual.phase_secs;
+        let rotation = if config.spins() {
+            Quat::from_rotation_y(config.spin_rad_per_sec * t)
+        } else {
+            Quat::IDENTITY
+        };
+        let offset = if config.bobs() {
+            config.bob_amplitude * (std::f32::consts::TAU * t / config.bob_period).sin()
+        } else {
+            0.0
+        };
+        let target = Transform {
+            translation: Vec3::new(0.0, offset, 0.0),
+            rotation,
+            scale: Vec3::ONE,
+        };
+        // Skip the write when nothing changes, so resting drops do not look
+        // modified to change detection every frame.
+        if *transform != target {
+            *transform = target;
+        }
     }
 }
 
@@ -154,6 +293,215 @@ mod tests {
                 Transform::from_xyz(2.0, 0.0, 0.0),
             ))
             .id()
+    }
+
+    fn animated() -> DropVisualConfig {
+        DropVisualConfig {
+            spin_rad_per_sec: 2.0,
+            bob_amplitude: 0.1,
+            bob_period: 4.0,
+        }
+    }
+
+    fn visual_children(app: &mut App, drop: Entity) -> Vec<Entity> {
+        let world = app.world_mut();
+        let mut query = world.query::<(Entity, &ChildOf, &DropVisual)>();
+        query
+            .iter(world)
+            .filter(|(_, parent, _)| parent.parent() == drop)
+            .map(|(entity, _, _)| entity)
+            .collect()
+    }
+
+    fn advance(app: &mut App, secs: f32) {
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs_f32(secs));
+        app.update();
+    }
+
+    #[test]
+    fn config_reports_motion_only_for_usable_values() {
+        assert!(!DropVisualConfig::default().is_animated());
+        assert!(animated().is_animated());
+        assert!(
+            DropVisualConfig {
+                spin_rad_per_sec: 1.0,
+                ..default()
+            }
+            .is_animated()
+        );
+        // A bob without a period, or with broken numbers, is no motion.
+        assert!(
+            !DropVisualConfig {
+                bob_amplitude: 0.1,
+                ..default()
+            }
+            .is_animated()
+        );
+        assert!(
+            !DropVisualConfig {
+                spin_rad_per_sec: f32::NAN,
+                bob_amplitude: 0.1,
+                bob_period: -1.0,
+            }
+            .is_animated()
+        );
+    }
+
+    #[test]
+    fn default_config_keeps_the_visual_on_the_drop_itself() {
+        let mut app = app(true);
+        let drop = spawn(&mut app, DefaultItem::RockFragment, 1);
+        app.update();
+        advance(&mut app, 0.5);
+
+        assert!(app.world().get::<Mesh3d>(drop).is_some());
+        assert!(visual_children(&mut app, drop).is_empty());
+        assert_eq!(
+            app.world().get::<Transform>(drop).unwrap(),
+            &Transform::from_xyz(2.0, 0.0, 0.0)
+        );
+    }
+
+    #[test]
+    fn plugin_keeps_a_config_inserted_before_it() {
+        let mut app = App::new();
+        app.insert_resource(animated());
+        app.add_plugins(DropVisualPlugin::<DefaultItem>::new());
+        assert_eq!(*app.world().resource::<DropVisualConfig>(), animated());
+    }
+
+    #[test]
+    fn idle_motion_animates_a_child_and_never_the_drop() {
+        let mut app = app(true);
+        app.insert_resource(animated());
+        let drop = spawn(&mut app, DefaultItem::RockFragment, 1);
+        let start = *app.world().get::<Transform>(drop).unwrap();
+        app.update();
+        app.update();
+
+        assert!(
+            app.world().get::<Mesh3d>(drop).is_none(),
+            "the mesh belongs to the child when motion is enabled"
+        );
+        let children = visual_children(&mut app, drop);
+        assert_eq!(children.len(), 1);
+        let child = children[0];
+        assert!(app.world().get::<Mesh3d>(child).is_some());
+        assert!(
+            app.world()
+                .get::<MeshMaterial3d<StandardMaterial>>(child)
+                .is_some()
+        );
+        assert!(app.world().get::<InheritedVisibility>(child).unwrap().get());
+
+        let before = *app.world().get::<Transform>(child).unwrap();
+        advance(&mut app, 0.7);
+        let after = *app.world().get::<Transform>(child).unwrap();
+        assert_ne!(after.rotation, before.rotation, "the child spins");
+        assert_ne!(after.translation.y, before.translation.y, "the child bobs");
+        assert!(after.translation.y.abs() <= 0.1 + 1e-5);
+        assert_eq!(after.translation.x, 0.0);
+        assert_eq!(after.translation.z, 0.0);
+
+        // More frames never add a second child and never move the drop.
+        advance(&mut app, 0.1);
+        assert_eq!(visual_children(&mut app, drop).len(), 1);
+        assert_eq!(*app.world().get::<Transform>(drop).unwrap(), start);
+        // The rendered position follows the drop plus the bob offset.
+        let rendered = app.world().get::<GlobalTransform>(child).unwrap();
+        assert!((rendered.translation().x - start.translation.x).abs() < 1e-5);
+    }
+
+    #[test]
+    fn idle_motion_shares_assets_and_respects_custom_presentation() {
+        let mut app = app(true);
+        app.insert_resource(animated());
+        let first = spawn(&mut app, DefaultItem::RockFragment, 1);
+        let second = spawn(&mut app, DefaultItem::RockFragment, 1);
+        let custom = spawn(&mut app, DefaultItem::Crystal, 1);
+        let mesh = app
+            .world_mut()
+            .resource_mut::<Assets<Mesh>>()
+            .add(Cuboid::new(1.0, 1.0, 1.0));
+        app.world_mut()
+            .entity_mut(custom)
+            .insert(Mesh3d(mesh.clone()));
+        app.update();
+        app.update();
+
+        let a = visual_children(&mut app, first)[0];
+        let b = visual_children(&mut app, second)[0];
+        assert_eq!(
+            app.world().get::<Mesh3d>(a).unwrap().0,
+            app.world().get::<Mesh3d>(b).unwrap().0
+        );
+        assert_eq!(
+            app.world()
+                .get::<MeshMaterial3d<StandardMaterial>>(a)
+                .unwrap()
+                .0,
+            app.world()
+                .get::<MeshMaterial3d<StandardMaterial>>(b)
+                .unwrap()
+                .0
+        );
+        assert_ne!(
+            app.world().get::<DropVisual>(a).unwrap().phase_secs,
+            app.world().get::<DropVisual>(b).unwrap().phase_secs,
+            "drops should not move in unison"
+        );
+        // A drop with its own mesh is left alone: no child, mesh untouched.
+        assert!(visual_children(&mut app, custom).is_empty());
+        assert_eq!(app.world().get::<Mesh3d>(custom).unwrap().0, mesh);
+    }
+
+    #[test]
+    fn animated_visual_disappears_with_its_drop() {
+        let mut app = app(true);
+        app.insert_resource(animated());
+        let drop = spawn(&mut app, DefaultItem::RockFragment, 1);
+        app.update();
+        app.update();
+        assert_eq!(visual_children(&mut app, drop).len(), 1);
+
+        // The drop's lifetime is one second.
+        advance(&mut app, 1.0);
+
+        assert!(app.world().get_entity(drop).is_err());
+        assert_eq!(
+            app.world_mut().query::<&Mesh3d>().iter(app.world()).count(),
+            0
+        );
+    }
+
+    #[test]
+    fn disabling_motion_returns_existing_children_to_rest() {
+        let mut app = app(true);
+        app.insert_resource(animated());
+        let drop = spawn(&mut app, DefaultItem::RockFragment, 1);
+        // Long-lived so it survives the time steps below.
+        app.world_mut()
+            .get_mut::<DroppedItem<DefaultItem>>(drop)
+            .unwrap()
+            .lifetime = 60.0;
+        app.update();
+        app.update();
+        advance(&mut app, 0.7);
+        let child = visual_children(&mut app, drop)[0];
+        assert_ne!(
+            *app.world().get::<Transform>(child).unwrap(),
+            Transform::IDENTITY
+        );
+
+        app.insert_resource(DropVisualConfig::default());
+        advance(&mut app, 0.1);
+
+        assert_eq!(
+            *app.world().get::<Transform>(child).unwrap(),
+            Transform::IDENTITY
+        );
     }
 
     #[test]

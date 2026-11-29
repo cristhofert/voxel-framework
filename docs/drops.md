@@ -52,6 +52,31 @@ to the drop Transform (from attraction or game systems) propagate to the visible
 geometry in the same frame. You can also replace its mesh and material after
 the default has been attached; subsequent frames preserve that replacement.
 
+### Idle motion
+
+Insert a `DropVisualConfig` to make waiting drops spin and bob:
+
+```rust
+app.insert_resource(DropVisualConfig {
+    spin_rad_per_sec: 1.5, // around the drop's local Y axis
+    bob_amplitude: 0.05,   // world units
+    bob_period: 2.0,       // seconds per up-and-down cycle
+});
+```
+
+The default is all zeros: no motion, and the visual stays on the drop entity as
+described above. With any motion enabled, the cube is spawned as a child entity
+marked `DropVisual`, and only that child's local transform is animated. The
+drop's own `Transform` is never written, so attraction, pickup distance and any
+game system that reads the drop's position behave the same. The child is
+despawned with its drop. Each drop gets its own phase, so they do not move in
+unison.
+
+The values are read every frame and can be changed while drops exist; setting
+them back to zero returns the children to rest. Whether a drop uses a child is
+decided when its visual is first attached, so drops that already had a static
+visual stay static. A drop with its own `Mesh3d` or material is left alone.
+
 Assets are shared: one mesh and one material per encountered item variant, kept
 for reuse until the app ends. Colors are sampled on first use. This default does
 not track changes to an already rendered drop's item identity. For custom art,

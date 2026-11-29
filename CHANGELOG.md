@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-11-29
+
+### Added
+
+- `DropVisualConfig` resource for `DropVisualPlugin`: optional idle motion for
+  the default drop visuals, with `spin_rad_per_sec`, `bob_amplitude` and
+  `bob_period`. The default is no motion and leaves the plugin's behavior
+  unchanged. With motion enabled, a drop's cube is spawned as a child entity
+  marked with the new `DropVisual` component and only that child's local
+  transform is animated, so the drop's own `Transform`, attraction and pickup
+  are unaffected. Drops do not move in unison.
+
 ## [0.12.0] - 2026-11-28
 
 ### Upgrading from 0.11.0
