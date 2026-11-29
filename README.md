@@ -174,7 +174,7 @@ voxel-framework = "0.12"
 voxel-framework = { path = "../voxel-framework" }
 
 # Option C — from the matching release tag:
-voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", tag = "v0.12.1" }
+voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", tag = "v0.12.2" }
 
 # Option D — follow the dev branch (bleeding-edge):
 voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", branch = "dev" }
@@ -1036,6 +1036,18 @@ App::new()
         ..default()
     });
 ```
+
+`PlayerMovementConfig` tunes how quickly the player reaches and loses speed, and when a collision is reported:
+
+```rust
+app.insert_resource(PlayerMovementConfig {
+    acceleration: 4.0,           // default 12.0; lower = slower to reach speed
+    deceleration: 2.0,           // default 7.0; lower = longer coast
+    impact_speed_threshold: 3.0, // default 1.0 units/s
+});
+```
+
+When the player runs into terrain faster than `impact_speed_threshold`, `player_resolve_collision` writes one `PlayerImpact { position, normal, speed }` message. Use it for feedback scaled by `speed`, such as a sound. Staying pressed against the surface does not repeat the message; set the threshold to `f32::INFINITY` to turn it off.
 
 | Input | Action |
 |---|---|

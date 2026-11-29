@@ -14,8 +14,10 @@
 //!
 //! Velocity is smoothed each frame using exponential lerp:
 //!
-//! - **Accelerating** (key held): `velocity = lerp(velocity, target, ACCEL * dt)`
-//! - **Decelerating** (no input): `velocity = lerp(velocity, Vec3::ZERO, DECEL * dt)`
+//! - **Accelerating** (key held): `velocity = lerp(velocity, target, acceleration * dt)`
+//! - **Decelerating** (no input): `velocity = lerp(velocity, Vec3::ZERO, deceleration * dt)`
+//!
+//! The two rates come from [`PlayerMovementConfig`] (defaults 12 and 7).
 //!
 //! This gives snappy starts and a natural coast-to-stop feel without requiring a
 //! fixed physics timestep.
@@ -279,6 +281,107 @@ const ACCEL: f32 = 12.0;
 
 /// Lerp factor applied when the player is decelerating (no input).
 const DECEL: f32 = 7.0;
+
+/// How quickly the player reaches and loses speed, and when a collision counts
+/// as an impact.
+///
+/// [`PlayerPlugin`] initializes this resource with the defaults. Insert your
+/// own value to tune the feel of movement:
+///
+/// ```rust,no_run
+/// use bevy::prelude::*;
+/// use voxel_framework::prelude::*;
+///
+/// App::new()
+///     .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
+///     .insert_resource(PlayerMovementConfig {
+///         acceleration: 4.0, // slower to reach speed
+///         deceleration: 2.0, // longer coast
+///         ..default()
+///     });
+/// ```
+///
+/// Each frame the velocity moves toward its target by
+/// `min(rate * dt, 1.0)` of the remaining difference, so a higher rate means a
+/// snappier response. The values are read every frame.
+///
+/// [`player_move`] and [`player_resolve_collision`] also run without this
+/// resource (a game registering them by hand) and then use the defaults.
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct PlayerMovementConfig {
+    /// Rate at which velocity approaches the target while a movement key is
+    /// held. Default [`PlayerMovementConfig::DEFAULT_ACCELERATION`]. A
+    /// negative or non-finite value falls back to the default.
+    pub acceleration: f32,
+    /// Rate at which velocity approaches zero with no movement input. In
+    /// grounded mode it is further scaled by the surface friction. Default
+    /// [`PlayerMovementConfig::DEFAULT_DECELERATION`]. A negative or
+    /// non-finite value falls back to the default.
+    pub deceleration: f32,
+    /// Speed into a surface, in world units per second, above which a
+    /// collision emits [`PlayerImpact`]. `f32::INFINITY` disables the message.
+    /// Default [`PlayerMovementConfig::DEFAULT_IMPACT_SPEED_THRESHOLD`].
+    pub impact_speed_threshold: f32,
+}
+
+impl PlayerMovementConfig {
+    /// Default [`acceleration`](Self::acceleration).
+    pub const DEFAULT_ACCELERATION: f32 = ACCEL;
+    /// Default [`deceleration`](Self::deceleration).
+    pub const DEFAULT_DECELERATION: f32 = DECEL;
+    /// Default [`impact_speed_threshold`](Self::impact_speed_threshold).
+    pub const DEFAULT_IMPACT_SPEED_THRESHOLD: f32 = 1.0;
+
+    fn acceleration_rate(config: Option<&Self>) -> f32 {
+        config
+            .map(|c| c.acceleration)
+            .filter(|rate| rate.is_finite() && *rate >= 0.0)
+            .unwrap_or(Self::DEFAULT_ACCELERATION)
+    }
+
+    fn deceleration_rate(config: Option<&Self>) -> f32 {
+        config
+            .map(|c| c.deceleration)
+            .filter(|rate| rate.is_finite() && *rate >= 0.0)
+            .unwrap_or(Self::DEFAULT_DECELERATION)
+    }
+
+    fn impact_threshold(config: Option<&Self>) -> f32 {
+        config
+            .map(|c| c.impact_speed_threshold)
+            .unwrap_or(Self::DEFAULT_IMPACT_SPEED_THRESHOLD)
+    }
+}
+
+impl Default for PlayerMovementConfig {
+    fn default() -> Self {
+        Self {
+            acceleration: Self::DEFAULT_ACCELERATION,
+            deceleration: Self::DEFAULT_DECELERATION,
+            impact_speed_threshold: Self::DEFAULT_IMPACT_SPEED_THRESHOLD,
+        }
+    }
+}
+
+/// Emitted by [`player_resolve_collision`] when the player runs into terrain.
+///
+/// One message is written when the speed into the surface rises above
+/// [`PlayerMovementConfig::impact_speed_threshold`]. Staying pressed against
+/// the same surface does not repeat it; the speed has to drop below the
+/// threshold (or contact has to end) before another impact is reported.
+///
+/// [`PlayerPlugin`] registers the message. Typical use is feedback scaled by
+/// `speed`, such as a sound.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct PlayerImpact {
+    /// Player position after the collision was resolved.
+    pub position: Vec3,
+    /// Unit vector pointing away from the surface that was hit.
+    pub normal: Vec3,
+    /// Speed into the surface at the moment of contact, in world units per
+    /// second. Always above the configured threshold.
+    pub speed: f32,
+}
 
 /// Internal mouse scale factor applied before the user-facing
 /// [`Player::sensitivity`] multiplier.
@@ -1099,7 +1202,7 @@ pub fn player_look(
 /// **Velocity smoothing** uses exponential lerp clamped to `[0, 1]`:
 ///
 /// ```text
-/// factor = if moving { ACCEL } else { DECEL }
+/// factor = if moving { acceleration } else { deceleration }  // PlayerMovementConfig
 /// velocity = lerp(velocity, target, (factor * dt).min(1.0))
 /// ```
 ///
@@ -1119,6 +1222,7 @@ pub fn player_move<V: VoxelType>(
     mut crouch_res: ResMut<PlayerCrouching>,
     applied: Option<Res<effects::AppliedEffectModifiers>>,
     windows: Query<(&Window, &CursorOptions), With<PrimaryWindow>>,
+    movement: Option<Res<PlayerMovementConfig>>,
 ) {
     let Ok((mut player, mut transform)) = query.single_mut() else {
         return;
@@ -1129,6 +1233,8 @@ pub fn player_move<V: VoxelType>(
         return;
     }
     let dt = time.delta_secs();
+    let accel = PlayerMovementConfig::acceleration_rate(movement.as_deref());
+    let decel = PlayerMovementConfig::deceleration_rate(movement.as_deref());
 
     match player.mode.clone() {
         PlayerMode::FreeFlightSixDof { .. } | PlayerMode::FreeFlightAnchored => {
@@ -1169,9 +1275,9 @@ pub fn player_move<V: VoxelType>(
             };
 
             let factor = if direction != Vec3::ZERO {
-                ACCEL
+                accel
             } else {
-                DECEL
+                decel
             };
             player.velocity = player.velocity.lerp(target, (factor * dt).min(1.0));
             transform.translation += player.velocity * dt;
@@ -1231,9 +1337,9 @@ pub fn player_move<V: VoxelType>(
                 Vec3::ZERO
             };
 
-            let effective_decel = DECEL * modifier.friction_mult;
+            let effective_decel = decel * modifier.friction_mult;
             let factor = if h_dir != Vec3::ZERO {
-                ACCEL
+                accel
             } else {
                 effective_decel
             };
@@ -1295,10 +1401,18 @@ pub fn player_move<V: VoxelType>(
 ///
 /// The final corrected position is written back to the player transform. This
 /// system should always run **after** [`player_move`] in the same frame.
+///
+/// When the player arrives at a surface faster than
+/// [`PlayerMovementConfig::impact_speed_threshold`], one [`PlayerImpact`] is
+/// written (if the message is registered). The player's velocity is not
+/// changed by the collision.
 pub fn player_resolve_collision<V: VoxelType>(
     mut player_q: Query<(&mut Player, &mut Transform)>,
     chunk_q: Query<(&Chunk<V>, &Transform), Without<Player>>,
     manager: Res<ChunkManager>,
+    movement: Option<Res<PlayerMovementConfig>>,
+    impacts: Option<ResMut<Messages<PlayerImpact>>>,
+    mut was_impacting: Local<bool>,
 ) {
     let Ok((mut player, mut player_tf)) = player_q.single_mut() else {
         return;
@@ -1306,6 +1420,13 @@ pub fn player_resolve_collision<V: VoxelType>(
 
     // Grounded mode tracks whether the player is standing on solid ground.
     let is_grounded = matches!(player.mode, PlayerMode::Grounded { .. });
+    // Velocity the player arrives with, before landing zeroes the vertical part.
+    let incoming_velocity = if is_grounded {
+        player.velocity + Vec3::Y * player.vertical_velocity
+    } else {
+        player.velocity
+    };
+    let start_pos = player_tf.translation;
     if is_grounded {
         player.on_ground = false;
         player.impact_speed = 0.0; // reset each frame; set below on landing
@@ -1390,6 +1511,27 @@ pub fn player_resolve_collision<V: VoxelType>(
     }
 
     player_tf.translation = pos;
+
+    // Report an impact when the speed into the surface rises above the
+    // threshold. The total push-out gives the surface normal.
+    let push = pos - start_pos;
+    let speed_into_surface = push
+        .try_normalize()
+        .map(|normal| (normal, (-incoming_velocity.dot(normal)).max(0.0)));
+    let threshold = PlayerMovementConfig::impact_threshold(movement.as_deref());
+    let is_impacting = speed_into_surface.is_some_and(|(_, speed)| speed > threshold);
+    if is_impacting
+        && !*was_impacting
+        && let Some((normal, speed)) = speed_into_surface
+        && let Some(mut impacts) = impacts
+    {
+        impacts.write(PlayerImpact {
+            position: pos,
+            normal,
+            speed,
+        });
+    }
+    *was_impacting = is_impacting;
 }
 
 // ─── Cursor grab ──────────────────────────────────────────────────────────────
@@ -1864,6 +2006,8 @@ impl<V: VoxelType> Plugin for PlayerPlugin<V> {
         app.init_resource::<PlayerCrouching>();
         app.add_message::<PlayerDamaged>();
         app.add_message::<PlayerDied>();
+        app.init_resource::<PlayerMovementConfig>();
+        app.add_message::<PlayerImpact>();
         app.add_systems(Startup, (load_spawn_on_startup, spawn_player).chain());
         app.add_systems(
             Update,
@@ -2904,6 +3048,234 @@ mod tests {
         let cursor = app.world().get::<CursorOptions>(window).unwrap();
         assert_eq!(cursor.grab_mode, CursorGrabMode::None);
         assert!(cursor.visible);
+    }
+
+    /// App running only [`player_move`] with one free-flight player and no
+    /// window, so synthetic input is active.
+    fn movement_app(config: Option<PlayerMovementConfig>, velocity: Vec3) -> (App, Entity) {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Time>()
+            .init_resource::<ViewerPosition>()
+            .init_resource::<ChunkManager>()
+            .init_resource::<PlayerCrouching>()
+            .add_systems(Update, player_move::<crate::voxel::DefaultVoxel>);
+        if let Some(config) = config {
+            app.insert_resource(config);
+        }
+        let player = app
+            .world_mut()
+            .spawn((
+                Player {
+                    velocity,
+                    ..default()
+                },
+                Transform::default(),
+            ))
+            .id();
+        (app, player)
+    }
+
+    /// Advances 0.1 s with `keys` held and returns the player's speed.
+    fn speed_after_step(app: &mut App, player: Entity, keys: &[KeyCode]) -> f32 {
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(100));
+        for key in keys {
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(*key);
+        }
+        app.update();
+        app.world().get::<Player>(player).unwrap().velocity.length()
+    }
+
+    #[test]
+    fn movement_config_defaults_match_the_built_in_feel() {
+        let config = PlayerMovementConfig::default();
+        assert_eq!(config.acceleration, 12.0);
+        assert_eq!(config.deceleration, 7.0);
+        assert_eq!(config.impact_speed_threshold, 1.0);
+
+        // Without the resource the systems behave exactly like the default.
+        let (mut bare, bare_player) = movement_app(None, Vec3::ZERO);
+        let (mut with, with_player) = movement_app(Some(config), Vec3::ZERO);
+        assert_eq!(
+            speed_after_step(&mut bare, bare_player, &[KeyCode::KeyW]),
+            speed_after_step(&mut with, with_player, &[KeyCode::KeyW]),
+        );
+    }
+
+    #[test]
+    fn acceleration_controls_how_fast_speed_builds() {
+        let slow = PlayerMovementConfig {
+            acceleration: 1.0,
+            ..default()
+        };
+        let (mut app, player) = movement_app(Some(slow), Vec3::ZERO);
+
+        let speed = speed_after_step(&mut app, player, &[KeyCode::KeyW]);
+
+        // One 0.1 s step at rate 1.0 covers a tenth of the way to full speed.
+        let full = Player::default().speed;
+        assert!((speed - 0.1 * full).abs() < 1e-4, "speed was {speed}");
+    }
+
+    #[test]
+    fn deceleration_controls_how_fast_the_player_stops() {
+        let coast = PlayerMovementConfig {
+            deceleration: 1.0,
+            ..default()
+        };
+        let (mut app, player) = movement_app(Some(coast), Vec3::Z);
+
+        let speed = speed_after_step(&mut app, player, &[]);
+
+        assert!((speed - 0.9).abs() < 1e-4, "speed was {speed}");
+    }
+
+    #[test]
+    fn unusable_movement_rates_fall_back_to_the_defaults() {
+        let broken = PlayerMovementConfig {
+            acceleration: f32::NAN,
+            deceleration: -3.0,
+            ..default()
+        };
+        let (mut app, player) = movement_app(Some(broken), Vec3::ZERO);
+        let (mut reference, reference_player) = movement_app(None, Vec3::ZERO);
+
+        assert_eq!(
+            speed_after_step(&mut app, player, &[KeyCode::KeyW]),
+            speed_after_step(&mut reference, reference_player, &[KeyCode::KeyW]),
+        );
+        let (mut app, player) = movement_app(Some(broken), Vec3::Z);
+        let (mut reference, reference_player) = movement_app(None, Vec3::Z);
+        assert_eq!(
+            speed_after_step(&mut app, player, &[]),
+            speed_after_step(&mut reference, reference_player, &[]),
+        );
+    }
+
+    /// App running only [`player_resolve_collision`] over one solid chunk at
+    /// the origin, with a free-flight player sunk slightly into its top face.
+    fn impact_app(register_message: bool) -> (App, Entity) {
+        use crate::voxel::DefaultVoxel;
+        let mut app = App::new();
+        app.init_resource::<ChunkManager>();
+        if register_message {
+            app.add_message::<PlayerImpact>();
+        }
+        app.add_systems(Update, player_resolve_collision::<DefaultVoxel>);
+        app.world_mut().spawn((
+            crate::test_support::filled_chunk(DefaultVoxel::Rock),
+            Transform::default(),
+        ));
+        let player = app
+            .world_mut()
+            .spawn((Player::default(), Transform::default()))
+            .id();
+        (app, player)
+    }
+
+    /// Puts the player 0.05 units into the top face, moving at `velocity`.
+    fn sink_into_top(app: &mut App, player: Entity, velocity: Vec3) {
+        let top = CHUNK_SIZE as f32 * VOXEL_SIZE;
+        let resting_y = top + PLAYER_HALF_HEIGHT + PLAYER_RADIUS;
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .unwrap()
+            .translation = Vec3::new(8.5, resting_y - 0.05, 8.5);
+        app.world_mut().get_mut::<Player>(player).unwrap().velocity = velocity;
+    }
+
+    fn drain_impacts(app: &mut App) -> Vec<PlayerImpact> {
+        app.world_mut()
+            .resource_mut::<Messages<PlayerImpact>>()
+            .drain()
+            .collect()
+    }
+
+    #[test]
+    fn flying_into_terrain_reports_one_impact_with_normal_and_speed() {
+        let (mut app, player) = impact_app(true);
+        sink_into_top(&mut app, player, Vec3::new(0.0, -5.0, 0.0));
+
+        app.update();
+
+        let impacts = drain_impacts(&mut app);
+        assert_eq!(impacts.len(), 1);
+        let impact = impacts[0];
+        assert!(
+            impact.normal.distance(Vec3::Y) < 1e-3,
+            "{:?}",
+            impact.normal
+        );
+        assert!((impact.speed - 5.0).abs() < 1e-3, "{}", impact.speed);
+        assert_eq!(
+            impact.position,
+            app.world().get::<Transform>(player).unwrap().translation
+        );
+
+        // Still pressed against the surface: no second report.
+        sink_into_top(&mut app, player, Vec3::new(0.0, -5.0, 0.0));
+        app.update();
+        assert!(drain_impacts(&mut app).is_empty());
+
+        // Contact ends, then a new hit is reported again.
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .unwrap()
+            .translation
+            .y += 10.0;
+        app.update();
+        sink_into_top(&mut app, player, Vec3::new(0.0, -3.0, 0.0));
+        app.update();
+        let impacts = drain_impacts(&mut app);
+        assert_eq!(impacts.len(), 1);
+        assert!((impacts[0].speed - 3.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn only_the_speed_into_the_surface_counts() {
+        let (mut app, player) = impact_app(true);
+        // Fast along the surface, slow into it.
+        sink_into_top(&mut app, player, Vec3::new(9.0, -0.5, 0.0));
+
+        app.update();
+
+        assert!(drain_impacts(&mut app).is_empty());
+    }
+
+    #[test]
+    fn impact_threshold_is_configurable() {
+        let (mut app, player) = impact_app(true);
+        app.insert_resource(PlayerMovementConfig {
+            impact_speed_threshold: 8.0,
+            ..default()
+        });
+        sink_into_top(&mut app, player, Vec3::new(0.0, -5.0, 0.0));
+        app.update();
+        assert!(drain_impacts(&mut app).is_empty());
+
+        app.insert_resource(PlayerMovementConfig {
+            impact_speed_threshold: f32::INFINITY,
+            ..default()
+        });
+        sink_into_top(&mut app, player, Vec3::new(0.0, -500.0, 0.0));
+        app.update();
+        assert!(drain_impacts(&mut app).is_empty());
+    }
+
+    #[test]
+    fn collision_still_resolves_without_the_impact_message() {
+        let (mut app, player) = impact_app(false);
+        sink_into_top(&mut app, player, Vec3::new(0.0, -5.0, 0.0));
+        let before = app.world().get::<Transform>(player).unwrap().translation.y;
+
+        app.update();
+
+        let after = app.world().get::<Transform>(player).unwrap().translation.y;
+        assert!(after > before, "the player is pushed out of the terrain");
     }
 
     #[test]
