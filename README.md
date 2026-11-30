@@ -174,7 +174,7 @@ voxel-framework = "0.12"
 voxel-framework = { path = "../voxel-framework" }
 
 # Option C — from the matching release tag:
-voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", tag = "v0.12.2" }
+voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", tag = "v0.12.3" }
 
 # Option D — follow the dev branch (bleeding-edge):
 voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", branch = "dev" }
@@ -294,7 +294,7 @@ framework features.
 | `world/loading` | `LoadingPlugin`, `LoadingProgress`, `WorldReady`, `WorldLoadingState` |
 | `render` | Shared `StandardMaterial` for vertex-colored chunks, `RenderPlugin` |
 | `player` | 6DOF jetpack player (`PlayerPlugin`, `PlayerConfig`, capsule collision) |
-| `ui/pause_menu` | Optional `PauseMenuPlugin` with `PauseMenuState` and `PauseMenuConfig` |
+| `ui/pause_menu` | Optional `PauseMenuPlugin` with `PauseMenuState`, `PauseMenuConfig` and `PauseMenuTheme` |
 | `prelude` | Convenience re-export of all public types |
 
 ## Author-defined Content
@@ -1010,6 +1010,29 @@ fn progress_system(mut progress_events: MessageReader<LoadingProgress>) {
 }
 ```
 
+### Built-in overlay
+
+`LoadingScreenPlugin` (part of `UiPlugin`) draws a full-screen overlay with a title and a progress bar until the world is ready. Insert its resources before `Startup` to restyle it: `LoadingScreenConfig` for the background, text color, title and whether the bar is shown, and `LoadingScreenTheme` for the colors of the bar:
+
+```rust
+use voxel_framework::prelude::{LoadingScreenConfig, LoadingScreenTheme};
+
+app.insert_resource(LoadingScreenConfig {
+    background_color: [0.95, 0.95, 0.92, 1.0],
+    text_color: [0.1, 0.1, 0.1, 1.0],
+    ..Default::default()
+})
+.insert_resource(LoadingScreenTheme {
+    bar_color: Color::srgb(0.2, 0.2, 0.2),
+    bar_background: Color::srgb(0.8, 0.8, 0.78),
+});
+```
+
+| `LoadingScreenTheme` field | Default | Applies to |
+|---|---|---|
+| `bar_color` | `Color::srgba(0.2, 0.7, 0.3, 1.0)` | Filled part of the progress bar |
+| `bar_background` | `Color::srgba(0.2, 0.2, 0.2, 1.0)` | Track behind it |
+
 `WorldLoadingState` is also available as a resource if you prefer polling over event handling:
 
 ```rust
@@ -1203,6 +1226,45 @@ fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
     });
 }
 ```
+
+### Customizing colors and the panel
+
+The menu is a full-screen overlay that dims the scene and a centered panel that holds the title and the controls. Insert a `PauseMenuTheme` resource to restyle both the pause menu and its settings submenu; anything you leave out keeps the built-in look:
+
+```rust
+use voxel_framework::prelude::{ButtonColors, PauseMenuTheme};
+
+app.insert_resource(PauseMenuTheme {
+    overlay: Color::srgba(0.0, 0.0, 0.0, 0.5),
+    panel: Color::srgb(0.95, 0.95, 0.92),
+    header: Color::srgb(0.1, 0.1, 0.1),
+    button: ButtonColors {
+        normal: Color::srgb(0.2, 0.2, 0.2),
+        hovered: Color::srgb(0.3, 0.3, 0.3),
+        pressed: Color::srgb(0.1, 0.1, 0.1),
+        text: Color::WHITE,
+    },
+    corner_radius: 8.0,
+    panel_width: Val::Px(520.0),
+    panel_padding: UiRect::all(Val::Px(32.0)),
+    ..Default::default()
+});
+```
+
+| Field | Default | Applies to |
+|---|---|---|
+| `overlay` | `Color::srgba(0.0, 0.0, 0.0, 0.78)` | Full-screen dim behind the panel |
+| `panel` | `Color::NONE` | Background of the centered panel |
+| `header` | `Color::WHITE` | Menu title (`PAUSED`, `SETTINGS`) |
+| `text` | `Color::WHITE` | Current value in each settings row |
+| `label` | `Color::srgb(0.8, 0.8, 0.8)` | Name of each settings row |
+| `button` | dark blue-grey, white text | `Resume` and `Back` |
+| `secondary_button` | same as `button` | `Settings`, `Quit` and the settings arrows |
+| `corner_radius` | `0.0` | Panel and buttons, in logical pixels |
+| `panel_width` | `Val::Auto` | Panel width; `Auto` fits the content |
+| `panel_padding` | `UiRect::ZERO` | Space between the panel's edges and its content |
+
+`ButtonColors` holds the `normal`, `hovered` and `pressed` backgrounds and the label's `text` color. The theme is read when a menu opens and when a button changes interaction state, so a change made while a menu is open is fully visible the next time it opens. Button sizes, font sizes and the order of the controls are fixed.
 
 ## Coordinate Utilities
 

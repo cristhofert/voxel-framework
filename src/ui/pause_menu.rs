@@ -117,12 +117,193 @@ pub enum PauseMenuState {
     Settings,
 }
 
-// ─── Styling constants ────────────────────────────────────────────────────────
+// ─── Theme ────────────────────────────────────────────────────────────────────
 
-const BTN_NORMAL: Color = Color::srgb(0.15, 0.15, 0.20);
-const BTN_HOVERED: Color = Color::srgb(0.25, 0.25, 0.35);
-const BTN_PRESSED: Color = Color::srgb(0.35, 0.35, 0.50);
-const OVERLAY: Color = Color::srgba(0.0, 0.0, 0.0, 0.78);
+/// Colors of one kind of menu button, per interaction state.
+///
+/// Used by [`PauseMenuTheme::button`] and
+/// [`PauseMenuTheme::secondary_button`]. The default is the dark blue-grey
+/// button with white text that the pause menu has always drawn.
+///
+/// | Field     | Default                         |
+/// |-----------|---------------------------------|
+/// | `normal`  | `Color::srgb(0.15, 0.15, 0.20)` |
+/// | `hovered` | `Color::srgb(0.25, 0.25, 0.35)` |
+/// | `pressed` | `Color::srgb(0.35, 0.35, 0.50)` |
+/// | `text`    | `Color::WHITE`                  |
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ButtonColors {
+    /// Background while the pointer is elsewhere.
+    pub normal: Color,
+    /// Background while the pointer is over the button.
+    pub hovered: Color,
+    /// Background while the button is held down.
+    pub pressed: Color,
+    /// Color of the button's label. It does not change with the interaction
+    /// state.
+    pub text: Color,
+}
+
+impl ButtonColors {
+    /// Background color for an interaction state: `normal` for
+    /// [`Interaction::None`], `hovered` for [`Interaction::Hovered`] and
+    /// `pressed` for [`Interaction::Pressed`].
+    pub fn background(&self, interaction: Interaction) -> Color {
+        match interaction {
+            Interaction::None => self.normal,
+            Interaction::Hovered => self.hovered,
+            Interaction::Pressed => self.pressed,
+        }
+    }
+}
+
+impl Default for ButtonColors {
+    fn default() -> Self {
+        Self {
+            normal: Color::srgb(0.15, 0.15, 0.20),
+            hovered: Color::srgb(0.25, 0.25, 0.35),
+            pressed: Color::srgb(0.35, 0.35, 0.50),
+            text: Color::WHITE,
+        }
+    }
+}
+
+/// Colors and panel layout of the pause menu and its settings submenu.
+///
+/// Insert this resource to restyle the menus drawn by [`PauseMenuPlugin`];
+/// the plugin initializes it with [`Default`] when the game has not inserted
+/// one, and never replaces one that is already there. The default reproduces
+/// the look the menu had before this resource existed: white text and dark
+/// buttons straight on a dimmed scene, with an invisible panel that is as
+/// large as its content.
+///
+/// Both menus share the same structure: a full-screen overlay
+/// ([`overlay`](Self::overlay)) that dims the scene, and a centered panel
+/// ([`panel`](Self::panel), [`panel_width`](Self::panel_width),
+/// [`panel_padding`](Self::panel_padding)) that holds the title and the
+/// controls. Fonts stay in [`PauseMenuConfig`].
+///
+/// The theme is read when a menu is opened and when a button changes
+/// interaction state. Changing it while a menu is open restyles the buttons
+/// as they are next hovered or pressed and everything else the next time the
+/// menu is opened.
+///
+/// Build it with struct-update syntax (`..Default::default()`) so that fields
+/// added later do not break your code.
+///
+/// # Default values
+///
+/// | Field              | Default                             |
+/// |--------------------|-------------------------------------|
+/// | `overlay`          | `Color::srgba(0.0, 0.0, 0.0, 0.78)` |
+/// | `panel`            | `Color::NONE` (invisible)           |
+/// | `header`           | `Color::WHITE`                      |
+/// | `text`             | `Color::WHITE`                      |
+/// | `label`            | `Color::srgb(0.8, 0.8, 0.8)`        |
+/// | `button`           | default [`ButtonColors`]            |
+/// | `secondary_button` | default [`ButtonColors`]            |
+/// | `corner_radius`    | `0.0`                               |
+/// | `panel_width`      | `Val::Auto` (fits its content)      |
+/// | `panel_padding`    | `UiRect::ZERO`                      |
+///
+/// # Example
+///
+/// A light card with dark text over a dimmed scene:
+///
+/// ```rust,no_run
+/// use bevy::prelude::*;
+/// use voxel_framework::prelude::*;
+///
+/// App::new()
+///     .add_plugins(DefaultPlugins)
+///     .insert_resource(PauseMenuTheme {
+///         overlay: Color::srgba(0.0, 0.0, 0.0, 0.5),
+///         panel: Color::srgb(0.95, 0.95, 0.92),
+///         header: Color::srgb(0.1, 0.1, 0.1),
+///         text: Color::srgb(0.1, 0.1, 0.1),
+///         label: Color::srgb(0.3, 0.3, 0.3),
+///         button: ButtonColors {
+///             normal: Color::srgb(0.2, 0.2, 0.2),
+///             hovered: Color::srgb(0.3, 0.3, 0.3),
+///             pressed: Color::srgb(0.1, 0.1, 0.1),
+///             text: Color::WHITE,
+///         },
+///         secondary_button: ButtonColors {
+///             normal: Color::srgb(0.8, 0.8, 0.78),
+///             hovered: Color::srgb(0.7, 0.7, 0.68),
+///             pressed: Color::srgb(0.6, 0.6, 0.58),
+///             text: Color::srgb(0.1, 0.1, 0.1),
+///         },
+///         corner_radius: 8.0,
+///         panel_width: Val::Px(520.0),
+///         panel_padding: UiRect::all(Val::Px(32.0)),
+///         ..Default::default()
+///     })
+///     .add_plugins(PauseMenuPlugin)
+///     .run();
+/// ```
+#[derive(Resource, Debug, Clone, PartialEq)]
+pub struct PauseMenuTheme {
+    /// Color of the full-screen overlay behind the panel. Its alpha decides
+    /// how much the scene is dimmed.
+    pub overlay: Color,
+    /// Background of the centered panel (the "card") that holds the title and
+    /// the controls. `Color::NONE` by default, so the controls appear
+    /// directly on the overlay.
+    pub panel: Color,
+    /// Color of the menu title (`PAUSED`, `SETTINGS`).
+    pub header: Color,
+    /// Color of the current value shown between the two arrow buttons of
+    /// each settings row.
+    pub text: Color,
+    /// Color of the name at the start of each settings row (`Field of View`,
+    /// `SFX Volume`, …).
+    pub label: Color,
+    /// Colors of the primary buttons: `Resume` in the pause menu and `Back`
+    /// in the settings submenu.
+    pub button: ButtonColors,
+    /// Colors of every other button: `Settings` and `Quit` in the pause menu
+    /// and the arrow buttons of the settings rows.
+    pub secondary_button: ButtonColors,
+    /// Corner radius, in logical pixels, of the panel and of every button.
+    /// `0.0` gives square corners.
+    pub corner_radius: f32,
+    /// Width of the panel. `Val::Auto` makes it as wide as its content: 280
+    /// logical pixels in the pause menu and about 400 in the settings submenu.
+    /// The content does not shrink, so a narrower value lets it overflow.
+    pub panel_width: Val,
+    /// Space between the edges of the panel and its content.
+    pub panel_padding: UiRect,
+}
+
+impl Default for PauseMenuTheme {
+    fn default() -> Self {
+        Self {
+            overlay: Color::srgba(0.0, 0.0, 0.0, 0.78),
+            panel: Color::NONE,
+            header: Color::WHITE,
+            text: Color::WHITE,
+            label: Color::srgb(0.8, 0.8, 0.8),
+            button: ButtonColors::default(),
+            secondary_button: ButtonColors::default(),
+            corner_radius: 0.0,
+            panel_width: Val::Auto,
+            panel_padding: UiRect::ZERO,
+        }
+    }
+}
+
+/// The theme to draw with: the game's resource, or the default look when the
+/// resource is absent (systems run without [`PauseMenuPlugin`]).
+fn current_theme(theme: Option<Res<PauseMenuTheme>>) -> PauseMenuTheme {
+    theme.as_deref().cloned().unwrap_or_default()
+}
+
+/// A menu button action that knows which [`ButtonColors`] of the theme it is
+/// drawn with.
+trait ThemedButton {
+    fn colors(&self, theme: &PauseMenuTheme) -> ButtonColors;
+}
 
 // ─── Markers ─────────────────────────────────────────────────────────────────
 
@@ -130,6 +311,9 @@ const OVERLAY: Color = Color::srgba(0.0, 0.0, 0.0, 0.78);
 struct PauseMenuRoot;
 #[derive(Component)]
 struct SettingsMenuRoot;
+/// The centered panel of either menu; child of the overlay root.
+#[derive(Component)]
+struct PauseMenuPanel;
 #[derive(Component)]
 struct FovLabel;
 #[derive(Component)]
@@ -159,7 +343,23 @@ enum SettingsButton {
     Back,
 }
 
-// ─── Config ───────────────────────────────────────────────────────────────────
+impl ThemedButton for PauseButton {
+    fn colors(&self, theme: &PauseMenuTheme) -> ButtonColors {
+        match self {
+            PauseButton::Resume => theme.button,
+            PauseButton::Settings | PauseButton::Quit => theme.secondary_button,
+        }
+    }
+}
+
+impl ThemedButton for SettingsButton {
+    fn colors(&self, theme: &PauseMenuTheme) -> ButtonColors {
+        match self {
+            SettingsButton::Back => theme.button,
+            _ => theme.secondary_button,
+        }
+    }
+}
 
 // ─── Messages ─────────────────────────────────────────────────────────────────
 
@@ -173,7 +373,8 @@ pub struct SaveSettingsRequest;
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
-/// Visual configuration for [`PauseMenuPlugin`].
+/// Font configuration for [`PauseMenuPlugin`]. Colors and panel layout are in
+/// [`PauseMenuTheme`].
 ///
 /// Insert this resource before adding [`PauseMenuPlugin`] to supply a custom
 /// font. If omitted, [`PauseMenuPlugin`] populates `font` with the framework's
@@ -236,6 +437,9 @@ impl Default for PauseMenuConfig {
 /// (±5° per click, clamped to `50°`–`120°`) and SFX volume (±10% per click,
 /// clamped to `0%`–`100%`).
 ///
+/// Colors and panel layout come from the [`PauseMenuTheme`] resource; fonts
+/// from [`PauseMenuConfig`].
+///
 /// Handles cursor releasing and locking as part of the `Playing ↔ Paused`
 /// transition. First-click capture and focus-loss release come from
 /// [`player_cursor_system`](crate::player::player_cursor_system), which
@@ -291,6 +495,7 @@ impl Plugin for PauseMenuPlugin {
         embedded_asset!(app, "NotoSansSymbols2-Regular.ttf");
 
         app.init_resource::<PauseMenuConfig>();
+        app.init_resource::<PauseMenuTheme>();
         app.init_state::<PauseMenuState>();
         app.add_message::<SaveSettingsRequest>();
 
@@ -429,14 +634,16 @@ fn escape_to_resume(
 
 // ─── Spawn helpers ────────────────────────────────────────────────────────────
 
-fn spawn_btn<C: Component>(
+fn spawn_btn<C: Component + ThemedButton>(
     parent: &mut ChildSpawnerCommands,
     label: &str,
     action: C,
     width: f32,
     height: f32,
     font: Handle<Font>,
+    theme: &PauseMenuTheme,
 ) {
+    let colors = action.colors(theme);
     parent
         .spawn((
             action,
@@ -446,9 +653,10 @@ fn spawn_btn<C: Component>(
                 height: Val::Px(height),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
+                border_radius: BorderRadius::all(Val::Px(theme.corner_radius)),
                 ..default()
             },
-            BackgroundColor(BTN_NORMAL),
+            BackgroundColor(colors.normal),
         ))
         .with_children(|b| {
             b.spawn((
@@ -458,12 +666,12 @@ fn spawn_btn<C: Component>(
                     font_size: 20.0,
                     ..default()
                 },
-                TextColor(Color::WHITE),
+                TextColor(colors.text),
             ));
         });
 }
 
-fn overlay_node() -> (Node, BackgroundColor) {
+fn overlay_node(theme: &PauseMenuTheme) -> (Node, BackgroundColor) {
     (
         Node {
             width: Val::Percent(100.0),
@@ -474,7 +682,29 @@ fn overlay_node() -> (Node, BackgroundColor) {
             row_gap: Val::Px(14.0),
             ..default()
         },
-        BackgroundColor(OVERLAY),
+        BackgroundColor(theme.overlay),
+    )
+}
+
+/// The centered panel that holds a menu's title and controls.
+///
+/// It lays its children out exactly as the overlay used to (centered column,
+/// 14 px gap), so with the default theme (no background, automatic width, no
+/// padding) the menu looks as it did when the overlay held them directly.
+fn panel_node(theme: &PauseMenuTheme) -> (PauseMenuPanel, Node, BackgroundColor) {
+    (
+        PauseMenuPanel,
+        Node {
+            width: theme.panel_width,
+            padding: theme.panel_padding,
+            flex_direction: FlexDirection::Column,
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            row_gap: Val::Px(14.0),
+            border_radius: BorderRadius::all(Val::Px(theme.corner_radius)),
+            ..default()
+        },
+        BackgroundColor(theme.panel),
     )
 }
 
@@ -482,50 +712,61 @@ fn overlay_node() -> (Node, BackgroundColor) {
 
 /// Spawns the pause menu overlay when entering [`PauseMenuState::Paused`].
 ///
-/// Builds a full-screen semi-transparent overlay with three buttons: Resume,
-/// Settings, and Quit. Runs via `OnEnter(Paused)`.
-fn spawn_pause_menu(mut commands: Commands, config: Res<PauseMenuConfig>) {
-    let (node, bg) = overlay_node();
+/// Builds a full-screen semi-transparent overlay with a centered panel that
+/// holds the title and three buttons: Resume, Settings, and Quit. Colors and
+/// panel layout come from [`PauseMenuTheme`]. Runs via `OnEnter(Paused)`.
+fn spawn_pause_menu(
+    mut commands: Commands,
+    config: Res<PauseMenuConfig>,
+    theme: Option<Res<PauseMenuTheme>>,
+) {
+    let theme = current_theme(theme);
+    let (node, bg) = overlay_node(&theme);
     commands
         .spawn((PauseMenuRoot, node, bg))
-        .with_children(|p| {
-            p.spawn((
-                Text::new("PAUSED"),
-                TextFont {
-                    font: config.font.clone(),
-                    font_size: 52.0,
-                    ..default()
-                },
-                TextColor(Color::WHITE),
-                Node {
-                    margin: UiRect::bottom(Val::Px(28.0)),
-                    ..default()
-                },
-            ));
-            spawn_btn(
-                p,
-                "Resume",
-                PauseButton::Resume,
-                280.0,
-                52.0,
-                config.font.clone(),
-            );
-            spawn_btn(
-                p,
-                "Settings",
-                PauseButton::Settings,
-                280.0,
-                52.0,
-                config.font.clone(),
-            );
-            spawn_btn(
-                p,
-                "Quit",
-                PauseButton::Quit,
-                280.0,
-                52.0,
-                config.font.clone(),
-            );
+        .with_children(|overlay| {
+            overlay.spawn(panel_node(&theme)).with_children(|p| {
+                p.spawn((
+                    Text::new("PAUSED"),
+                    TextFont {
+                        font: config.font.clone(),
+                        font_size: 52.0,
+                        ..default()
+                    },
+                    TextColor(theme.header),
+                    Node {
+                        margin: UiRect::bottom(Val::Px(28.0)),
+                        ..default()
+                    },
+                ));
+                spawn_btn(
+                    p,
+                    "Resume",
+                    PauseButton::Resume,
+                    280.0,
+                    52.0,
+                    config.font.clone(),
+                    &theme,
+                );
+                spawn_btn(
+                    p,
+                    "Settings",
+                    PauseButton::Settings,
+                    280.0,
+                    52.0,
+                    config.font.clone(),
+                    &theme,
+                );
+                spawn_btn(
+                    p,
+                    "Quit",
+                    PauseButton::Quit,
+                    280.0,
+                    52.0,
+                    config.font.clone(),
+                    &theme,
+                );
+            });
         });
 }
 
@@ -542,8 +783,9 @@ fn despawn_pause_menu(mut commands: Commands, q: Query<Entity, With<PauseMenuRoo
 /// Handles hover/press styling and click actions for pause menu buttons.
 ///
 /// Runs every frame in [`PauseMenuState::Paused`]. Updates button background
-/// colors on hover and press, then on `Pressed` dispatches: Resume → `Playing`
-/// (re-locks cursor), Settings → `Settings`, Quit → [`AppExit`].
+/// colors on hover and press from [`PauseMenuTheme`], then on `Pressed`
+/// dispatches: Resume → `Playing` (re-locks cursor), Settings → `Settings`,
+/// Quit → [`AppExit`].
 fn handle_pause_buttons(
     mut q: Query<
         (&Interaction, &mut BackgroundColor, &PauseButton),
@@ -553,13 +795,11 @@ fn handle_pause_buttons(
     mut windows: PrimaryCursor,
     mut app_exit: MessageWriter<AppExit>,
     mut sfx: MessageWriter<SfxRequest>,
+    theme: Option<Res<PauseMenuTheme>>,
 ) {
+    let theme = current_theme(theme);
     for (interaction, mut bg, action) in &mut q {
-        *bg = BackgroundColor(match interaction {
-            Interaction::Hovered => BTN_HOVERED,
-            Interaction::Pressed => BTN_PRESSED,
-            Interaction::None => BTN_NORMAL,
-        });
+        *bg = BackgroundColor(action.colors(&theme).background(*interaction));
         if *interaction != Interaction::Pressed {
             continue;
         }
@@ -595,6 +835,7 @@ fn spawn_settings_menu(
     player_config: Option<Res<PlayerConfig>>,
     camera_q: Query<&Projection, With<Camera3d>>,
     config: Res<PauseMenuConfig>,
+    theme: Option<Res<PauseMenuTheme>>,
 ) {
     let fov_deg = camera_q
         .single()
@@ -623,86 +864,95 @@ fn spawn_settings_menu(
         .map(|pc| ((pc.sensitivity * 100.0).round() as i32).clamp(10, 100))
         .unwrap_or(100);
 
-    let (node, bg) = overlay_node();
+    let theme = current_theme(theme);
+    let (node, bg) = overlay_node(&theme);
     commands
         .spawn((SettingsMenuRoot, node, bg))
-        .with_children(|p| {
-            p.spawn((
-                Text::new("SETTINGS"),
-                TextFont {
-                    font: config.font.clone(),
-                    font_size: 42.0,
-                    ..default()
-                },
-                TextColor(Color::WHITE),
-                Node {
-                    margin: UiRect::bottom(Val::Px(20.0)),
-                    ..default()
-                },
-            ));
+        .with_children(|overlay| {
+            overlay.spawn(panel_node(&theme)).with_children(|p| {
+                p.spawn((
+                    Text::new("SETTINGS"),
+                    TextFont {
+                        font: config.font.clone(),
+                        font_size: 42.0,
+                        ..default()
+                    },
+                    TextColor(theme.header),
+                    Node {
+                        margin: UiRect::bottom(Val::Px(20.0)),
+                        ..default()
+                    },
+                ));
 
-            spawn_slider_row(
-                p,
-                "Field of View",
-                format!("{fov_deg:.0}°"),
-                FovLabel,
-                SettingsButton::FovDec,
-                SettingsButton::FovInc,
-                config.font.clone(),
-                config.symbol_font.clone(),
-            );
-
-            spawn_slider_row(
-                p,
-                "SFX Volume",
-                format!("{volume_pct:.0}%"),
-                VolumeLabel,
-                SettingsButton::VolumeDec,
-                SettingsButton::VolumeInc,
-                config.font.clone(),
-                config.symbol_font.clone(),
-            );
-
-            spawn_slider_row(
-                p,
-                "Render Distance",
-                format!("{render_dist_chunks} chunks"),
-                RenderDistLabel,
-                SettingsButton::RenderDistDec,
-                SettingsButton::RenderDistInc,
-                config.font.clone(),
-                config.symbol_font.clone(),
-            );
-
-            spawn_slider_row(
-                p,
-                "Sensitivity",
-                format!("{sensitivity_pct:.0}%"),
-                SensitivityLabel,
-                SettingsButton::SensitivityDec,
-                SettingsButton::SensitivityInc,
-                config.font.clone(),
-                config.symbol_font.clone(),
-            );
-
-            p.spawn(Node {
-                margin: UiRect::top(Val::Px(20.0)),
-                ..default()
-            })
-            .with_children(|row| {
-                spawn_btn(
-                    row,
-                    "< Back",
-                    SettingsButton::Back,
-                    200.0,
-                    50.0,
+                spawn_slider_row(
+                    p,
+                    "Field of View",
+                    format!("{fov_deg:.0}°"),
+                    FovLabel,
+                    SettingsButton::FovDec,
+                    SettingsButton::FovInc,
                     config.font.clone(),
+                    config.symbol_font.clone(),
+                    &theme,
                 );
+
+                spawn_slider_row(
+                    p,
+                    "SFX Volume",
+                    format!("{volume_pct:.0}%"),
+                    VolumeLabel,
+                    SettingsButton::VolumeDec,
+                    SettingsButton::VolumeInc,
+                    config.font.clone(),
+                    config.symbol_font.clone(),
+                    &theme,
+                );
+
+                spawn_slider_row(
+                    p,
+                    "Render Distance",
+                    format!("{render_dist_chunks} chunks"),
+                    RenderDistLabel,
+                    SettingsButton::RenderDistDec,
+                    SettingsButton::RenderDistInc,
+                    config.font.clone(),
+                    config.symbol_font.clone(),
+                    &theme,
+                );
+
+                spawn_slider_row(
+                    p,
+                    "Sensitivity",
+                    format!("{sensitivity_pct:.0}%"),
+                    SensitivityLabel,
+                    SettingsButton::SensitivityDec,
+                    SettingsButton::SensitivityInc,
+                    config.font.clone(),
+                    config.symbol_font.clone(),
+                    &theme,
+                );
+
+                p.spawn(Node {
+                    margin: UiRect::top(Val::Px(20.0)),
+                    ..default()
+                })
+                .with_children(|row| {
+                    spawn_btn(
+                        row,
+                        "< Back",
+                        SettingsButton::Back,
+                        200.0,
+                        50.0,
+                        config.font.clone(),
+                        &theme,
+                    );
+                });
             });
         });
 }
 
-fn spawn_slider_row<L: Component, D: Component, I: Component>(
+#[allow(clippy::too_many_arguments)]
+fn spawn_slider_row<L: Component, D: Component + ThemedButton, I: Component + ThemedButton>(
     parent: &mut ChildSpawnerCommands,
     label: &str,
     value: String,
@@ -711,6 +961,7 @@ fn spawn_slider_row<L: Component, D: Component, I: Component>(
     inc: I,
     font: Handle<Font>,
     symbol_font: Handle<Font>,
+    theme: &PauseMenuTheme,
 ) {
     parent
         .spawn(Node {
@@ -727,13 +978,13 @@ fn spawn_slider_row<L: Component, D: Component, I: Component>(
                     font_size: 20.0,
                     ..default()
                 },
-                TextColor(Color::srgb(0.8, 0.8, 0.8)),
+                TextColor(theme.label),
                 Node {
                     width: Val::Px(200.0),
                     ..default()
                 },
             ));
-            spawn_btn(row, "\u{25C0}", dec, 44.0, 44.0, symbol_font.clone());
+            spawn_btn(row, "\u{25C0}", dec, 44.0, 44.0, symbol_font.clone(), theme);
             row.spawn((
                 value_marker,
                 Text::new(value),
@@ -742,14 +993,14 @@ fn spawn_slider_row<L: Component, D: Component, I: Component>(
                     font_size: 22.0,
                     ..default()
                 },
-                TextColor(Color::WHITE),
+                TextColor(theme.text),
                 Node {
                     width: Val::Px(80.0),
                     justify_content: JustifyContent::Center,
                     ..default()
                 },
             ));
-            spawn_btn(row, "\u{25B6}", inc, 44.0, 44.0, symbol_font);
+            spawn_btn(row, "\u{25B6}", inc, 44.0, 44.0, symbol_font, theme);
         });
 }
 
@@ -765,7 +1016,8 @@ fn despawn_settings_menu(mut commands: Commands, q: Query<Entity, With<SettingsM
 
 /// Handles hover/press styling and click actions for settings menu buttons.
 ///
-/// Runs every frame in [`PauseMenuState::Settings`]. Adjusts values on press:
+/// Runs every frame in [`PauseMenuState::Settings`]. Updates button background
+/// colors from [`PauseMenuTheme`] and adjusts values on press:
 /// - `FovInc` / `FovDec`: changes FOV by ±5° (clamped `50°`–`120°`) and updates
 ///   [`FovLabel`] text and the [`Camera3d`] perspective projection.
 /// - `VolumeInc` / `VolumeDec`: changes [`SfxConfig::volume`] by ±0.1 (clamped
@@ -827,13 +1079,11 @@ fn handle_settings_buttons(
     mut camera_q: Query<&mut Projection, With<Camera3d>>,
     mut players: Query<&mut Player>,
     mut save_writer: MessageWriter<SaveSettingsRequest>,
+    theme: Option<Res<PauseMenuTheme>>,
 ) {
+    let theme = current_theme(theme);
     for (interaction, mut bg, action) in &mut q {
-        *bg = BackgroundColor(match interaction {
-            Interaction::Hovered => BTN_HOVERED,
-            Interaction::Pressed => BTN_PRESSED,
-            Interaction::None => BTN_NORMAL,
-        });
+        *bg = BackgroundColor(action.colors(&theme).background(*interaction));
         if *interaction != Interaction::Pressed {
             continue;
         }
@@ -1151,7 +1401,7 @@ mod tests {
         world.spawn((
             Button,
             Interaction::Pressed,
-            BackgroundColor(BTN_NORMAL),
+            BackgroundColor(Color::NONE),
             pressed,
         ));
         world
@@ -1202,5 +1452,400 @@ mod tests {
             *world.resource::<NextState<PauseMenuState>>(),
             NextState::Pending(PauseMenuState::Paused)
         ));
+    }
+
+    // ─── Theme ───────────────────────────────────────────────────────────────
+
+    const PRIMARY: ButtonColors = ButtonColors {
+        normal: Color::srgb(0.10, 0.20, 0.30),
+        hovered: Color::srgb(0.11, 0.21, 0.31),
+        pressed: Color::srgb(0.12, 0.22, 0.32),
+        text: Color::srgb(0.13, 0.23, 0.33),
+    };
+    const SECONDARY: ButtonColors = ButtonColors {
+        normal: Color::srgb(0.40, 0.50, 0.60),
+        hovered: Color::srgb(0.41, 0.51, 0.61),
+        pressed: Color::srgb(0.42, 0.52, 0.62),
+        text: Color::srgb(0.43, 0.53, 0.63),
+    };
+
+    /// A theme in which every value differs from the default and from every
+    /// other value, so a color in the wrong place fails a test.
+    fn custom_theme() -> PauseMenuTheme {
+        PauseMenuTheme {
+            overlay: Color::srgba(0.9, 0.1, 0.1, 0.5),
+            panel: Color::srgb(0.9, 0.9, 0.8),
+            header: Color::srgb(0.1, 0.9, 0.1),
+            text: Color::srgb(0.1, 0.1, 0.9),
+            label: Color::srgb(0.9, 0.1, 0.9),
+            button: PRIMARY,
+            secondary_button: SECONDARY,
+            corner_radius: 9.0,
+            panel_width: Val::Px(520.0),
+            panel_padding: UiRect::all(Val::Px(32.0)),
+        }
+    }
+
+    /// World with what the two spawn systems need, and optionally a theme.
+    fn menu_world(theme: Option<PauseMenuTheme>) -> World {
+        let mut world = World::new();
+        world.insert_resource(PauseMenuConfig::default());
+        world.insert_resource(SfxConfig::default());
+        if let Some(theme) = theme {
+            world.insert_resource(theme);
+        }
+        world
+    }
+
+    fn open_pause_menu(world: &mut World) {
+        world
+            .run_system_once(spawn_pause_menu)
+            .expect("spawn_pause_menu should run");
+    }
+
+    fn open_settings_menu(world: &mut World) {
+        world
+            .run_system_once(spawn_settings_menu)
+            .expect("spawn_settings_menu should run");
+    }
+
+    /// Color of the only text entity whose content is `content`.
+    fn text_color(world: &mut World, content: &str) -> Color {
+        let mut query = world.query::<(&Text, &TextColor)>();
+        let found: Vec<Color> = query
+            .iter(world)
+            .filter(|(text, _)| text.0 == content)
+            .map(|(_, color)| color.0)
+            .collect();
+        assert_eq!(found.len(), 1, "expected exactly one text {content:?}");
+        found[0]
+    }
+
+    /// Background color of the overlay root marked `R`, and the root entity.
+    fn overlay<R: Component>(world: &mut World) -> (Entity, Color) {
+        let mut query = world.query_filtered::<(Entity, &BackgroundColor), With<R>>();
+        let (root, bg) = query
+            .single(world)
+            .expect("the menu should have exactly one overlay root");
+        (root, bg.0)
+    }
+
+    /// Background color, node and parent of the menu's single panel.
+    fn panel(world: &mut World) -> (Color, Node, Entity) {
+        let mut query =
+            world.query_filtered::<(&BackgroundColor, &Node, &ChildOf), With<PauseMenuPanel>>();
+        let (bg, node, child_of) = query
+            .single(world)
+            .expect("the menu should have exactly one panel");
+        (bg.0, node.clone(), child_of.parent())
+    }
+
+    /// Background color and corner radius of every pause-menu button that
+    /// `select` accepts.
+    fn pause_buttons(
+        world: &mut World,
+        select: fn(&PauseButton) -> bool,
+    ) -> Vec<(Color, BorderRadius)> {
+        let mut query = world.query::<(&PauseButton, &BackgroundColor, &Node)>();
+        query
+            .iter(world)
+            .filter(|(action, _, _)| select(action))
+            .map(|(_, bg, node)| (bg.0, node.border_radius))
+            .collect()
+    }
+
+    /// Same as `pause_buttons` for the settings submenu.
+    fn settings_buttons(
+        world: &mut World,
+        select: fn(&SettingsButton) -> bool,
+    ) -> Vec<(Color, BorderRadius)> {
+        let mut query = world.query::<(&SettingsButton, &BackgroundColor, &Node)>();
+        query
+            .iter(world)
+            .filter(|(action, _, _)| select(action))
+            .map(|(_, bg, node)| (bg.0, node.border_radius))
+            .collect()
+    }
+
+    #[test]
+    fn default_theme_equals_the_previous_constants() {
+        let buttons = ButtonColors::default();
+        assert_eq!(buttons.normal, Color::srgb(0.15, 0.15, 0.20));
+        assert_eq!(buttons.hovered, Color::srgb(0.25, 0.25, 0.35));
+        assert_eq!(buttons.pressed, Color::srgb(0.35, 0.35, 0.50));
+        assert_eq!(buttons.text, Color::WHITE);
+
+        let theme = PauseMenuTheme::default();
+        assert_eq!(theme.overlay, Color::srgba(0.0, 0.0, 0.0, 0.78));
+        assert_eq!(theme.panel, Color::NONE);
+        assert_eq!(theme.header, Color::WHITE);
+        assert_eq!(theme.text, Color::WHITE);
+        assert_eq!(theme.label, Color::srgb(0.8, 0.8, 0.8));
+        assert_eq!(theme.button, buttons);
+        assert_eq!(theme.secondary_button, buttons);
+        assert_eq!(theme.corner_radius, 0.0);
+        assert_eq!(theme.panel_width, Val::Auto);
+        assert_eq!(theme.panel_padding, UiRect::ZERO);
+    }
+
+    #[test]
+    fn button_colors_pick_the_background_for_each_interaction() {
+        assert_eq!(PRIMARY.background(Interaction::None), PRIMARY.normal);
+        assert_eq!(PRIMARY.background(Interaction::Hovered), PRIMARY.hovered);
+        assert_eq!(PRIMARY.background(Interaction::Pressed), PRIMARY.pressed);
+    }
+
+    #[test]
+    fn pause_menu_without_a_theme_resource_keeps_the_previous_look() {
+        let mut world = menu_world(None);
+
+        open_pause_menu(&mut world);
+
+        let (root, overlay_bg) = overlay::<PauseMenuRoot>(&mut world);
+        assert_eq!(overlay_bg, Color::srgba(0.0, 0.0, 0.0, 0.78));
+
+        // The panel exists but cannot be seen and does not change the layout.
+        let (panel_bg, panel_node, panel_parent) = panel(&mut world);
+        assert_eq!(panel_parent, root);
+        assert_eq!(panel_bg, Color::NONE);
+        assert_eq!(panel_node.width, Val::Auto);
+        assert_eq!(panel_node.padding, UiRect::ZERO);
+        assert_eq!(panel_node.border_radius, BorderRadius::ZERO);
+        assert_eq!(panel_node.row_gap, Val::Px(14.0));
+        assert_eq!(panel_node.flex_direction, FlexDirection::Column);
+        assert_eq!(panel_node.align_items, AlignItems::Center);
+
+        assert_eq!(text_color(&mut world, "PAUSED"), Color::WHITE);
+        let buttons = pause_buttons(&mut world, |_| true);
+        assert_eq!(buttons.len(), 3);
+        for (bg, radius) in buttons {
+            assert_eq!(bg, Color::srgb(0.15, 0.15, 0.20));
+            assert_eq!(radius, BorderRadius::ZERO);
+        }
+        for label in ["Resume", "Settings", "Quit"] {
+            assert_eq!(text_color(&mut world, label), Color::WHITE);
+        }
+    }
+
+    #[test]
+    fn custom_theme_styles_the_pause_menu() {
+        let theme = custom_theme();
+        let mut world = menu_world(Some(theme.clone()));
+
+        open_pause_menu(&mut world);
+
+        let (root, overlay_bg) = overlay::<PauseMenuRoot>(&mut world);
+        assert_eq!(overlay_bg, theme.overlay);
+
+        let (panel_bg, panel_node, panel_parent) = panel(&mut world);
+        assert_eq!(panel_parent, root);
+        assert_eq!(panel_bg, theme.panel);
+        assert_eq!(panel_node.width, Val::Px(520.0));
+        assert_eq!(panel_node.padding, UiRect::all(Val::Px(32.0)));
+        assert_eq!(panel_node.border_radius, BorderRadius::all(Val::Px(9.0)));
+
+        assert_eq!(text_color(&mut world, "PAUSED"), theme.header);
+
+        let radius = BorderRadius::all(Val::Px(9.0));
+        assert_eq!(
+            pause_buttons(&mut world, |b| matches!(b, PauseButton::Resume)),
+            vec![(PRIMARY.normal, radius)]
+        );
+        assert_eq!(
+            pause_buttons(&mut world, |b| !matches!(b, PauseButton::Resume)),
+            vec![(SECONDARY.normal, radius); 2]
+        );
+        assert_eq!(text_color(&mut world, "Resume"), PRIMARY.text);
+        assert_eq!(text_color(&mut world, "Settings"), SECONDARY.text);
+        assert_eq!(text_color(&mut world, "Quit"), SECONDARY.text);
+    }
+
+    #[test]
+    fn pause_menu_buttons_are_children_of_the_panel() {
+        let mut world = menu_world(None);
+
+        open_pause_menu(&mut world);
+
+        let mut panels = world.query_filtered::<Entity, With<PauseMenuPanel>>();
+        let panel_entity = panels.single(&world).expect("one panel");
+        let mut buttons = world.query_filtered::<&ChildOf, With<PauseButton>>();
+        let parents: Vec<Entity> = buttons.iter(&world).map(|c| c.parent()).collect();
+        assert_eq!(parents, vec![panel_entity; 3]);
+    }
+
+    #[test]
+    fn settings_menu_without_a_theme_resource_keeps_the_previous_look() {
+        let mut world = menu_world(None);
+
+        open_settings_menu(&mut world);
+
+        let (root, overlay_bg) = overlay::<SettingsMenuRoot>(&mut world);
+        assert_eq!(overlay_bg, Color::srgba(0.0, 0.0, 0.0, 0.78));
+        let (panel_bg, panel_node, panel_parent) = panel(&mut world);
+        assert_eq!(panel_parent, root);
+        assert_eq!(panel_bg, Color::NONE);
+        assert_eq!(panel_node.width, Val::Auto);
+        assert_eq!(panel_node.padding, UiRect::ZERO);
+
+        assert_eq!(text_color(&mut world, "SETTINGS"), Color::WHITE);
+        assert_eq!(
+            text_color(&mut world, "Field of View"),
+            Color::srgb(0.8, 0.8, 0.8)
+        );
+        let mut values = world.query_filtered::<&TextColor, With<FovLabel>>();
+        assert_eq!(
+            values.single(&world).expect("one FOV value").0,
+            Color::WHITE
+        );
+        let buttons = settings_buttons(&mut world, |_| true);
+        assert_eq!(buttons.len(), 9);
+        for (bg, radius) in buttons {
+            assert_eq!(bg, Color::srgb(0.15, 0.15, 0.20));
+            assert_eq!(radius, BorderRadius::ZERO);
+        }
+        assert_eq!(text_color(&mut world, "< Back"), Color::WHITE);
+    }
+
+    #[test]
+    fn custom_theme_styles_the_settings_menu() {
+        let theme = custom_theme();
+        let mut world = menu_world(Some(theme.clone()));
+
+        open_settings_menu(&mut world);
+
+        let (root, overlay_bg) = overlay::<SettingsMenuRoot>(&mut world);
+        assert_eq!(overlay_bg, theme.overlay);
+
+        let (panel_bg, panel_node, panel_parent) = panel(&mut world);
+        assert_eq!(panel_parent, root);
+        assert_eq!(panel_bg, theme.panel);
+        assert_eq!(panel_node.width, Val::Px(520.0));
+        assert_eq!(panel_node.padding, UiRect::all(Val::Px(32.0)));
+        assert_eq!(panel_node.border_radius, BorderRadius::all(Val::Px(9.0)));
+
+        assert_eq!(text_color(&mut world, "SETTINGS"), theme.header);
+        for label in [
+            "Field of View",
+            "SFX Volume",
+            "Render Distance",
+            "Sensitivity",
+        ] {
+            assert_eq!(text_color(&mut world, label), theme.label);
+        }
+        let mut values = world.query_filtered::<&TextColor, With<FovLabel>>();
+        assert_eq!(values.single(&world).expect("one FOV value").0, theme.text);
+
+        let radius = BorderRadius::all(Val::Px(9.0));
+        assert_eq!(
+            settings_buttons(&mut world, |b| matches!(b, SettingsButton::Back)),
+            vec![(PRIMARY.normal, radius)]
+        );
+        assert_eq!(
+            settings_buttons(&mut world, |b| !matches!(b, SettingsButton::Back)),
+            vec![(SECONDARY.normal, radius); 8]
+        );
+        assert_eq!(text_color(&mut world, "< Back"), PRIMARY.text);
+    }
+
+    /// World with what both button handlers need, and optionally a theme.
+    fn handler_world(theme: Option<PauseMenuTheme>) -> World {
+        let mut world = World::new();
+        world.insert_resource(SfxConfig::default());
+        world.init_resource::<NextState<PauseMenuState>>();
+        world.init_resource::<Messages<SaveSettingsRequest>>();
+        world.init_resource::<Messages<SfxRequest>>();
+        world.init_resource::<Messages<AppExit>>();
+        if let Some(theme) = theme {
+            world.insert_resource(theme);
+        }
+        world
+    }
+
+    /// Spawns a button in the given interaction state with a background no
+    /// theme uses, so the handler must be what sets the asserted color.
+    fn spawn_button<A: Component>(world: &mut World, action: A, state: Interaction) -> Entity {
+        world
+            .spawn((Button, state, BackgroundColor(Color::NONE), action))
+            .id()
+    }
+
+    fn background(world: &World, entity: Entity) -> Color {
+        world
+            .get::<BackgroundColor>(entity)
+            .expect("button should exist")
+            .0
+    }
+
+    #[test]
+    fn pause_buttons_take_theme_colors_per_interaction_state() {
+        let mut world = handler_world(Some(custom_theme()));
+        let primary_idle = spawn_button(&mut world, PauseButton::Resume, Interaction::None);
+        let primary_hovered = spawn_button(&mut world, PauseButton::Resume, Interaction::Hovered);
+        let primary_pressed = spawn_button(&mut world, PauseButton::Resume, Interaction::Pressed);
+        let secondary_idle = spawn_button(&mut world, PauseButton::Settings, Interaction::None);
+        let secondary_hovered = spawn_button(&mut world, PauseButton::Quit, Interaction::Hovered);
+        let secondary_pressed =
+            spawn_button(&mut world, PauseButton::Settings, Interaction::Pressed);
+
+        world
+            .run_system_once(handle_pause_buttons)
+            .expect("handle_pause_buttons should run");
+
+        assert_eq!(background(&world, primary_idle), PRIMARY.normal);
+        assert_eq!(background(&world, primary_hovered), PRIMARY.hovered);
+        assert_eq!(background(&world, primary_pressed), PRIMARY.pressed);
+        assert_eq!(background(&world, secondary_idle), SECONDARY.normal);
+        assert_eq!(background(&world, secondary_hovered), SECONDARY.hovered);
+        assert_eq!(background(&world, secondary_pressed), SECONDARY.pressed);
+    }
+
+    #[test]
+    fn settings_buttons_take_theme_colors_per_interaction_state() {
+        let mut world = handler_world(Some(custom_theme()));
+        let primary_idle = spawn_button(&mut world, SettingsButton::Back, Interaction::None);
+        let primary_hovered = spawn_button(&mut world, SettingsButton::Back, Interaction::Hovered);
+        let primary_pressed = spawn_button(&mut world, SettingsButton::Back, Interaction::Pressed);
+        let secondary_idle = spawn_button(&mut world, SettingsButton::FovInc, Interaction::None);
+        let secondary_hovered =
+            spawn_button(&mut world, SettingsButton::VolumeDec, Interaction::Hovered);
+        let secondary_pressed =
+            spawn_button(&mut world, SettingsButton::FovDec, Interaction::Pressed);
+
+        press(&mut world);
+
+        assert_eq!(background(&world, primary_idle), PRIMARY.normal);
+        assert_eq!(background(&world, primary_hovered), PRIMARY.hovered);
+        assert_eq!(background(&world, primary_pressed), PRIMARY.pressed);
+        assert_eq!(background(&world, secondary_idle), SECONDARY.normal);
+        assert_eq!(background(&world, secondary_hovered), SECONDARY.hovered);
+        assert_eq!(background(&world, secondary_pressed), SECONDARY.pressed);
+    }
+
+    #[test]
+    fn buttons_without_a_theme_resource_use_the_previous_colors() {
+        let mut world = handler_world(None);
+        let pause_idle = spawn_button(&mut world, PauseButton::Settings, Interaction::None);
+        let pause_hovered = spawn_button(&mut world, PauseButton::Resume, Interaction::Hovered);
+        let pause_pressed = spawn_button(&mut world, PauseButton::Settings, Interaction::Pressed);
+        let settings_idle = spawn_button(&mut world, SettingsButton::Back, Interaction::None);
+        let settings_hovered =
+            spawn_button(&mut world, SettingsButton::FovInc, Interaction::Hovered);
+        let settings_pressed =
+            spawn_button(&mut world, SettingsButton::FovDec, Interaction::Pressed);
+
+        world
+            .run_system_once(handle_pause_buttons)
+            .expect("handle_pause_buttons should run");
+        press(&mut world);
+
+        for idle in [pause_idle, settings_idle] {
+            assert_eq!(background(&world, idle), Color::srgb(0.15, 0.15, 0.20));
+        }
+        for hovered in [pause_hovered, settings_hovered] {
+            assert_eq!(background(&world, hovered), Color::srgb(0.25, 0.25, 0.35));
+        }
+        for pressed in [pause_pressed, settings_pressed] {
+            assert_eq!(background(&world, pressed), Color::srgb(0.35, 0.35, 0.50));
+        }
     }
 }

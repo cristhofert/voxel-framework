@@ -142,9 +142,9 @@ pub use crate::ui::hud::{
     MAX_HUD_SEGMENTS, VoxelHudPlugin, remove_hud_value, set_hud_value,
 };
 pub use crate::ui::{
-    CrosshairConfig, CrosshairPlugin, DebugOverlayPlugin, DebugOverlayState, LoadingScreenConfig,
-    LoadingScreenPlugin, PauseMenuConfig, PauseMenuPlugin, PauseMenuState, SaveSettingsRequest,
-    UiPlugin,
+    ButtonColors, CrosshairConfig, CrosshairPlugin, DebugOverlayPlugin, DebugOverlayState,
+    LoadingScreenConfig, LoadingScreenPlugin, LoadingScreenTheme, PauseMenuConfig, PauseMenuPlugin,
+    PauseMenuState, PauseMenuTheme, SaveSettingsRequest, UiPlugin,
 };
 #[cfg(feature = "items")]
 pub use crate::ui::{
