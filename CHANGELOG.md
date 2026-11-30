@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-11-29
+
+### Added
+
+- `PlayerMovementConfig` resource (initialized by `PlayerPlugin`):
+  `acceleration` and `deceleration` set how quickly the player's velocity
+  approaches its target and zero. The defaults (12 and 7) are the values that
+  were built in, so movement is unchanged unless a game overrides them.
+- `PlayerImpact { position, normal, speed }` message, written by
+  `player_resolve_collision` when the player's speed into a surface rises
+  above `PlayerMovementConfig::impact_speed_threshold` (default 1.0 units per
+  second; `f32::INFINITY` disables it). It is reported once per hit, not on
+  every frame of contact.
+
 ## [0.12.1] - 2026-11-29
 
 ### Added
