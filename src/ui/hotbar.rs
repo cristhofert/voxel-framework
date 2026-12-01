@@ -4,7 +4,7 @@ use crate::items::HotbarState;
 use bevy::prelude::*;
 
 mod content;
-pub use content::{HotbarContentPlugin, ItemIconPalette};
+pub use content::{HotbarContentPlugin, HotbarPickupPulse, ItemIconPalette};
 
 // ─── Hotbar UI ────────────────────────────────────────────────────────────────
 //
@@ -53,6 +53,120 @@ impl Default for HotbarUiConfig {
     }
 }
 
+/// Border and empty-slot styling for the [`HotbarUiPlugin`] slot row.
+///
+/// [`HotbarUiPlugin`] initializes this resource with defaults that reproduce
+/// the look the hotbar always had; insert your own value (before or after the
+/// plugin) to change it. The style is read every frame, so it can be changed at
+/// runtime. It lives next to [`HotbarUiConfig`] instead of inside it so that
+/// existing `HotbarUiConfig { .. }` literals keep compiling.
+///
+/// Widths are logical pixels. A width that is negative or not finite draws no
+/// border, and a border never grows past half of the fitted slot size. Colors
+/// are sRGB RGBA, like the fill colors in [`HotbarUiConfig`].
+///
+/// `empty_slot_alpha` multiplies the alpha of the fill and of the border of
+/// slots known to be empty. Only [`HotbarContentPlugin`] knows what a slot
+/// holds, so without it no slot is faded. The selected slot is never faded, so
+/// the selection stays visible on an empty slot. Values are clamped to
+/// `0.0..=1.0`; a value that is not finite fades nothing.
+///
+/// # Default values
+///
+/// | Field                   | Default                |
+/// |-------------------------|------------------------|
+/// | `border_width`          | `2.0` px               |
+/// | `border_color`          | `[0.6, 0.6, 0.6, 0.6]` |
+/// | `selected_border_width` | `2.0` px               |
+/// | `selected_border_color` | `[0.6, 0.6, 0.6, 0.6]` |
+/// | `empty_slot_alpha`      | `1.0` (no fading)      |
+///
+/// # Example
+///
+/// ```rust,no_run
+/// use bevy::prelude::*;
+/// use voxel_framework::prelude::*;
+///
+/// App::new()
+///     .add_plugins(DefaultPlugins)
+///     .insert_resource(HotbarState::new(9))
+///     .insert_resource(HotbarSlotStyle {
+///         border_width: 1.0,
+///         selected_border_width: 3.0,
+///         selected_border_color: [1.0, 1.0, 1.0, 1.0],
+///         empty_slot_alpha: 0.2,
+///         ..Default::default()
+///     })
+///     .insert_resource(HotbarPickupPulse {
+///         scale: 1.15,
+///         duration: 0.2,
+///     })
+///     .add_plugins((
+///         HotbarPlugin,
+///         HotbarUiPlugin,
+///         HotbarContentPlugin::<DefaultItem>::new(),
+///     ));
+/// ```
+#[derive(Resource, Debug, Clone, PartialEq)]
+pub struct HotbarSlotStyle {
+    /// Border width of unselected slots in logical pixels.
+    pub border_width: f32,
+    /// sRGB RGBA border color of unselected slots.
+    pub border_color: [f32; 4],
+    /// Border width of the selected slot in logical pixels.
+    pub selected_border_width: f32,
+    /// sRGB RGBA border color of the selected slot.
+    pub selected_border_color: [f32; 4],
+    /// Alpha multiplier for the fill and border of empty, unselected slots.
+    pub empty_slot_alpha: f32,
+}
+
+impl Default for HotbarSlotStyle {
+    fn default() -> Self {
+        Self {
+            border_width: 2.0,
+            border_color: [0.6, 0.6, 0.6, 0.6],
+            selected_border_width: 2.0,
+            selected_border_color: [0.6, 0.6, 0.6, 0.6],
+            empty_slot_alpha: 1.0,
+        }
+    }
+}
+
+impl HotbarSlotStyle {
+    // Border width that is safe to hand to the layout: never negative or NaN.
+    fn width(&self, selected: bool) -> f32 {
+        let width = if selected {
+            self.selected_border_width
+        } else {
+            self.border_width
+        };
+        if width.is_finite() {
+            width.max(0.0)
+        } else {
+            0.0
+        }
+    }
+
+    // Alpha multiplier for a slot: 1.0 unless it is an empty, unselected slot.
+    fn fade(&self, selected: bool, empty: bool) -> f32 {
+        if selected || !empty || !self.empty_slot_alpha.is_finite() {
+            1.0
+        } else {
+            self.empty_slot_alpha.clamp(0.0, 1.0)
+        }
+    }
+
+    fn border_color(&self, selected: bool, empty: bool) -> Color {
+        let [r, g, b, a] = if selected {
+            self.selected_border_color
+        } else {
+            self.border_color
+        };
+        Color::srgba(r, g, b, a * self.fade(selected, empty))
+    }
+}
+
 /// Marker for the hotbar root container.
 #[derive(Component)]
 struct HotbarUiRoot;
@@ -64,15 +178,24 @@ struct HotbarUiRow;
 #[derive(Component)]
 struct HotbarSlot(usize);
 
+/// Whether a slot's inventory entry is empty. Added and kept up to date by the
+/// content extension; a slot without it is not known to be empty.
+#[derive(Component)]
+struct SlotContent {
+    empty: bool,
+}
+
 fn spawn_hotbar_ui(
     mut commands: Commands,
     config: Res<HotbarUiConfig>,
     hotbar: Res<HotbarState>,
     content: Option<Res<content::ContentEnabled>>,
+    style: Option<Res<HotbarSlotStyle>>,
 ) {
     if !config.visible {
         return;
     }
+    let style = style.as_deref().cloned().unwrap_or_default();
     let size = if content.is_some() {
         config.slot_size.clamp(0.0, 50.0)
     } else {
@@ -105,6 +228,7 @@ fn spawn_hotbar_ui(
             ))
             .with_children(|row| {
                 for i in 0..hotbar.slots {
+                    let selected = i == hotbar.selected;
                     row.spawn((
                         HotbarSlot(i),
                         Node {
@@ -112,13 +236,13 @@ fn spawn_hotbar_ui(
                             min_width: px(0),
                             aspect_ratio: Some(1.0),
                             flex_shrink: 1.0,
-                            border: UiRect::all(px(2)),
+                            border: UiRect::all(px(style.width(selected))),
                             justify_content: JustifyContent::Center,
                             align_items: AlignItems::Center,
                             ..default()
                         },
-                        BackgroundColor(slot_color(&config, i == hotbar.selected)),
-                        BorderColor::all(Color::srgba(0.6, 0.6, 0.6, 0.6)),
+                        BackgroundColor(slot_color(&config, selected, 1.0)),
+                        BorderColor::all(style.border_color(selected, false)),
                     ));
                 }
             });
@@ -153,7 +277,6 @@ fn fit_hotbar(
             node.width = px(size);
             node.height = px(size);
             node.flex_shrink = 0.0;
-            node.border = UiRect::all(px(2.0_f32.min(size / 2.0)));
         }
     }
     for mut row in &mut rows {
@@ -163,24 +286,50 @@ fn fit_hotbar(
     }
 }
 
-fn slot_color(config: &HotbarUiConfig, selected: bool) -> Color {
+fn slot_color(config: &HotbarUiConfig, selected: bool, fade: f32) -> Color {
     let [r, g, b, a] = if selected {
         config.selected_color
     } else {
         config.slot_color
     };
-    Color::srgba(r, g, b, a)
+    Color::srgba(r, g, b, a * fade)
 }
 
+// Applies selection, border style and empty-slot fading. Runs after
+// `fit_hotbar` (borders are limited to half of the fitted size) and after the
+// content extension has published which slots are empty.
 fn update_hotbar_selection(
     hotbar: Res<HotbarState>,
     config: Res<HotbarUiConfig>,
-    mut slots: Query<(&HotbarSlot, &mut BackgroundColor)>,
+    style: Option<Res<HotbarSlotStyle>>,
+    mut slots: Query<(
+        &HotbarSlot,
+        &mut Node,
+        &mut BackgroundColor,
+        &mut BorderColor,
+        Option<&SlotContent>,
+    )>,
 ) {
-    for (slot, mut bg) in &mut slots {
-        let color = slot_color(&config, slot.0 == hotbar.selected);
+    let style = style.as_deref().cloned().unwrap_or_default();
+    for (slot, mut node, mut bg, mut border_color, content) in &mut slots {
+        let selected = slot.0 == hotbar.selected;
+        let empty = content.is_some_and(|content| content.empty);
+        let color = slot_color(&config, selected, style.fade(selected, empty));
         if bg.0 != color {
             bg.0 = color;
+        }
+        let color = BorderColor::all(style.border_color(selected, empty));
+        if *border_color != color {
+            *border_color = color;
+        }
+        // Until `fit_hotbar` has sized the slot there is no size to limit by.
+        let limit = match (node.width, node.height) {
+            (Val::Px(width), Val::Px(_)) => width / 2.0,
+            _ => f32::INFINITY,
+        };
+        let border = UiRect::all(px(style.width(selected).min(limit)));
+        if node.border != border {
+            node.border = border;
         }
     }
 }
@@ -191,7 +340,9 @@ fn update_hotbar_selection(
 /// one [`Node`] quad per slot, and reads selection in PostUpdate before UI layout.
 /// It works without an inventory. Add [`HotbarContentPlugin<I>`] for item content.
 ///
-/// Customize via [`HotbarUiConfig`] inserted before this plugin.
+/// Customize via [`HotbarUiConfig`] inserted before this plugin. Borders and
+/// the alpha of empty slots come from [`HotbarSlotStyle`]; the optional pickup
+/// reaction is [`HotbarPickupPulse`].
 ///
 /// # Example
 ///
@@ -212,10 +363,13 @@ pub struct HotbarUiPlugin;
 impl Plugin for HotbarUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<HotbarUiConfig>();
+        app.init_resource::<HotbarSlotStyle>();
         app.add_systems(Startup, spawn_hotbar_ui);
         app.add_systems(
             PostUpdate,
-            (fit_hotbar, update_hotbar_selection).before(bevy::ui::UiSystems::Prepare),
+            (fit_hotbar, update_hotbar_selection)
+                .chain()
+                .before(bevy::ui::UiSystems::Prepare),
         );
     }
 }
@@ -251,7 +405,7 @@ mod tests {
         let world = app.world_mut();
         assert_eq!(world.query::<&HotbarSlot>().iter(world).count(), 9);
         for (slot, bg) in world.query::<(&HotbarSlot, &BackgroundColor)>().iter(world) {
-            assert_eq!(bg.0, slot_color(&config, slot.0 == 8));
+            assert_eq!(bg.0, slot_color(&config, slot.0 == 8, 1.0));
         }
         assert_eq!(world.query::<&Text>().iter(world).count(), 0);
     }
@@ -289,5 +443,202 @@ mod tests {
                 assert_eq!(node.height, px(expected));
             }
         }
+    }
+
+    const BORDER: [f32; 4] = [0.1, 0.2, 0.3, 0.4];
+    const SELECTED_BORDER: [f32; 4] = [0.9, 0.8, 0.7, 1.0];
+
+    fn styled_app(style: HotbarSlotStyle) -> App {
+        let mut app = App::new();
+        app.insert_resource(HotbarState::new(3))
+            .insert_resource(style)
+            .add_plugins(HotbarUiPlugin);
+        app
+    }
+
+    // (border, border color, fill) of every slot, by slot index.
+    fn slots(app: &mut App) -> Vec<(UiRect, BorderColor, Color)> {
+        let world = app.world_mut();
+        let mut slots: Vec<_> = world
+            .query::<(&HotbarSlot, &Node, &BorderColor, &BackgroundColor)>()
+            .iter(world)
+            .map(|(slot, node, border, bg)| (slot.0, node.border, *border, bg.0))
+            .collect();
+        slots.sort_by_key(|slot| slot.0);
+        slots
+            .into_iter()
+            .map(|(_, border, color, bg)| (border, color, bg))
+            .collect()
+    }
+
+    fn color([r, g, b, a]: [f32; 4]) -> BorderColor {
+        BorderColor::all(Color::srgba(r, g, b, a))
+    }
+
+    #[test]
+    fn default_style_keeps_the_historical_borders_and_fills() {
+        assert_eq!(
+            HotbarSlotStyle::default(),
+            HotbarSlotStyle {
+                border_width: 2.0,
+                border_color: [0.6, 0.6, 0.6, 0.6],
+                selected_border_width: 2.0,
+                selected_border_color: [0.6, 0.6, 0.6, 0.6],
+                empty_slot_alpha: 1.0,
+            }
+        );
+        let mut app = App::new();
+        app.insert_resource(HotbarState::new(3))
+            .add_plugins(HotbarUiPlugin);
+        assert_eq!(
+            *app.world().resource::<HotbarSlotStyle>(),
+            HotbarSlotStyle::default()
+        );
+        for _ in 0..2 {
+            app.update();
+            let slots = slots(&mut app);
+            assert_eq!(slots.len(), 3);
+            for (index, (border, border_color, bg)) in slots.into_iter().enumerate() {
+                assert_eq!(border, UiRect::all(Val::Px(2.0)));
+                assert_eq!(
+                    border_color,
+                    BorderColor::all(Color::srgba(0.6, 0.6, 0.6, 0.6))
+                );
+                let expected = if index == 0 {
+                    Color::srgba(0.45, 0.45, 0.45, 0.95)
+                } else {
+                    Color::srgba(0.15, 0.15, 0.15, 0.85)
+                };
+                assert_eq!(bg, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn configured_borders_distinguish_the_selected_slot_and_follow_it() {
+        let mut app = styled_app(HotbarSlotStyle {
+            border_width: 1.0,
+            border_color: BORDER,
+            selected_border_width: 4.0,
+            selected_border_color: SELECTED_BORDER,
+            ..default()
+        });
+        let normal = (UiRect::all(Val::Px(1.0)), color(BORDER));
+        let selected = (UiRect::all(Val::Px(4.0)), color(SELECTED_BORDER));
+        let borders = |app: &mut App| -> Vec<(UiRect, BorderColor)> {
+            slots(app)
+                .into_iter()
+                .map(|(border, color, _)| (border, color))
+                .collect()
+        };
+        app.update();
+        assert_eq!(borders(&mut app), vec![selected, normal, normal]);
+        app.world_mut().resource_mut::<HotbarState>().select(2);
+        app.update();
+        assert_eq!(borders(&mut app), vec![normal, normal, selected]);
+        // The style is read every frame.
+        app.world_mut()
+            .resource_mut::<HotbarSlotStyle>()
+            .border_width = 3.0;
+        app.update();
+        assert_eq!(borders(&mut app)[0].0, UiRect::all(Val::Px(3.0)));
+        assert_eq!(borders(&mut app)[2], selected);
+    }
+
+    #[test]
+    fn negative_or_non_finite_border_widths_draw_no_border() {
+        for width in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -3.0] {
+            let mut app = styled_app(HotbarSlotStyle {
+                border_width: width,
+                selected_border_width: width,
+                ..default()
+            });
+            // Checked at spawn and again after a styling pass.
+            for _ in 0..2 {
+                app.update();
+                for (border, _, _) in slots(&mut app) {
+                    assert_eq!(border, UiRect::all(Val::Px(0.0)), "width {width}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn borders_never_exceed_half_of_the_fitted_slot() {
+        let mut app = styled_app(HotbarSlotStyle {
+            border_width: 30.0,
+            selected_border_width: 40.0,
+            ..default()
+        });
+        let window = app
+            .world_mut()
+            .spawn((
+                Window {
+                    resolution: (132, 600).into(),
+                    ..default()
+                },
+                bevy::window::PrimaryWindow,
+            ))
+            .id();
+        app.update();
+        // 132 - 32 of margin - two 4px gaps leaves 92 for three slots.
+        let size = (132.0_f32 - 32.0 - 2.0 * 4.0) / 3.0;
+        let world = app.world_mut();
+        for node in world
+            .query_filtered::<&Node, With<HotbarSlot>>()
+            .iter(world)
+        {
+            assert_eq!(node.width, px(size));
+            assert_eq!(node.border, UiRect::all(px(size / 2.0)));
+        }
+        // A wide window fits the preferred 50px, so the widths apply unclamped.
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .resolution
+            .set(800.0, 600.0);
+        app.update();
+        let slots = slots(&mut app);
+        assert_eq!(slots[0].0, UiRect::all(Val::Px(25.0)));
+        assert_eq!(slots[1].0, UiRect::all(Val::Px(25.0)));
+    }
+
+    #[test]
+    fn slot_style_resource_is_optional() {
+        let mut app = styled_app(HotbarSlotStyle {
+            border_width: 7.0,
+            selected_border_width: 7.0,
+            border_color: BORDER,
+            selected_border_color: BORDER,
+            ..default()
+        });
+        // Removed before Startup: slots spawn with the defaults.
+        app.world_mut().remove_resource::<HotbarSlotStyle>();
+        app.update();
+        app.update();
+        for (border, border_color, _) in slots(&mut app) {
+            assert_eq!(border, UiRect::all(Val::Px(2.0)));
+            assert_eq!(border_color, color([0.6, 0.6, 0.6, 0.6]));
+        }
+        // Inserted later: picked up on the next frame.
+        app.insert_resource(HotbarSlotStyle {
+            border_width: 5.0,
+            ..default()
+        });
+        app.update();
+        assert_eq!(slots(&mut app)[1].0, UiRect::all(Val::Px(5.0)));
+    }
+
+    #[test]
+    fn slots_without_inventory_content_are_never_faded() {
+        let mut app = styled_app(HotbarSlotStyle {
+            empty_slot_alpha: 0.1,
+            ..default()
+        });
+        app.update();
+        app.update();
+        let slots = slots(&mut app);
+        assert_eq!(slots[1].1, color([0.6, 0.6, 0.6, 0.6]));
+        assert_eq!(slots[1].2, Color::srgba(0.15, 0.15, 0.15, 0.85));
     }
 }

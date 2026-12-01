@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `HotbarSlotStyle` resource for `HotbarUiPlugin`: `border_width`,
+  `border_color`, `selected_border_width`, `selected_border_color` and
+  `empty_slot_alpha`. The defaults are the values that used to be hardcoded
+  (2 px, `[0.6, 0.6, 0.6, 0.6]`, no fading), so nothing changes until a game
+  inserts its own style. Empty slots are only known, and so only faded, when
+  `HotbarContentPlugin<I>` is added; the selected slot is never faded. The
+  style is a separate resource so existing `HotbarUiConfig { .. }` literals
+  keep compiling.
+- `HotbarPickupPulse { scale, duration }` resource for
+  `HotbarContentPlugin<I>`: an optional brief scale pulse on the hotbar slot
+  that received an item reported by `ItemPickedUp<I>`. Disabled by default;
+  the pulse is visual only and does not move the row layout.
+  `HotbarContentPlugin<I>` now registers the `ItemPickedUp<I>` message.
+
 - `PitchedSfxRequest` message: a sound-effect request with a playback-speed
   multiplier (`PitchedSfxRequest::new(event, pitch)`, `.at(position)`).
   `SfxPlugin` and `DefaultAudioPlugin` register it and `DefaultAudioPlugin`

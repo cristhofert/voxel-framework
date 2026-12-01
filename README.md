@@ -68,6 +68,23 @@ The existing slot-only UI remains available. See [the hotbar guide](docs/hotbar.
 and `cargo run --example hotbar_icons -- 800 600 --verify`.
 These APIs are available starting with version 0.10.4.
 
+Slot borders are styled with the `HotbarSlotStyle` resource: border width and
+color for normal and selected slots, plus `empty_slot_alpha` to fade empty
+slots when `HotbarContentPlugin<I>` is present. Its defaults reproduce the
+previous hardcoded look. Insert `HotbarPickupPulse { scale, duration }` to make
+the slot that received a picked-up item pulse briefly; it is disabled by
+default and every value comes from the game.
+
+```rust
+app.insert_resource(HotbarSlotStyle {
+    border_width: 1.0,
+    selected_border_width: 3.0,
+    empty_slot_alpha: 0.2,
+    ..Default::default()
+})
+.insert_resource(HotbarPickupPulse { scale: 1.15, duration: 0.2 });
+```
+
 ## Visible collectible drops
 
 With the `items` feature, explicitly compose `DropsPlugin<I>` for gameplay and
