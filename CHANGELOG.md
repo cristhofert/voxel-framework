@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Custom material sets and per-asteroid composition for `AsteroidGenerator`
+  (#42). The generator is now `AsteroidGenerator<V = DefaultVoxel>` and
+  implements `ChunkGenerator<V>` for any `V: VoxelType`.
+  `AsteroidGenerator::new(config)` is unchanged and, for a given
+  configuration, generates the same chunks as before.
+  - `AsteroidGenerator::with_materials(config, materials)`: builds the field
+    from an `AsteroidMaterials<V>` set.
+  - `AsteroidClass<V>`: a kind of asteroid with `weight`, `base`, `minerals`
+    and optional `radius_range`. Each asteroid gets one class, chosen from the
+    seed in proportion to the weights.
+  - `AsteroidMineral<V>`: one ordered rule with `voxel`, `threshold`,
+    `seed_offset`, `noise_frequency` (default
+    `DEFAULT_MINERAL_NOISE_FREQUENCY`) and `placement`.
+  - `MineralPlacement`: `Anywhere` (default) or `RadialBand { min, max }` in
+    fractions of the asteroid radius.
+  - `AsteroidMaterials<V>`: `classes` and optional `origin_class` to force the
+    class of the asteroid at the origin. The `DefaultVoxel` defaults of
+    `AsteroidMaterials` and `AsteroidClass` are the built-in distribution.
+  - `AsteroidGenerator::materials()` and `asteroid_class(index)` accessors,
+    and `WorldConfig::asteroid_config()` to reuse the `world.toml` asteroid
+    settings with a custom material set.
+
 - `lighting` module with three explicit Default Implementation plugins. No
   bundle adds them and each one does nothing until the game configures it.
   - `SceneLightingPlugin` with the `SceneLightingConfig` resource: an optional
