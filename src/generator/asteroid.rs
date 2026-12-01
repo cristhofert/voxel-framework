@@ -684,10 +684,7 @@ impl<V: VoxelType> AsteroidGenerator<V> {
 
     /// Deterministically generates asteroid positions, radii and classes from
     /// the seed.
-    fn build_asteroids(
-        config: &AsteroidConfig,
-        materials: &AsteroidMaterials<V>,
-    ) -> Vec<Asteroid> {
+    fn build_asteroids(config: &AsteroidConfig, materials: &AsteroidMaterials<V>) -> Vec<Asteroid> {
         if materials.classes.is_empty() {
             return Vec::new();
         }
@@ -1418,7 +1415,10 @@ mod material_tests {
         assert!(MineralPlacement::Anywhere.allows(f32::NAN));
         assert_eq!(MineralPlacement::default(), MineralPlacement::Anywhere);
 
-        let band = MineralPlacement::RadialBand { min: 0.25, max: 0.5 };
+        let band = MineralPlacement::RadialBand {
+            min: 0.25,
+            max: 0.5,
+        };
         assert!(band.allows(0.25));
         assert!(band.allows(0.5));
         assert!(band.allows(0.3));
@@ -1532,8 +1532,11 @@ mod material_tests {
         let custom_generator = AsteroidGenerator::with_materials(
             config,
             AsteroidMaterials::new(vec![
-                AsteroidClass::new(TestVoxel::Stone)
-                    .with_mineral(AsteroidMineral::new(TestVoxel::Metal, 0.1, 7)),
+                AsteroidClass::new(TestVoxel::Stone).with_mineral(AsteroidMineral::new(
+                    TestVoxel::Metal,
+                    0.1,
+                    7,
+                )),
                 AsteroidClass::new(TestVoxel::Ice).with_weight(2.0),
             ]),
         );
@@ -1601,8 +1604,11 @@ mod material_tests {
         let generator = AsteroidGenerator::with_materials(
             single_asteroid_config(30.0),
             AsteroidMaterials::single(
-                AsteroidClass::new(TestVoxel::Stone)
-                    .with_mineral(AsteroidMineral::new(TestVoxel::Metal, 1.0, 1)),
+                AsteroidClass::new(TestVoxel::Stone).with_mineral(AsteroidMineral::new(
+                    TestVoxel::Metal,
+                    1.0,
+                    1,
+                )),
             ),
         );
 
@@ -1620,16 +1626,14 @@ mod material_tests {
         let band_max = 0.3_f32;
         let generator = AsteroidGenerator::with_materials(
             single_asteroid_config(radius),
-            AsteroidMaterials::single(
-                AsteroidClass::new(TestVoxel::Stone).with_mineral(
-                    AsteroidMineral::new(TestVoxel::Metal, -2.0, 1).with_placement(
-                        MineralPlacement::RadialBand {
-                            min: 0.0,
-                            max: band_max,
-                        },
-                    ),
+            AsteroidMaterials::single(AsteroidClass::new(TestVoxel::Stone).with_mineral(
+                AsteroidMineral::new(TestVoxel::Metal, -2.0, 1).with_placement(
+                    MineralPlacement::RadialBand {
+                        min: 0.0,
+                        max: band_max,
+                    },
                 ),
-            ),
+            )),
         );
 
         // The chunk at the origin lies fully inside the always-solid core of a
@@ -1648,17 +1652,28 @@ mod material_tests {
             }
             let voxel = chunk.get(x, y, z);
             if fraction < band_max {
-                assert_eq!(voxel, TestVoxel::Metal, "inside the band at ({x}, {y}, {z})");
+                assert_eq!(
+                    voxel,
+                    TestVoxel::Metal,
+                    "inside the band at ({x}, {y}, {z})"
+                );
                 metal += 1;
             } else {
-                assert_ne!(voxel, TestVoxel::Metal, "outside the band at ({x}, {y}, {z})");
+                assert_ne!(
+                    voxel,
+                    TestVoxel::Metal,
+                    "outside the band at ({x}, {y}, {z})"
+                );
                 if voxel == TestVoxel::Stone {
                     stone += 1;
                 }
             }
         });
         assert!(metal > 0, "the band must contain voxels");
-        assert!(stone > 0, "voxels outside the band must fall back to the base");
+        assert!(
+            stone > 0,
+            "voxels outside the band must fall back to the base"
+        );
     }
 
     #[test]
@@ -1686,8 +1701,14 @@ mod material_tests {
         }
         assert_eq!(first.asteroid_class(64), None);
 
-        assert!(counts[0] > 0, "equal weights should both be drawn: {counts:?}");
-        assert!(counts[1] > 0, "equal weights should both be drawn: {counts:?}");
+        assert!(
+            counts[0] > 0,
+            "equal weights should both be drawn: {counts:?}"
+        );
+        assert!(
+            counts[1] > 0,
+            "equal weights should both be drawn: {counts:?}"
+        );
         assert_eq!(counts[2], 0, "a zero-weight class is never drawn");
 
         // A different seed gives a different assignment.
