@@ -478,11 +478,26 @@ mod tests {
 
     #[test]
     fn lateral_fraction_is_signed_and_ignores_forward_motion() {
-        assert!(approx(lateral_fraction(Vec3::new(2.0, 0.0, 0.0), Vec3::X, 4.0), 0.5));
-        assert!(approx(lateral_fraction(Vec3::new(-2.0, 0.0, 0.0), Vec3::X, 4.0), -0.5));
-        assert_eq!(lateral_fraction(Vec3::new(0.0, 3.0, -4.0), Vec3::X, 4.0), 0.0);
-        assert_eq!(lateral_fraction(Vec3::new(40.0, 0.0, 0.0), Vec3::X, 4.0), 1.0);
-        assert_eq!(lateral_fraction(Vec3::new(-40.0, 0.0, 0.0), Vec3::X, 4.0), -1.0);
+        assert!(approx(
+            lateral_fraction(Vec3::new(2.0, 0.0, 0.0), Vec3::X, 4.0),
+            0.5
+        ));
+        assert!(approx(
+            lateral_fraction(Vec3::new(-2.0, 0.0, 0.0), Vec3::X, 4.0),
+            -0.5
+        ));
+        assert_eq!(
+            lateral_fraction(Vec3::new(0.0, 3.0, -4.0), Vec3::X, 4.0),
+            0.0
+        );
+        assert_eq!(
+            lateral_fraction(Vec3::new(40.0, 0.0, 0.0), Vec3::X, 4.0),
+            1.0
+        );
+        assert_eq!(
+            lateral_fraction(Vec3::new(-40.0, 0.0, 0.0), Vec3::X, 4.0),
+            -1.0
+        );
         assert_eq!(lateral_fraction(Vec3::X, Vec3::X, 0.0), 0.0);
     }
 
@@ -607,8 +622,10 @@ mod tests {
     /// velocity is `velocity`, with a perspective projection at [`BASE_FOV`].
     fn response_app(config: Option<CameraResponseConfig>, velocity: Vec3) -> (App, Entity) {
         let mut app = App::new();
-        app.init_resource::<Time>()
-            .add_systems(Update, (camera_response_restore, camera_response_apply).chain());
+        app.init_resource::<Time>().add_systems(
+            Update,
+            (camera_response_restore, camera_response_apply).chain(),
+        );
         if let Some(config) = config {
             app.insert_resource(config);
         }
@@ -738,7 +755,9 @@ mod tests {
         assert!(fov(&app, player) > BASE_FOV);
         assert_ne!(rotation(&app, player), Quat::IDENTITY);
 
-        app.world_mut().resource_mut::<CameraResponseConfig>().enabled = false;
+        app.world_mut()
+            .resource_mut::<CameraResponseConfig>()
+            .enabled = false;
         app.update();
         assert_eq!(fov(&app, player), BASE_FOV);
         assert_eq!(rotation(&app, player), Quat::IDENTITY);
