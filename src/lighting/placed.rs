@@ -478,7 +478,10 @@ mod tests {
             placed_light_voxel(Vec3::new(-0.01, -1.0, -16.5)),
             IVec3::new(-1, -1, -17)
         );
-        assert_eq!(placed_light_chunk(IVec3::new(0, 15, 16)), IVec3::new(0, 0, 1));
+        assert_eq!(
+            placed_light_chunk(IVec3::new(0, 15, 16)),
+            IVec3::new(0, 0, 1)
+        );
         assert_eq!(
             placed_light_chunk(IVec3::new(-1, -16, -17)),
             IVec3::new(-1, -1, -2)
@@ -524,7 +527,11 @@ mod tests {
         let active = select_active_lights(candidates, Vec3::ZERO, &budget(3, f32::INFINITY));
         assert_eq!(
             active,
-            vec![IVec3::new(1, 0, 0), IVec3::new(2, 0, 0), IVec3::new(-5, 0, 0)]
+            vec![
+                IVec3::new(1, 0, 0),
+                IVec3::new(2, 0, 0),
+                IVec3::new(-5, 0, 0)
+            ]
         );
     }
 
@@ -631,7 +638,10 @@ mod tests {
             place(&mut app, IVec3::new(x, 0, 0), PlacedLight::default());
         }
         app.update();
-        assert_eq!(shown(&mut app), vec![IVec3::new(1, 0, 0), IVec3::new(10, 0, 0)]);
+        assert_eq!(
+            shown(&mut app),
+            vec![IVec3::new(1, 0, 0), IVec3::new(10, 0, 0)]
+        );
 
         // The viewer moves: the far light replaces the near one.
         app.world_mut().resource_mut::<ViewerPosition>().position = Vec3::new(25.0, 0.5, 0.5);
@@ -712,7 +722,10 @@ mod tests {
         app.update();
 
         assert_eq!(query.single(app.world()).expect("one light"), entity);
-        assert_eq!(app.world().get::<PointLight>(entity).unwrap().intensity, 3.0);
+        assert_eq!(
+            app.world().get::<PointLight>(entity).unwrap().intensity,
+            3.0
+        );
         assert_eq!(
             app.world().get::<Transform>(entity).unwrap().translation,
             Vec3::new(4.75, 4.5, 4.5)
@@ -728,11 +741,15 @@ mod tests {
         app.update();
         assert_eq!(shown(&mut app).len(), 3);
 
-        app.world_mut().resource_mut::<PlacedLightBudget>().max_active = 1;
+        app.world_mut()
+            .resource_mut::<PlacedLightBudget>()
+            .max_active = 1;
         app.update();
         assert_eq!(shown(&mut app), vec![IVec3::new(1, 0, 0)]);
 
-        app.world_mut().resource_mut::<PlacedLightBudget>().max_active = 0;
+        app.world_mut()
+            .resource_mut::<PlacedLightBudget>()
+            .max_active = 0;
         app.update();
         assert!(shown(&mut app).is_empty());
     }

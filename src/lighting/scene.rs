@@ -230,13 +230,21 @@ fn sync_directional<M: Component, F: QueryFilter>(
 type SunQuery<'w, 's> = Query<
     'w,
     's,
-    (Entity, &'static mut DirectionalLight, &'static mut Transform),
+    (
+        Entity,
+        &'static mut DirectionalLight,
+        &'static mut Transform,
+    ),
     (With<SceneSunLight>, Without<SceneFillLight>),
 >;
 type FillQuery<'w, 's> = Query<
     'w,
     's,
-    (Entity, &'static mut DirectionalLight, &'static mut Transform),
+    (
+        Entity,
+        &'static mut DirectionalLight,
+        &'static mut Transform,
+    ),
     (With<SceneFillLight>, Without<SceneSunLight>),
 >;
 
@@ -400,7 +408,11 @@ mod tests {
 
     #[test]
     fn invalid_direction_points_down() {
-        for direction in [Vec3::ZERO, Vec3::splat(f32::NAN), Vec3::splat(f32::INFINITY)] {
+        for direction in [
+            Vec3::ZERO,
+            Vec3::splat(f32::NAN),
+            Vec3::splat(f32::INFINITY),
+        ] {
             let forward = light_rotation(direction) * Vec3::NEG_Z;
             assert!(forward.abs_diff_eq(Vec3::NEG_Y, 1e-5), "{direction}");
         }
@@ -448,7 +460,10 @@ mod tests {
 
         assert!(suns(&mut app).is_empty());
         assert!(fills(&mut app).is_empty());
-        assert_eq!(app.world().resource::<GlobalAmbientLight>().brightness, 123.0);
+        assert_eq!(
+            app.world().resource::<GlobalAmbientLight>().brightness,
+            123.0
+        );
     }
 
     #[test]
@@ -568,7 +583,10 @@ mod tests {
         app.update();
 
         assert_eq!(
-            app.world().get::<DirectionalLight>(other).unwrap().illuminance,
+            app.world()
+                .get::<DirectionalLight>(other)
+                .unwrap()
+                .illuminance,
             999.0
         );
         assert_eq!(suns(&mut app).len(), 1);
