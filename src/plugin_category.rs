@@ -186,6 +186,9 @@ impl DefaultImplementationPlugin for VoxelHudPlugin {}
 impl VoxelFrameworkPlugin for CrosshairPlugin {}
 impl DefaultImplementationPlugin for CrosshairPlugin {}
 
+impl<V: VoxelType> VoxelFrameworkPlugin for crate::ui::CrosshairTargetPlugin<V> {}
+impl<V: VoxelType> ConveniencePlugin for crate::ui::CrosshairTargetPlugin<V> {}
+
 impl VoxelFrameworkPlugin for LoadingScreenPlugin {}
 impl DefaultImplementationPlugin for LoadingScreenPlugin {}
 

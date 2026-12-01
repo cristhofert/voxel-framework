@@ -1197,6 +1197,67 @@ spawns at most one mob per player per evaluation, only in loaded chunks.
 Without `DayCyclePlugin` only `TimeWindow::Any` rules apply. Mobs despawn by
 distance to the nearest `Player`; mob AI still assumes a single `Player`.
 
+## Crosshair
+
+`CrosshairPlugin` (part of `UiPlugin`) draws a center-screen crosshair. By
+default it is the four-arm cross described by `CrosshairConfig`. Two more
+resources, both initialized by the plugin unless the game inserted them first,
+select another shape and switch it with what the player points at:
+
+| Resource | Controls | Default |
+|---|---|---|
+| `CrosshairConfig` | The classic cross (`color`, `size`, `gap`, `thickness`) and `visible` | white cross, visible |
+| `CrosshairStyles` | An optional `CrosshairStyle` for the `idle` state and one for `targeting` | both `None`: the classic cross in every state |
+| `CrosshairTarget` | The state: `Idle` or `Targeting` | `Idle` |
+
+A `CrosshairStyle` has a `shape` (`CrosshairShape::Cross`, `Dot`, `Diamond`
+outline or `Image(handle)`), a `color`, and `size`, `gap` and `thickness` in
+logical pixels. `size` is the arm length of a cross, the diameter of a dot,
+the corner-to-corner width of a diamond and the side of an image.
+
+```rust
+App::new()
+    .insert_resource(CrosshairStyles {
+        idle: Some(CrosshairStyle::dot(4.0)),
+        targeting: Some(CrosshairStyle {
+            color: [1.0, 0.9, 0.3, 1.0],
+            ..CrosshairStyle::diamond(18.0)
+        }),
+    })
+    .add_plugins(CrosshairPlugin)
+    // Optional: publish the state from a camera raycast.
+    .insert_resource(CrosshairReach { max_distance: 6.0 })
+    .add_plugins(CrosshairTargetPlugin::<DefaultVoxel>::new());
+```
+
+The framework does not decide what "in reach" means; `CrosshairTarget` is
+published. `CrosshairTargetPlugin<V>` is an opt-in adapter, not part of
+`UiPlugin` or of any bundle: each frame it raycasts along the forward
+direction of the single `Camera3d` and sets `Targeting` when the first solid
+voxel within `CrosshairReach::max_distance` can be mined with the current
+`ToolStats::tool_level` (level `0` without that resource). For any other rule,
+leave it out and write the resource from a game system:
+
+```rust
+fn publish_target(mut target: ResMut<CrosshairTarget>) {
+    let can_act = /* the game's own check */ true;
+    target.set_if_neq(if can_act {
+        CrosshairTarget::Targeting
+    } else {
+        CrosshairTarget::Idle
+    });
+}
+
+app.add_systems(Update, publish_target.in_set(CrosshairSystems::Publish));
+```
+
+Systems in `CrosshairSystems::Publish` run before the crosshair is redrawn, so
+the new state shows in the same frame. Any system can also read
+`CrosshairTarget`, for example to show a hint next to the crosshair. A missing
+style falls back: `idle: None` keeps the classic cross and `targeting: None`
+shows the idle look. Styled shapes are centered on the screen; a state without
+a style keeps the classic cross exactly as `CrosshairConfig` draws it.
+
 ## Pickup Notifications
 
 With `items`, `PickupNotificationPlugin<I>` (part of `UiPlugin` for

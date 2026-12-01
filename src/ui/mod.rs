@@ -9,7 +9,7 @@
 //!
 //! | Plugin | What it provides |
 //! |--------|-----------------|
-//! | [`CrosshairPlugin`] | Center-screen crosshair rendered as four `Node` quads |
+//! | [`CrosshairPlugin`] | Center-screen crosshair: four `Node` quads by default, other shapes through [`CrosshairStyles`] |
 //! | [`LoadingScreenPlugin`] | Full-screen overlay with progress bar while the world loads |
 //! | `HotbarUiPlugin` *(feature `items`)* | Bottom-center row of inventory slots |
 #![cfg_attr(
@@ -95,167 +95,14 @@ pub use hud::{
 
 // ─── Crosshair ────────────────────────────────────────────────────────────────
 
-/// Visual configuration for the [`CrosshairPlugin`] overlay.
-///
-/// Insert this resource before adding [`CrosshairPlugin`] to override any
-/// default. The crosshair is spawned once on `Startup`; changes made after
-/// that point have no effect unless you despawn and re-spawn the crosshair
-/// nodes.
-///
-/// # Default values
-///
-/// | Field       | Default              | Notes |
-/// |-------------|----------------------|-------|
-/// | `color`     | `[1,1,1,1]` (white)  | RGBA, linear |
-/// | `size`      | `20.0` px            | Half-length of each arm |
-/// | `gap`       | `4.0` px             | Empty space between center and arm start |
-/// | `thickness` | `2.0` px             | Width of each arm quad |
-/// | `visible`   | `true`               | `false` skips spawning entirely |
-#[derive(Resource, Debug, Clone)]
-pub struct CrosshairConfig {
-    /// RGBA color of the four crosshair arm quads in linear sRGB.
-    /// Alpha controls overall transparency of the overlay.
-    pub color: [f32; 4],
-    /// Half-length of each arm in logical (UI) pixels. The total visual width
-    /// of the crosshair is approximately `2 × (gap + size)`.
-    pub size: f32,
-    /// Empty gap in logical pixels between the screen center and the start of
-    /// each arm. Increase this to leave a clear center dot.
-    pub gap: f32,
-    /// Width of each arm quad in logical pixels. Thicker values (`4.0`–`6.0`)
-    /// are easier to see on busy backgrounds.
-    pub thickness: f32,
-    /// When `false`, [`CrosshairPlugin`] returns early from `spawn_crosshair`
-    /// without creating any entities. Useful for games that manage their own
-    /// reticle or disable the crosshair entirely in certain modes.
-    pub visible: bool,
-}
-
-impl Default for CrosshairConfig {
-    fn default() -> Self {
-        Self {
-            color: [1.0, 1.0, 1.0, 1.0],
-            size: 20.0,
-            gap: 4.0,
-            thickness: 2.0,
-            visible: true,
-        }
-    }
-}
-
-/// Marker component for crosshair quad entities.
-#[derive(Component)]
-struct CrosshairNode;
-
-fn spawn_crosshair(mut commands: Commands, config: Res<CrosshairConfig>) {
-    if !config.visible {
-        return;
-    }
-
-    let c = &*config;
-    let color = Color::srgba(c.color[0], c.color[1], c.color[2], c.color[3]);
-
-    // Root container — full screen, no interaction, just a layout anchor.
-    commands
-        .spawn((
-            CrosshairNode,
-            Node {
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                position_type: PositionType::Absolute,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BackgroundColor(Color::NONE),
-        ))
-        .with_children(|root| {
-            // Left arm
-            root.spawn((
-                CrosshairNode,
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: Val::Px(c.size),
-                    height: Val::Px(c.thickness),
-                    right: Val::Px(c.gap + c.size / 2.0 + c.size / 2.0),
-                    top: Val::Px(-c.thickness / 2.0),
-                    ..default()
-                },
-                BackgroundColor(color),
-            ));
-            // Right arm
-            root.spawn((
-                CrosshairNode,
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: Val::Px(c.size),
-                    height: Val::Px(c.thickness),
-                    left: Val::Px(c.gap + c.size / 2.0 - c.size / 2.0),
-                    top: Val::Px(-c.thickness / 2.0),
-                    ..default()
-                },
-                BackgroundColor(color),
-            ));
-            // Top arm
-            root.spawn((
-                CrosshairNode,
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: Val::Px(c.thickness),
-                    height: Val::Px(c.size),
-                    left: Val::Px(-c.thickness / 2.0),
-                    bottom: Val::Px(c.gap + c.size / 2.0 - c.size / 2.0),
-                    ..default()
-                },
-                BackgroundColor(color),
-            ));
-            // Bottom arm
-            root.spawn((
-                CrosshairNode,
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: Val::Px(c.thickness),
-                    height: Val::Px(c.size),
-                    left: Val::Px(-c.thickness / 2.0),
-                    top: Val::Px(c.gap + c.size / 2.0 - c.size / 2.0),
-                    ..default()
-                },
-                BackgroundColor(color),
-            ));
-        });
-}
-
-/// Plugin that renders a fixed center-screen crosshair using four UI quads.
-///
-/// The crosshair is built from four [`Node`] rectangles (left, right, top,
-/// bottom arms) positioned with `PositionType::Absolute` relative to a full-
-/// screen container. No images or asset loading are required.
-///
-/// Customize appearance by inserting [`CrosshairConfig`] before adding this
-/// plugin. If [`CrosshairConfig::visible`] is `false`, no entities are spawned.
-///
-/// # Example
-///
-/// ```rust,no_run
-/// use bevy::prelude::*;
-/// use voxel_framework::ui::{CrosshairPlugin, CrosshairConfig};
-///
-/// App::new()
-///     .insert_resource(CrosshairConfig {
-///         color: [0.0, 1.0, 0.0, 0.9],
-///         gap: 6.0,
-///         ..Default::default()
-///     })
-///     .add_plugins(CrosshairPlugin);
-/// ```
-pub struct CrosshairPlugin;
-
-impl Plugin for CrosshairPlugin {
-    fn build(&self, app: &mut App) {
-        app.init_resource::<CrosshairConfig>();
-        app.add_systems(Startup, spawn_crosshair);
-    }
-}
+mod crosshair;
+#[cfg(test)]
+use crosshair::CrosshairNode;
+pub use crosshair::{
+    CrosshairConfig, CrosshairPlugin, CrosshairReach, CrosshairShape, CrosshairStyle,
+    CrosshairStyles, CrosshairSystems, CrosshairTarget, CrosshairTargetPlugin,
+    crosshair_target_system,
+};
 
 // ─── Loading Screen ───────────────────────────────────────────────────────────
 
