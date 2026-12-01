@@ -77,6 +77,15 @@
 //!     .add_systems(Update, player_cursor_system);
 //! ```
 //!
+//! # Camera response to movement
+//!
+//! [`CameraResponseConfig`] adds an optional speed-based field-of-view boost
+//! and a lean toward sideways movement. It is neutral by default. See
+//! [`camera_response`] for how it composes with look, movement and the base
+//! field of view; when registering the systems manually, run
+//! [`camera_response_restore`] before [`player_look`] and
+//! [`camera_response_apply`] after [`player_resolve_collision`].
+//!
 //! # Cursor management contract
 //!
 //! [`spawn_player`] leaves the cursor free. [`player_cursor_system`] manages
@@ -119,8 +128,13 @@ use crate::chunk::{CHUNK_SIZE, Chunk, VOXEL_SIZE};
 use crate::voxel::VoxelType;
 use crate::world::{ChunkManager, ViewerPosition, WorldDataDir, get_voxel_at};
 
+pub mod camera_response;
 pub mod effects;
 pub mod persistence;
+
+pub use camera_response::{
+    CameraResponse, CameraResponseConfig, camera_response_apply, camera_response_restore,
+};
 
 // ─── Health & damage messages ─────────────────────────────────────────────────
 
@@ -1926,6 +1940,10 @@ pub struct PlayerSystems;
 /// player_look → player_move → player_resolve_collision<V>
 /// ```
 ///
+/// [`camera_response_restore`] runs before that chain and
+/// [`camera_response_apply`] after it; both do nothing with the default
+/// [`CameraResponseConfig`], which the plugin initializes.
+///
 /// [`player_cursor_system`] is added as a separate, un-chained `Update` system
 /// so cursor events are processed independently of the movement pipeline.
 ///
@@ -2008,10 +2026,12 @@ impl<V: VoxelType> Plugin for PlayerPlugin<V> {
         app.add_message::<PlayerDied>();
         app.init_resource::<PlayerMovementConfig>();
         app.add_message::<PlayerImpact>();
+        app.init_resource::<CameraResponseConfig>();
         app.add_systems(Startup, (load_spawn_on_startup, spawn_player).chain());
         app.add_systems(
             Update,
             (
+                camera_response_restore,
                 player_look,
                 player_move::<V>,
                 player_resolve_collision::<V>,
@@ -2033,6 +2053,15 @@ impl<V: VoxelType> Plugin for PlayerPlugin<V> {
             // while a menu is open, and must still release on focus loss.
             player_cursor_system
                 .before(player_look)
+                .in_set(PlayerSystems),
+        );
+        app.add_systems(
+            Update,
+            // Not gated by pause: while a menu is open the system puts the
+            // camera back to its base field of view and orientation, so the
+            // settings screen reads and edits the base value.
+            camera_response_apply
+                .after(player_footstep_system::<V>)
                 .in_set(PlayerSystems),
         );
         app.add_systems(PostUpdate, save_spawn_on_exit);
