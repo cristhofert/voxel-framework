@@ -113,6 +113,13 @@ pub use crate::render::{
 // Fragment system
 pub use crate::fragments::{Fragment, FragmentConfig, FragmentPlugin};
 
+// Ambient particles
+pub use crate::particles::{
+    AmbientParticle, AmbientParticleAssets, AmbientParticleShape, AmbientParticleState,
+    AmbientParticleSystems, AmbientParticlesConfig, AmbientParticlesPlugin, ambient_particle_size,
+    ambient_particle_state,
+};
+
 // Audio SFX system
 pub use crate::audio::{
     DefaultAudioPlugin, PitchedSfxRequest, SfxConfig, SfxEvent, SfxFilter, SfxPlugin, SfxRequest,

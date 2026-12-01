@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `AmbientParticlesPlugin` (Default Implementation, module `particles`, not
+  part of any bundle): a pool of small unlit particles kept in a sphere around
+  `ViewerPosition`. They have no gravity and no lifetime; a particle that
+  leaves the volume is recycled on the opposite side, so the field streams
+  past a moving viewer.
+  - `AmbientParticlesConfig`: `enabled` (true), `count` (96), `volume_radius`
+    (24), `size_range` ((0.03, 0.08)), `color` (white), `shape`
+    (`AmbientParticleShape`: `Cube`, `Sphere` or `Custom(Handle<Mesh>)`),
+    `edge_fade` (0.25), `drift_speed` (0) and `seed` (0). Runtime changes are
+    applied on the next frame.
+  - `AmbientParticle` marker component, `AmbientParticleAssets` (the shared
+    mesh and material handles) and the `AmbientParticleSystems` set in
+    `PostUpdate`.
+  - `ambient_particle_state` and `ambient_particle_size`: the placement rule
+    as pure, deterministic functions, with `AmbientParticleState` as result.
+
 - `SkyboxMode::Static(StaticSkyConfig)`: an author-defined static sky made of
   a background color and layers of unlit figures. The default mode is still
   the starfield, and the `Starfield` and `Color` modes are unchanged.
