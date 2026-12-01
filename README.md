@@ -312,6 +312,7 @@ framework features.
 | `world/loading` | `LoadingPlugin`, `LoadingProgress`, `WorldReady`, `WorldLoadingState` |
 | `render` | Shared `StandardMaterial` for vertex-colored chunks, `RenderPlugin` |
 | `player` | 6DOF jetpack player (`PlayerPlugin`, `PlayerConfig`, capsule collision) |
+| `lighting` | Optional `SceneLightingPlugin` (fixed sun, fill light, ambient), `HeadlampPlugin` and `PlacedLightsPlugin` |
 | `ui/pause_menu` | Optional `PauseMenuPlugin` with `PauseMenuState`, `PauseMenuConfig` and `PauseMenuTheme` |
 | `audio` | `SfxPlugin` request layer (`SfxRequest`, `PitchedSfxRequest`, `SfxConfig`), `DefaultAudioPlugin` playback, `SfxFilter` |
 | `prelude` | Convenience re-export of all public types |
@@ -1553,6 +1554,28 @@ use voxel_framework::prelude::*;
 fn setup_audio(mut sfx: ResMut<SfxConfig>) {
     sfx.register(SfxEvent::ItemPickup, vec!["sounds/pickup.ogg"]);
     sfx.register(SfxEvent::Custom("alarm".into()), vec!["sounds/alarm.ogg"]);
+
+## Lighting
+
+Three optional Default Implementation plugins in `lighting`. No bundle adds them, and each one does nothing until the game configures it. Every color, intensity, angle and budget comes from the game.
+
+```rust
+use bevy::prelude::*;
+use voxel_framework::prelude::*;
+
+fn setup(mut commands: Commands, mut lights: ResMut<PlacedLights>) {
+    // The game decides which entity carries the headlamp.
+    commands.spawn((Camera3d::default(), Headlamp { enabled: false, range: 30.0, ..default() }));
+    // A light recorded at a voxel position.
+    lights.insert(placed_light_voxel(Vec3::new(4.2, 10.9, -2.5)), PlacedLight::default());
+}
+
+fn toggle_headlamp(keys: Res<ButtonInput<KeyCode>>, mut lamps: Query<&mut Headlamp>) {
+    if keys.just_pressed(KeyCode::KeyF) {
+        for mut lamp in &mut lamps {
+            lamp.toggle();
+        }
+    }
 }
 
 App::new()
@@ -1598,6 +1621,40 @@ Limits:
 - It is a 12 dB/octave low-pass per channel. There are no other effects.
 - NaN, infinite, zero and negative cutoffs mean "no filter"; other values are clamped to `20..=20000` Hz.
 - It needs Bevy's `AudioPlugin` and `AssetPlugin` (both in `DefaultPlugins`).
+
+    .insert_resource(SceneLightingConfig {
+        sun: Some(SunConfig { direction: Vec3::new(-1.0, -2.0, -1.0), shadows_enabled: true, ..default() }),
+        fill: Some(FillLightConfig { color: Color::srgb(0.5, 0.6, 1.0), illuminance: 300.0, direction: None }),
+        ambient: None,
+    })
+    .insert_resource(PlacedLightBudget { max_active: 8, max_distance: 96.0 })
+    .add_plugins((SceneLightingPlugin, HeadlampPlugin, PlacedLightsPlugin))
+    .add_systems(Startup, setup)
+    .add_systems(Update, toggle_headlamp.before(LightingSystems::Headlamp))
+    .run();
+```
+
+### Fixed sun, fill light and ambient
+
+`SceneLightingPlugin` keeps the scene equal to the `SceneLightingConfig` resource and applies changes made at runtime. The default config is all `None`, which creates nothing.
+
+| Field | Type | Effect |
+|---|---|---|
+| `sun` | `Option<SunConfig>` | A directional light tagged `SceneSunLight`: `color`, `illuminance`, `direction` (the way the light travels), `shadows_enabled` |
+| `fill` | `Option<FillLightConfig>` | A shadowless directional light tagged `SceneFillLight`: `color`, `illuminance`, optional `direction`. Without a direction it opposes the sun |
+| `ambient` | `Option<AmbientConfig>` | `color` and `brightness` written to Bevy's `GlobalAmbientLight`. `None` leaves it untouched |
+
+`DayCyclePlugin` animates its own sun (`SunLight`) and the ambient brightness. The two plugins use different markers and do not edit each other's lights; pick one for the sun. To add a fill light to a day cycle, set only `fill`, with an explicit `direction`.
+
+### Headlamp
+
+`HeadlampPlugin` gives every entity that has a `Headlamp` component a child spot light (tagged `HeadlampLight`) that shines along the carrier's local `-Z`, which is where a camera looks. The framework does not look for a player or a camera: the game adds the component to the entity it wants, which needs a `Transform` and a `Visibility`. The fields are `enabled`, `color`, `intensity`, `range`, `radius`, `inner_angle`, `outer_angle`, `shadows_enabled` and `offset`; the default equals Bevy's `SpotLight::default()`, switched on. Changing a field updates the light, `Headlamp::toggle()` flips `enabled`, and removing the component despawns the light. The plugin reads no input.
+
+### Placed lights
+
+`PlacedLights` is a resource that records lights by voxel position (`insert`, `remove`, `get`, `get_mut`, `contains`, `iter`, `len`, `clear`). `PlacedLightsPlugin` shows a record as a point light (tagged `PlacedLightSource`) only while it is active, which means: its chunk is loaded, it is within `PlacedLightBudget::max_distance` of the `ViewerPosition`, and it is among the `max_active` nearest such lights (default `16`, no distance limit).
+
+When a chunk unloads, the lights in it are despawned and their records stay, so they come back when the chunk loads again. The framework does not tie a record to the voxel at its position and does not save the records: remove the record when the game breaks the voxel that holds the light, and store the records with the game's own save data.
 
 ## Coordinate Utilities
 

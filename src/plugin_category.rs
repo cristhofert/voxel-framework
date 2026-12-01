@@ -30,6 +30,7 @@ use crate::fragments::FragmentPlugin;
 use crate::generator::{GeneratorPlugin, MultiGeneratorPlugin};
 #[cfg(feature = "items")]
 use crate::items::{DropVisualPlugin, DropsPlugin, HotbarPlugin, ItemType};
+use crate::lighting::{HeadlampPlugin, PlacedLightsPlugin, SceneLightingPlugin};
 use crate::mesh::MeshPlugin;
 #[cfg(feature = "mobs")]
 use crate::mobs::{MobPlugin, MobSpawnerPlugin};
@@ -214,6 +215,15 @@ impl DefaultImplementationPlugin for DebugOverlayPlugin {}
 
 impl VoxelFrameworkPlugin for DayCyclePlugin {}
 impl DefaultImplementationPlugin for DayCyclePlugin {}
+
+impl VoxelFrameworkPlugin for SceneLightingPlugin {}
+impl DefaultImplementationPlugin for SceneLightingPlugin {}
+
+impl VoxelFrameworkPlugin for HeadlampPlugin {}
+impl DefaultImplementationPlugin for HeadlampPlugin {}
+
+impl VoxelFrameworkPlugin for PlacedLightsPlugin {}
+impl DefaultImplementationPlugin for PlacedLightsPlugin {}
 
 impl<V: VoxelType> VoxelFrameworkPlugin for crate::VoxelCorePlugin<V> {}
 impl<V: VoxelType> ConveniencePlugin for crate::VoxelCorePlugin<V> {}
