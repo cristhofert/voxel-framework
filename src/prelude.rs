@@ -97,6 +97,12 @@ pub use crate::world::{
     stop_mining, tick_mining,
 };
 
+// Mining overlay (optional Default Implementation plugin)
+pub use crate::world::{
+    MiningOverlay, MiningOverlayConfig, MiningOverlayPlugin, MiningOverlayStage,
+    MiningOverlaySystems, mining_overlay_stage, mining_overlay_transform, update_mining_overlay,
+};
+
 // Placement API
 pub use crate::world::{
     PlacementConfig, PlacementPlugin, PlacementState, VoxelPlaced, tick_placement, try_place_voxel,

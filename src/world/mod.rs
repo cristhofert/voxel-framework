@@ -90,6 +90,7 @@ pub mod loading;
 #[cfg(feature = "crafting")]
 pub mod manifest;
 pub mod mining;
+pub mod mining_overlay;
 pub mod occlusion;
 pub mod persistence;
 pub mod placement;
@@ -109,6 +110,10 @@ pub use mining::MiningInputPlugin;
 pub use mining::{
     MiningConfig, MiningPlugin, MiningProgress, MiningState, VoxelBroken, mining_input_system,
     stop_mining, tick_mining,
+};
+pub use mining_overlay::{
+    MiningOverlay, MiningOverlayConfig, MiningOverlayPlugin, MiningOverlayStage,
+    MiningOverlaySystems, mining_overlay_stage, mining_overlay_transform, update_mining_overlay,
 };
 pub use occlusion::{OcclusionPlugin, is_chunk_occluded};
 pub use persistence::{

@@ -50,6 +50,7 @@ use crate::voxel::VoxelType;
 #[cfg(feature = "crafting")]
 use crate::world::manifest::WorldManifestPlugin;
 use crate::world::mining::MiningPlugin;
+use crate::world::mining_overlay::MiningOverlayPlugin;
 use crate::world::{
     DayCyclePlugin, LoadingPlugin, OcclusionPlugin, PersistencePlugin, PlacementPlugin,
     WorldConfigPlugin, WorldPlugin,
@@ -172,6 +173,9 @@ impl DefaultImplementationPlugin for FragmentPlugin {}
 
 impl VoxelFrameworkPlugin for AmbientParticlesPlugin {}
 impl DefaultImplementationPlugin for AmbientParticlesPlugin {}
+
+impl VoxelFrameworkPlugin for MiningOverlayPlugin {}
+impl DefaultImplementationPlugin for MiningOverlayPlugin {}
 
 impl VoxelFrameworkPlugin for SkyboxPlugin {}
 impl DefaultImplementationPlugin for SkyboxPlugin {}
