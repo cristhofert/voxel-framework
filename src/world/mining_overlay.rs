@@ -663,11 +663,15 @@ mod tests {
         app.update();
         assert_eq!(overlays(&mut app).len(), 1);
 
-        app.world_mut().resource_mut::<MiningOverlayConfig>().visible = false;
+        app.world_mut()
+            .resource_mut::<MiningOverlayConfig>()
+            .visible = false;
         app.update();
         assert!(overlays(&mut app).is_empty());
 
-        app.world_mut().resource_mut::<MiningOverlayConfig>().visible = true;
+        app.world_mut()
+            .resource_mut::<MiningOverlayConfig>()
+            .visible = true;
         app.update();
         assert_eq!(overlays(&mut app).len(), 1);
 
