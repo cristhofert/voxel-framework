@@ -174,7 +174,7 @@ voxel-framework = "0.12"
 voxel-framework = { path = "../voxel-framework" }
 
 # Option C — from the matching release tag:
-voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", tag = "v0.12.3" }
+voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", tag = "v0.12.4" }
 
 # Option D — follow the dev branch (bleeding-edge):
 voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", branch = "dev" }
@@ -1178,6 +1178,54 @@ The spawner evaluates every `MobSpawnRules::interval_secs` (default 2 s) and
 spawns at most one mob per player per evaluation, only in loaded chunks.
 Without `DayCyclePlugin` only `TimeWindow::Any` rules apply. Mobs despawn by
 distance to the nearest `Player`; mob AI still assumes a single `Player`.
+
+## Pickup Notifications
+
+With `items`, `PickupNotificationPlugin<I>` (part of `UiPlugin` for
+`DefaultItem`) shows a timed `+N ItemName` line for each `ItemPickedUp<I>`
+message. Four resources configure it; the plugin initializes each one unless
+the game inserted it first, and the defaults give a plain white line per
+pickup in the top-right corner.
+
+| Resource | Controls | Default |
+|---|---|---|
+| `PickupNotificationConfig` | Visibility, duration, text color, how many at once | visible, 3 s, white, 5 |
+| `PickupNotificationFilter` | Which pickups notify: `Every`, `FirstPerItemType`, `OnRequest` | `Every` |
+| `PickupNotificationLayout` | `anchor` (a `HudAnchor`), `offset`, optional `background`, `padding`, `accent_bar` and `label` line | top-right, `[16, 16]`, no decoration |
+| `PickupNotificationSeen<I>` | Item types already announced under `FirstPerItemType` | empty |
+
+```rust
+App::new()
+    .insert_resource(PickupNotificationFilter::FirstPerItemType)
+    .insert_resource(PickupNotificationLayout {
+        anchor: HudAnchor::BottomLeft,
+        offset: [24.0, 96.0],
+        background: Some([0.0, 0.0, 0.0, 0.6]),
+        padding: [10.0, 6.0],
+        accent_bar: Some(PickupNotificationAccentBar {
+            color: [1.0, 0.8, 0.2, 1.0],
+            width: 4.0,
+        }),
+        label: Some(PickupNotificationLabel {
+            text: "New item".to_string(),
+            color: [1.0, 0.8, 0.2, 1.0],
+        }),
+    })
+    .add_plugins(PickupNotificationPlugin::<DefaultItem>::new());
+```
+
+`PickupNotificationSeen<I>` lives in memory only. To keep "first time" across
+sessions, save the items yourself and call `insert` for each on load; `clear`
+starts over.
+
+For a rule of your own, set `PickupNotificationFilter::OnRequest`, read
+`ItemPickedUp<I>` in a game system and write `ShowPickupNotification<I>` for
+the pickups to announce. That message is shown under every filter and does not
+touch the seen record.
+
+Placement follows `PickupNotificationLayout` whenever it changes; decoration
+applies to notifications spawned afterwards. Both text lines use the same
+built-in font and size.
 
 ## Pause Menu
 

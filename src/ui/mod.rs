@@ -14,11 +14,11 @@
 //! | `HotbarUiPlugin` *(feature `items`)* | Bottom-center row of inventory slots |
 #![cfg_attr(
     feature = "items",
-    doc = "| [`PickupNotificationPlugin`] | Timed top-right pop-up text on item pickup |"
+    doc = "| [`PickupNotificationPlugin`] | Timed pop-up text on item pickup, top-right by default |"
 )]
 #![cfg_attr(
     not(feature = "items"),
-    doc = "| `PickupNotificationPlugin` *(feature `items`)* | Timed top-right pop-up text on item pickup |"
+    doc = "| `PickupNotificationPlugin` *(feature `items`)* | Timed pop-up text on item pickup, top-right by default |"
 )]
 //! | [`VoxelHudPlugin`] | Retained, game-neutral text, bar, icon, and segment elements |
 //!
@@ -542,7 +542,9 @@ pub use hotbar::{HotbarContentPlugin, HotbarUiConfig, HotbarUiPlugin, ItemIconPa
 /// Visual configuration for the [`PickupNotificationPlugin`] pop-up system.
 ///
 /// Insert this resource before adding [`PickupNotificationPlugin`] to override
-/// defaults. Configuration is read once per notification spawn.
+/// defaults. Configuration is read once per notification spawn. Which pickups
+/// notify is set by [`PickupNotificationFilter`]; placement and decoration by
+/// [`PickupNotificationLayout`].
 ///
 /// # Default values
 ///
@@ -582,6 +584,249 @@ impl Default for PickupNotificationConfig {
     }
 }
 
+/// Decides which pickups produce a notification.
+///
+/// A resource initialized by [`PickupNotificationPlugin`] with the default
+/// [`PickupNotificationFilter::Every`], which is the behavior the plugin always
+/// had. Insert another variant before or after adding the plugin; the filter is
+/// read every time pickups are processed, so it can also be changed at runtime.
+///
+/// The filter applies only to [`ItemPickedUp`] messages. A
+/// [`ShowPickupNotification`] message is an explicit request and is shown under
+/// every variant.
+///
+/// # Example
+///
+/// Notify only the first time each item type is collected, in the bottom-left
+/// corner, on a dark panel with an accent bar and a label line:
+///
+/// ```rust,no_run
+/// use bevy::prelude::*;
+/// use voxel_framework::prelude::*;
+///
+/// App::new()
+///     .insert_resource(PickupNotificationFilter::FirstPerItemType)
+///     .insert_resource(PickupNotificationLayout {
+///         anchor: HudAnchor::BottomLeft,
+///         offset: [24.0, 96.0],
+///         background: Some([0.0, 0.0, 0.0, 0.6]),
+///         padding: [10.0, 6.0],
+///         accent_bar: Some(PickupNotificationAccentBar {
+///             color: [1.0, 0.8, 0.2, 1.0],
+///             width: 4.0,
+///         }),
+///         label: Some(PickupNotificationLabel {
+///             text: "New item".to_string(),
+///             color: [1.0, 0.8, 0.2, 1.0],
+///         }),
+///     })
+///     .add_plugins(PickupNotificationPlugin::<DefaultItem>::new());
+/// ```
+///
+/// For a rule only the game can evaluate, use
+/// [`PickupNotificationFilter::OnRequest`] and write a
+/// [`ShowPickupNotification`] message from a game system:
+///
+/// ```rust,no_run
+/// use bevy::prelude::*;
+/// use voxel_framework::prelude::*;
+///
+/// fn notify_large_pickups(
+///     mut pickups: MessageReader<ItemPickedUp<DefaultItem>>,
+///     mut requests: MessageWriter<ShowPickupNotification<DefaultItem>>,
+/// ) {
+///     for pickup in pickups.read() {
+///         if pickup.count >= 10 {
+///             requests.write(ShowPickupNotification::new(pickup.item, pickup.count));
+///         }
+///     }
+/// }
+///
+/// App::new()
+///     .insert_resource(PickupNotificationFilter::OnRequest)
+///     .add_plugins(PickupNotificationPlugin::<DefaultItem>::new())
+///     .add_systems(Update, notify_large_pickups);
+/// ```
+#[cfg(feature = "items")]
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum PickupNotificationFilter {
+    /// Every [`ItemPickedUp`] message produces a notification.
+    #[default]
+    Every,
+    /// Only the first shown pickup of each item type produces a notification.
+    ///
+    /// The item types already shown are recorded in
+    /// [`PickupNotificationSeen`]. A pickup that could not be shown (the
+    /// overlay is hidden or full) is not recorded, so the next pickup of that
+    /// type still notifies.
+    FirstPerItemType,
+    /// No [`ItemPickedUp`] message produces a notification by itself. The game
+    /// decides with its own rule and writes [`ShowPickupNotification`].
+    OnRequest,
+}
+
+/// Item types that already produced a notification under
+/// [`PickupNotificationFilter::FirstPerItemType`].
+///
+/// Initialized empty by [`PickupNotificationPlugin`] and kept in memory only:
+/// the framework does not persist it. A game that wants the record to survive
+/// a restart saves the items itself and calls
+/// [`insert`](PickupNotificationSeen::insert) for each of them on load;
+/// [`clear`](PickupNotificationSeen::clear) starts over, for example for a new
+/// world. Other filter variants neither read nor write this resource.
+#[cfg(feature = "items")]
+#[derive(Resource, Clone, Default)]
+pub struct PickupNotificationSeen<I: ItemType> {
+    seen: std::collections::HashSet<I>,
+}
+
+#[cfg(feature = "items")]
+impl<I: ItemType> PickupNotificationSeen<I> {
+    /// Returns `true` if `item` is recorded as already notified.
+    pub fn contains(&self, item: I) -> bool {
+        self.seen.contains(&item)
+    }
+
+    /// Records `item` as already notified. Returns `true` if it was not
+    /// recorded before.
+    pub fn insert(&mut self, item: I) -> bool {
+        self.seen.insert(item)
+    }
+
+    /// Forgets every recorded item type.
+    pub fn clear(&mut self) {
+        self.seen.clear();
+    }
+
+    /// Number of recorded item types.
+    pub fn len(&self) -> usize {
+        self.seen.len()
+    }
+
+    /// Returns `true` if no item type is recorded.
+    pub fn is_empty(&self) -> bool {
+        self.seen.is_empty()
+    }
+}
+
+/// Explicit request to show one pickup notification.
+///
+/// Registered by [`PickupNotificationPlugin`]. Each message produces a
+/// notification formatted like the ones for [`ItemPickedUp`], whatever the
+/// [`PickupNotificationFilter`] is; [`PickupNotificationConfig::visible`] and
+/// [`PickupNotificationConfig::max_notifications`] still apply. It is the way
+/// to implement a game-defined rule: set
+/// [`PickupNotificationFilter::OnRequest`], read [`ItemPickedUp`] in a game
+/// system and write this message for the pickups that should be announced.
+///
+/// A request does not touch [`PickupNotificationSeen`].
+#[cfg(feature = "items")]
+#[derive(Message, Debug, Clone)]
+pub struct ShowPickupNotification<I: ItemType> {
+    /// Item whose name is shown.
+    pub item: I,
+    /// Amount shown after the `+` sign.
+    pub count: u32,
+}
+
+#[cfg(feature = "items")]
+impl<I: ItemType> ShowPickupNotification<I> {
+    /// Creates a request to show `count` of `item`.
+    pub fn new(item: I, count: u32) -> Self {
+        Self { item, count }
+    }
+}
+
+/// Accent bar drawn at the left edge of each pickup notification.
+///
+/// Used through [`PickupNotificationLayout::accent_bar`].
+#[cfg(feature = "items")]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PickupNotificationAccentBar {
+    /// RGBA color of the bar, in the same convention as
+    /// [`PickupNotificationConfig::text_color`].
+    pub color: [f32; 4],
+    /// Width of the bar in logical pixels. The bar is as tall as the
+    /// notification. A width that is not finite and positive draws no bar.
+    pub width: f32,
+}
+
+/// Fixed line of text shown above the item line of each pickup notification.
+///
+/// Used through [`PickupNotificationLayout::label`]. It uses the same font and
+/// size as the item line.
+#[cfg(feature = "items")]
+#[derive(Debug, Clone, PartialEq)]
+pub struct PickupNotificationLabel {
+    /// Text of the line, for example `"New item"`.
+    pub text: String,
+    /// RGBA color of the line, in the same convention as
+    /// [`PickupNotificationConfig::text_color`].
+    pub color: [f32; 4],
+}
+
+/// Placement and decoration of the [`PickupNotificationPlugin`] pop-ups.
+///
+/// A resource initialized by [`PickupNotificationPlugin`]; its default is the
+/// placement and style the plugin always had. Insert it before adding the
+/// plugin, or change it later: placement is applied to the notification
+/// container whenever the resource changes, and decoration is read when each
+/// notification is spawned (notifications already on screen keep theirs).
+///
+/// # Default values
+///
+/// | Field        | Default        |
+/// |--------------|----------------|
+/// | `anchor`     | [`HudAnchor::TopRight`] |
+/// | `offset`     | `[16, 16]` px  |
+/// | `background` | `None`         |
+/// | `padding`    | `[0, 0]` px    |
+/// | `accent_bar` | `None`         |
+/// | `label`      | `None`         |
+///
+/// See [`PickupNotificationFilter`] for a complete example.
+#[cfg(feature = "items")]
+#[derive(Resource, Debug, Clone, PartialEq)]
+pub struct PickupNotificationLayout {
+    /// Screen location the stack of notifications is attached to.
+    /// Notifications are aligned to the same side: right-aligned for the right
+    /// anchors, centered for the center ones.
+    pub anchor: HudAnchor,
+    /// `[x, y]` offset in logical pixels. On an axis anchored to an edge it is
+    /// the distance inward from that edge; on a centered axis it moves the
+    /// stack right (`x`) or down (`y`). Non-finite components count as `0`.
+    pub offset: [f32; 2],
+    /// RGBA fill behind each notification, in the same convention as
+    /// [`PickupNotificationConfig::text_color`]. `None` draws no fill.
+    pub background: Option<[f32; 4]>,
+    /// `[horizontal, vertical]` space in logical pixels between the edge of a
+    /// notification and its text. Components that are not finite and positive
+    /// count as `0`.
+    pub padding: [f32; 2],
+    /// Optional bar at the left edge of each notification.
+    pub accent_bar: Option<PickupNotificationAccentBar>,
+    /// Optional line of text above the item line.
+    pub label: Option<PickupNotificationLabel>,
+}
+
+#[cfg(feature = "items")]
+impl Default for PickupNotificationLayout {
+    fn default() -> Self {
+        Self {
+            anchor: HudAnchor::TopRight,
+            offset: [16.0, 16.0],
+            background: None,
+            padding: [0.0, 0.0],
+            accent_bar: None,
+            label: None,
+        }
+    }
+}
+
+/// Font size of the notification text lines.
+#[cfg(feature = "items")]
+const NOTIFICATION_FONT_SIZE: f32 = 18.0;
+
 /// Timer component on each notification entity.
 #[cfg(feature = "items")]
 #[derive(Component)]
@@ -592,28 +837,242 @@ struct NotificationTimer(Timer);
 #[derive(Component)]
 struct NotificationContainer;
 
+/// Marker for the accent bar node of a decorated notification.
 #[cfg(feature = "items")]
-fn spawn_notification_container(mut commands: Commands) {
+#[derive(Component)]
+struct NotificationAccentBar;
+
+/// Marker for the label line of a decorated notification.
+#[cfg(feature = "items")]
+#[derive(Component)]
+struct NotificationLabel;
+
+/// Where the notification stack sits along one screen axis.
+#[cfg(feature = "items")]
+#[derive(Clone, Copy)]
+enum NotificationAxis {
+    Start,
+    Center,
+    End,
+}
+
+/// Splits an anchor into its `(horizontal, vertical)` axes.
+#[cfg(feature = "items")]
+fn notification_axes(anchor: HudAnchor) -> (NotificationAxis, NotificationAxis) {
+    use NotificationAxis::{Center, End, Start};
+    match anchor {
+        HudAnchor::TopLeft => (Start, Start),
+        HudAnchor::TopCenter => (Center, Start),
+        HudAnchor::TopRight => (End, Start),
+        HudAnchor::CenterLeft => (Start, Center),
+        HudAnchor::Center => (Center, Center),
+        HudAnchor::CenterRight => (End, Center),
+        HudAnchor::BottomLeft => (Start, End),
+        HudAnchor::BottomCenter => (Center, End),
+        HudAnchor::BottomRight => (End, End),
+    }
+}
+
+#[cfg(feature = "items")]
+fn notification_align(axis: NotificationAxis) -> AlignItems {
+    match axis {
+        NotificationAxis::Start => AlignItems::FlexStart,
+        NotificationAxis::Center => AlignItems::Center,
+        NotificationAxis::End => AlignItems::FlexEnd,
+    }
+}
+
+#[cfg(feature = "items")]
+fn finite_or_zero(value: f32) -> f32 {
+    if value.is_finite() { value } else { 0.0 }
+}
+
+#[cfg(feature = "items")]
+fn positive_or_zero(value: f32) -> f32 {
+    if value.is_finite() && value > 0.0 {
+        value
+    } else {
+        0.0
+    }
+}
+
+#[cfg(feature = "items")]
+fn notification_color(rgba: [f32; 4]) -> Color {
+    Color::srgba(rgba[0], rgba[1], rgba[2], rgba[3])
+}
+
+/// Node of the notification container for `layout`.
+///
+/// An axis anchored to an edge sets only that edge. A centered axis spans the
+/// screen (shifted by the offset) and centers its content.
+#[cfg(feature = "items")]
+fn notification_container_node(layout: &PickupNotificationLayout) -> Node {
+    let [x, y] = layout.offset.map(finite_or_zero);
+    let (horizontal, vertical) = notification_axes(layout.anchor);
+    let mut node = Node {
+        position_type: PositionType::Absolute,
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(4.0),
+        align_items: notification_align(horizontal),
+        ..default()
+    };
+    match horizontal {
+        NotificationAxis::Start => node.left = Val::Px(x),
+        NotificationAxis::Center => {
+            node.left = Val::Px(x);
+            node.right = Val::Px(-x);
+        }
+        NotificationAxis::End => node.right = Val::Px(x),
+    }
+    match vertical {
+        NotificationAxis::Start => node.top = Val::Px(y),
+        NotificationAxis::Center => {
+            node.top = Val::Px(y);
+            node.bottom = Val::Px(-y);
+            node.justify_content = JustifyContent::Center;
+        }
+        NotificationAxis::End => node.bottom = Val::Px(y),
+    }
+    node
+}
+
+#[cfg(feature = "items")]
+fn spawn_notification_container(mut commands: Commands, layout: Res<PickupNotificationLayout>) {
     commands.spawn((
         NotificationContainer,
-        Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(16.0),
-            right: Val::Px(16.0),
-            flex_direction: FlexDirection::Column,
-            row_gap: Val::Px(4.0),
-            align_items: AlignItems::FlexEnd,
-            ..default()
-        },
+        notification_container_node(&layout),
         BackgroundColor(Color::NONE),
     ));
 }
 
+/// Moves the container when [`PickupNotificationLayout`] changes.
 #[cfg(feature = "items")]
+fn apply_notification_layout(
+    layout: Res<PickupNotificationLayout>,
+    mut container_query: Query<&mut Node, With<NotificationContainer>>,
+) {
+    if !layout.is_changed() {
+        return;
+    }
+    let desired = notification_container_node(&layout);
+    for mut node in container_query.iter_mut() {
+        if *node != desired {
+            *node = desired.clone();
+        }
+    }
+}
+
+/// Spawns one notification under `container`.
+///
+/// Without decoration the notification is a single text entity, as it always
+/// was. With a background, padding, accent bar or label it is a row holding
+/// the optional bar and a column with the optional label and the item line.
+#[cfg(feature = "items")]
+fn spawn_notification(
+    commands: &mut Commands,
+    container: Entity,
+    config: &PickupNotificationConfig,
+    layout: &PickupNotificationLayout,
+    text: String,
+) {
+    let timer = NotificationTimer(Timer::from_seconds(config.duration_secs, TimerMode::Once));
+    let text_font = TextFont {
+        font_size: NOTIFICATION_FONT_SIZE,
+        ..default()
+    };
+    let item_line = (
+        Text::new(text),
+        text_font.clone(),
+        TextColor(notification_color(config.text_color)),
+        Node { ..default() },
+    );
+
+    let [pad_x, pad_y] = layout.padding.map(positive_or_zero);
+    let accent_bar = layout
+        .accent_bar
+        .filter(|bar| positive_or_zero(bar.width) > 0.0);
+    let decorated = layout.background.is_some()
+        || accent_bar.is_some()
+        || layout.label.is_some()
+        || pad_x > 0.0
+        || pad_y > 0.0;
+
+    if !decorated {
+        let notification = commands.spawn((timer, item_line)).id();
+        commands.entity(container).add_child(notification);
+        return;
+    }
+
+    let notification = commands
+        .spawn((
+            timer,
+            Node {
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Stretch,
+                ..default()
+            },
+            BackgroundColor(
+                layout
+                    .background
+                    .map(notification_color)
+                    .unwrap_or(Color::NONE),
+            ),
+        ))
+        .id();
+
+    if let Some(bar) = accent_bar {
+        let bar_entity = commands
+            .spawn((
+                NotificationAccentBar,
+                Node {
+                    width: Val::Px(bar.width),
+                    ..default()
+                },
+                BackgroundColor(notification_color(bar.color)),
+            ))
+            .id();
+        commands.entity(notification).add_child(bar_entity);
+    }
+
+    let (horizontal, _) = notification_axes(layout.anchor);
+    let body = commands
+        .spawn(Node {
+            flex_direction: FlexDirection::Column,
+            align_items: notification_align(horizontal),
+            padding: UiRect::axes(Val::Px(pad_x), Val::Px(pad_y)),
+            ..default()
+        })
+        .id();
+    commands.entity(notification).add_child(body);
+
+    if let Some(label) = &layout.label {
+        let label_entity = commands
+            .spawn((
+                NotificationLabel,
+                Text::new(label.text.clone()),
+                text_font,
+                TextColor(notification_color(label.color)),
+                Node { ..default() },
+            ))
+            .id();
+        commands.entity(body).add_child(label_entity);
+    }
+
+    let item_entity = commands.spawn(item_line).id();
+    commands.entity(body).add_child(item_entity);
+    commands.entity(container).add_child(notification);
+}
+
+#[cfg(feature = "items")]
+#[allow(clippy::too_many_arguments)]
 fn on_item_picked_up<I: ItemType>(
     mut commands: Commands,
     mut pickup_reader: bevy::ecs::message::MessageReader<ItemPickedUp<I>>,
+    mut request_reader: bevy::ecs::message::MessageReader<ShowPickupNotification<I>>,
     config: Res<PickupNotificationConfig>,
+    filter: Res<PickupNotificationFilter>,
+    layout: Res<PickupNotificationLayout>,
+    mut seen: ResMut<PickupNotificationSeen<I>>,
     container_query: Query<Entity, With<NotificationContainer>>,
     existing_query: Query<Entity, With<NotificationTimer>>,
 ) {
@@ -621,13 +1080,29 @@ fn on_item_picked_up<I: ItemType>(
         return;
     }
 
-    // Collect all pickups this frame
-    let pickups: Vec<(String, u32)> = pickup_reader
-        .read()
-        .map(|p| (p.item.name().to_string(), p.count))
-        .collect();
+    // Collect what should be shown this frame: filtered pickups first, then
+    // explicit requests. The flag marks the entries that must be recorded as
+    // seen once they are actually spawned.
+    let mut pending: Vec<(I, u32, bool)> = Vec::new();
+    for pickup in pickup_reader.read() {
+        match *filter {
+            PickupNotificationFilter::Every => pending.push((pickup.item, pickup.count, false)),
+            PickupNotificationFilter::FirstPerItemType => {
+                let queued = pending
+                    .iter()
+                    .any(|(item, _, first_of_type)| *first_of_type && *item == pickup.item);
+                if !queued && !seen.contains(pickup.item) {
+                    pending.push((pickup.item, pickup.count, true));
+                }
+            }
+            PickupNotificationFilter::OnRequest => {}
+        }
+    }
+    for request in request_reader.read() {
+        pending.push((request.item, request.count, false));
+    }
 
-    if pickups.is_empty() {
+    if pending.is_empty() {
         return;
     }
 
@@ -635,40 +1110,24 @@ fn on_item_picked_up<I: ItemType>(
         return;
     };
 
-    let tc = Color::srgba(
-        config.text_color[0],
-        config.text_color[1],
-        config.text_color[2],
-        config.text_color[3],
-    );
-
     // Enforce max_notifications — despawn oldest first
     let existing: Vec<Entity> = existing_query.iter().collect();
     let available = config.max_notifications.saturating_sub(existing.len());
-    let spawn_count = pickups.len().min(available);
+    let spawn_count = pending.len().min(available);
 
-    if existing.len() + pickups.len() > config.max_notifications {
-        let overflow = (existing.len() + pickups.len()).saturating_sub(config.max_notifications);
+    if existing.len() + pending.len() > config.max_notifications {
+        let overflow = (existing.len() + pending.len()).saturating_sub(config.max_notifications);
         for entity in existing.iter().take(overflow) {
             commands.entity(*entity).despawn();
         }
     }
 
-    for (name, count) in pickups.iter().take(spawn_count) {
-        let label = format!("+{count} {name}");
-        let notification = commands
-            .spawn((
-                NotificationTimer(Timer::from_seconds(config.duration_secs, TimerMode::Once)),
-                Text::new(label),
-                TextFont {
-                    font_size: 18.0,
-                    ..default()
-                },
-                TextColor(tc),
-                Node { ..default() },
-            ))
-            .id();
-        commands.entity(container).add_child(notification);
+    for (item, count, first_of_type) in pending.into_iter().take(spawn_count) {
+        if first_of_type {
+            seen.insert(item);
+        }
+        let text = format!("+{count} {}", item.name());
+        spawn_notification(&mut commands, container, &config, &layout, text);
     }
 }
 
@@ -686,7 +1145,8 @@ fn tick_notifications(
     }
 }
 
-/// Plugin that displays timed item-pickup notifications at the top-right corner.
+/// Plugin that displays timed item-pickup notifications, at the top-right
+/// corner by default.
 ///
 /// Listens for [`ItemPickedUp<I>`] messages and spawns a text node formatted as
 /// `"+N ItemName"` for each pickup. Notifications fade out after
@@ -695,6 +1155,13 @@ fn tick_notifications(
 /// When the number of simultaneous notifications would exceed
 /// [`PickupNotificationConfig::max_notifications`], the oldest notifications are
 /// despawned first.
+///
+/// Three more resources are initialized with defaults that keep that behavior
+/// and can be replaced by the game: [`PickupNotificationFilter`] chooses which
+/// pickups notify, [`PickupNotificationLayout`] places and decorates the
+/// notifications, and [`PickupNotificationSeen<I>`] records the item types
+/// already announced. [`ShowPickupNotification<I>`] requests a notification
+/// explicitly.
 ///
 /// The plugin is **generic over the item type** `I: ItemType`. Use [`UiPlugin`]
 /// for the built-in [`DefaultItem`], or add this plugin manually with a custom
@@ -740,10 +1207,21 @@ impl<I: ItemType> Default for PickupNotificationPlugin<I> {
 impl<I: ItemType> Plugin for PickupNotificationPlugin<I> {
     fn build(&self, app: &mut App) {
         app.init_resource::<PickupNotificationConfig>();
+        app.init_resource::<PickupNotificationFilter>();
+        app.init_resource::<PickupNotificationLayout>();
+        app.init_resource::<PickupNotificationSeen<I>>();
         // Ensure the message is registered even if DropsPlugin<I> is not used.
         app.add_message::<ItemPickedUp<I>>();
+        app.add_message::<ShowPickupNotification<I>>();
         app.add_systems(Startup, spawn_notification_container);
-        app.add_systems(Update, (on_item_picked_up::<I>, tick_notifications));
+        app.add_systems(
+            Update,
+            (
+                apply_notification_layout,
+                on_item_picked_up::<I>,
+                tick_notifications,
+            ),
+        );
     }
 }
 
@@ -1027,5 +1505,431 @@ mod loading_screen_tests {
         assert_eq!(tracks.iter(&world).count(), 0);
         let mut fills = world.query_filtered::<Entity, With<LoadingProgressBar>>();
         assert_eq!(fills.iter(&world).count(), 0);
+    }
+}
+
+#[cfg(all(test, feature = "items"))]
+mod pickup_notification_tests {
+    use super::*;
+    use crate::items::inventory::DefaultItem;
+
+    const BACKGROUND: [f32; 4] = [0.0, 0.0, 0.0, 0.6];
+    const ACCENT: [f32; 4] = [1.0, 0.8, 0.2, 1.0];
+    const LABEL: [f32; 4] = [0.4, 0.9, 1.0, 1.0];
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            PickupNotificationPlugin::<DefaultItem>::new(),
+        ));
+        app
+    }
+
+    fn pick_up(app: &mut App, item: DefaultItem, count: u32) {
+        app.world_mut().write_message(ItemPickedUp { item, count });
+        app.update();
+    }
+
+    fn line(item: DefaultItem, count: u32) -> String {
+        format!("+{count} {}", item.name())
+    }
+
+    /// Root entities of the notifications on screen.
+    fn notifications(app: &mut App) -> Vec<Entity> {
+        let world = app.world_mut();
+        let mut query = world.query_filtered::<Entity, With<NotificationTimer>>();
+        query.iter(world).collect()
+    }
+
+    /// Item lines on screen, sorted.
+    fn item_lines(app: &mut App) -> Vec<String> {
+        let world = app.world_mut();
+        let mut query = world.query_filtered::<&Text, Without<NotificationLabel>>();
+        let mut lines: Vec<String> = query.iter(world).map(|text| text.0.clone()).collect();
+        lines.sort();
+        lines
+    }
+
+    fn container(app: &mut App) -> (Entity, Node) {
+        let world = app.world_mut();
+        let mut query = world.query_filtered::<(Entity, &Node), With<NotificationContainer>>();
+        let (entity, node) = query.single(world).unwrap();
+        (entity, node.clone())
+    }
+
+    fn children(app: &App, entity: Entity) -> Vec<Entity> {
+        app.world()
+            .get::<Children>(entity)
+            .map(|children| children.to_vec())
+            .unwrap_or_default()
+    }
+
+    fn text(app: &App, entity: Entity) -> String {
+        app.world().get::<Text>(entity).unwrap().0.clone()
+    }
+
+    #[test]
+    fn defaults_keep_the_top_right_plain_text() {
+        let mut app = app();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<PickupNotificationFilter>(),
+            PickupNotificationFilter::Every
+        );
+        assert_eq!(
+            *app.world().resource::<PickupNotificationLayout>(),
+            PickupNotificationLayout {
+                anchor: HudAnchor::TopRight,
+                offset: [16.0, 16.0],
+                background: None,
+                padding: [0.0, 0.0],
+                accent_bar: None,
+                label: None,
+            }
+        );
+        let (container_entity, container_node) = container(&mut app);
+        assert_eq!(
+            container_node,
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Px(16.0),
+                right: Val::Px(16.0),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(4.0),
+                align_items: AlignItems::FlexEnd,
+                ..default()
+            }
+        );
+
+        pick_up(&mut app, DefaultItem::Dirt, 2);
+        let entities = notifications(&mut app);
+        assert_eq!(entities.len(), 1);
+        let entity = entities[0];
+        assert!(children(&app, entity).is_empty());
+        assert_eq!(text(&app, entity), line(DefaultItem::Dirt, 2));
+        let world = app.world();
+        assert_eq!(world.get::<TextFont>(entity).unwrap().font_size, 18.0);
+        assert_eq!(
+            world.get::<TextColor>(entity).unwrap().0,
+            Color::srgba(1.0, 1.0, 1.0, 1.0)
+        );
+        assert_eq!(*world.get::<Node>(entity).unwrap(), Node::default());
+        assert_eq!(world.get::<BackgroundColor>(entity).unwrap().0, Color::NONE);
+        assert_eq!(
+            world.get::<ChildOf>(entity).unwrap().parent(),
+            container_entity
+        );
+    }
+
+    #[test]
+    fn plugin_keeps_resources_inserted_by_the_game() {
+        let layout = PickupNotificationLayout {
+            anchor: HudAnchor::BottomRight,
+            ..default()
+        };
+        let mut app = App::new();
+        app.insert_resource(PickupNotificationFilter::OnRequest)
+            .insert_resource(layout.clone())
+            .add_plugins((
+                MinimalPlugins,
+                PickupNotificationPlugin::<DefaultItem>::new(),
+            ));
+        app.update();
+        assert_eq!(
+            *app.world().resource::<PickupNotificationFilter>(),
+            PickupNotificationFilter::OnRequest
+        );
+        assert_eq!(*app.world().resource::<PickupNotificationLayout>(), layout);
+    }
+
+    #[test]
+    fn every_filter_notifies_each_pickup() {
+        let mut app = app();
+        pick_up(&mut app, DefaultItem::Dirt, 1);
+        pick_up(&mut app, DefaultItem::Dirt, 3);
+        assert_eq!(
+            item_lines(&mut app),
+            [line(DefaultItem::Dirt, 1), line(DefaultItem::Dirt, 3)]
+        );
+        assert!(
+            app.world()
+                .resource::<PickupNotificationSeen<DefaultItem>>()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn first_per_item_type_notifies_once_per_type() {
+        let mut app = app();
+        app.insert_resource(PickupNotificationFilter::FirstPerItemType);
+        pick_up(&mut app, DefaultItem::Dirt, 1);
+        pick_up(&mut app, DefaultItem::Dirt, 5);
+        assert_eq!(item_lines(&mut app), [line(DefaultItem::Dirt, 1)]);
+
+        pick_up(&mut app, DefaultItem::Sand, 2);
+        assert_eq!(
+            item_lines(&mut app),
+            [line(DefaultItem::Dirt, 1), line(DefaultItem::Sand, 2)]
+        );
+        let seen = app
+            .world()
+            .resource::<PickupNotificationSeen<DefaultItem>>();
+        assert!(seen.contains(DefaultItem::Dirt));
+        assert!(seen.contains(DefaultItem::Sand));
+        assert_eq!(seen.len(), 2);
+    }
+
+    #[test]
+    fn first_per_item_type_merges_pickups_of_one_frame() {
+        let mut app = app();
+        app.insert_resource(PickupNotificationFilter::FirstPerItemType);
+        app.world_mut().write_message(ItemPickedUp {
+            item: DefaultItem::Wood,
+            count: 1,
+        });
+        app.world_mut().write_message(ItemPickedUp {
+            item: DefaultItem::Wood,
+            count: 4,
+        });
+        app.update();
+        assert_eq!(item_lines(&mut app), [line(DefaultItem::Wood, 1)]);
+    }
+
+    #[test]
+    fn seen_record_can_be_restored_and_cleared_by_the_game() {
+        let mut app = app();
+        app.insert_resource(PickupNotificationFilter::FirstPerItemType);
+        app.world_mut()
+            .resource_mut::<PickupNotificationSeen<DefaultItem>>()
+            .insert(DefaultItem::Dirt);
+        pick_up(&mut app, DefaultItem::Dirt, 1);
+        assert!(notifications(&mut app).is_empty());
+
+        app.world_mut()
+            .resource_mut::<PickupNotificationSeen<DefaultItem>>()
+            .clear();
+        pick_up(&mut app, DefaultItem::Dirt, 2);
+        assert_eq!(item_lines(&mut app), [line(DefaultItem::Dirt, 2)]);
+    }
+
+    #[test]
+    fn pickup_that_cannot_be_shown_is_not_recorded_as_seen() {
+        let mut app = app();
+        app.insert_resource(PickupNotificationFilter::FirstPerItemType)
+            .insert_resource(PickupNotificationConfig {
+                max_notifications: 0,
+                ..default()
+            });
+        pick_up(&mut app, DefaultItem::Dirt, 1);
+        assert!(notifications(&mut app).is_empty());
+        assert!(
+            app.world()
+                .resource::<PickupNotificationSeen<DefaultItem>>()
+                .is_empty()
+        );
+
+        app.world_mut()
+            .resource_mut::<PickupNotificationConfig>()
+            .max_notifications = 5;
+        pick_up(&mut app, DefaultItem::Dirt, 3);
+        assert_eq!(item_lines(&mut app), [line(DefaultItem::Dirt, 3)]);
+    }
+
+    #[test]
+    fn on_request_shows_only_what_the_game_asks_for() {
+        let mut app = app();
+        app.insert_resource(PickupNotificationFilter::OnRequest);
+        pick_up(&mut app, DefaultItem::Dirt, 1);
+        assert!(notifications(&mut app).is_empty());
+
+        app.world_mut()
+            .write_message(ShowPickupNotification::new(DefaultItem::Sand, 7));
+        app.update();
+        assert_eq!(item_lines(&mut app), [line(DefaultItem::Sand, 7)]);
+    }
+
+    #[test]
+    fn request_is_shown_under_other_filters_without_touching_seen() {
+        let mut app = app();
+        app.insert_resource(PickupNotificationFilter::FirstPerItemType);
+        app.world_mut()
+            .resource_mut::<PickupNotificationSeen<DefaultItem>>()
+            .insert(DefaultItem::Dirt);
+        app.world_mut()
+            .write_message(ShowPickupNotification::new(DefaultItem::Dirt, 2));
+        app.world_mut()
+            .write_message(ShowPickupNotification::new(DefaultItem::Sand, 1));
+        app.update();
+        assert_eq!(
+            item_lines(&mut app),
+            [line(DefaultItem::Sand, 1), line(DefaultItem::Dirt, 2)]
+        );
+        let seen = app
+            .world()
+            .resource::<PickupNotificationSeen<DefaultItem>>();
+        assert!(!seen.contains(DefaultItem::Sand));
+        assert_eq!(seen.len(), 1);
+    }
+
+    #[test]
+    fn anchor_and_offset_place_the_container() {
+        let mut app = app();
+        app.insert_resource(PickupNotificationLayout {
+            anchor: HudAnchor::BottomLeft,
+            offset: [24.0, 40.0],
+            ..default()
+        });
+        app.update();
+        assert_eq!(
+            container(&mut app).1,
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(24.0),
+                bottom: Val::Px(40.0),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(4.0),
+                align_items: AlignItems::FlexStart,
+                ..default()
+            }
+        );
+    }
+
+    #[test]
+    fn centered_anchor_spans_the_screen_shifted_by_the_offset() {
+        let mut app = app();
+        app.insert_resource(PickupNotificationLayout {
+            anchor: HudAnchor::Center,
+            offset: [10.0, -20.0],
+            ..default()
+        });
+        app.update();
+        assert_eq!(
+            container(&mut app).1,
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(10.0),
+                right: Val::Px(-10.0),
+                top: Val::Px(-20.0),
+                bottom: Val::Px(20.0),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(4.0),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            }
+        );
+    }
+
+    #[test]
+    fn layout_change_at_runtime_moves_the_container() {
+        let mut app = app();
+        app.update();
+        assert_eq!(container(&mut app).1.right, Val::Px(16.0));
+
+        app.insert_resource(PickupNotificationLayout {
+            anchor: HudAnchor::TopLeft,
+            offset: [8.0, f32::NAN],
+            ..default()
+        });
+        app.update();
+        let node = container(&mut app).1;
+        assert_eq!(node.left, Val::Px(8.0));
+        assert_eq!(node.top, Val::Px(0.0));
+        assert_eq!(node.right, Val::Auto);
+        assert_eq!(node.align_items, AlignItems::FlexStart);
+    }
+
+    #[test]
+    fn background_accent_bar_and_label_are_spawned_on_the_notification() {
+        let mut app = app();
+        app.insert_resource(PickupNotificationLayout {
+            background: Some(BACKGROUND),
+            padding: [10.0, 6.0],
+            accent_bar: Some(PickupNotificationAccentBar {
+                color: ACCENT,
+                width: 4.0,
+            }),
+            label: Some(PickupNotificationLabel {
+                text: "New item".to_string(),
+                color: LABEL,
+            }),
+            ..default()
+        });
+        pick_up(&mut app, DefaultItem::Dirt, 1);
+
+        let entities = notifications(&mut app);
+        assert_eq!(entities.len(), 1);
+        let root = entities[0];
+        let root_children = children(&app, root);
+        assert_eq!(root_children.len(), 2);
+        let (bar, body) = (root_children[0], root_children[1]);
+        let body_children = children(&app, body);
+        assert_eq!(body_children.len(), 2);
+        let (label, item) = (body_children[0], body_children[1]);
+        assert_eq!(text(&app, label), "New item");
+        assert_eq!(text(&app, item), line(DefaultItem::Dirt, 1));
+
+        let world = app.world();
+        assert!(world.get::<Text>(root).is_none());
+        assert_eq!(
+            world.get::<BackgroundColor>(root).unwrap().0,
+            notification_color(BACKGROUND)
+        );
+        assert_eq!(
+            world.get::<Node>(root).unwrap().flex_direction,
+            FlexDirection::Row
+        );
+
+        assert!(world.get::<NotificationAccentBar>(bar).is_some());
+        assert_eq!(world.get::<Node>(bar).unwrap().width, Val::Px(4.0));
+        assert_eq!(
+            world.get::<BackgroundColor>(bar).unwrap().0,
+            notification_color(ACCENT)
+        );
+
+        let body_node = world.get::<Node>(body).unwrap();
+        assert_eq!(body_node.padding, UiRect::axes(Val::Px(10.0), Val::Px(6.0)));
+        assert_eq!(body_node.flex_direction, FlexDirection::Column);
+        assert_eq!(body_node.align_items, AlignItems::FlexEnd);
+
+        assert!(world.get::<NotificationLabel>(label).is_some());
+        assert_eq!(
+            world.get::<TextColor>(label).unwrap().0,
+            notification_color(LABEL)
+        );
+        assert_eq!(world.get::<TextFont>(label).unwrap().font_size, 18.0);
+        assert_eq!(
+            world.get::<TextColor>(item).unwrap().0,
+            Color::srgba(1.0, 1.0, 1.0, 1.0)
+        );
+    }
+
+    #[test]
+    fn background_alone_adds_no_bar_and_no_label() {
+        let mut app = app();
+        app.insert_resource(PickupNotificationLayout {
+            background: Some(BACKGROUND),
+            accent_bar: Some(PickupNotificationAccentBar {
+                color: ACCENT,
+                width: 0.0,
+            }),
+            ..default()
+        });
+        pick_up(&mut app, DefaultItem::Sand, 3);
+
+        let entities = notifications(&mut app);
+        assert_eq!(entities.len(), 1);
+        let root_children = children(&app, entities[0]);
+        assert_eq!(root_children.len(), 1);
+        let body_children = children(&app, root_children[0]);
+        assert_eq!(body_children.len(), 1);
+        assert_eq!(text(&app, body_children[0]), line(DefaultItem::Sand, 3));
+
+        let world = app.world_mut();
+        let mut bars = world.query_filtered::<Entity, With<NotificationAccentBar>>();
+        assert_eq!(bars.iter(world).count(), 0);
+        let mut labels = world.query_filtered::<Entity, With<NotificationLabel>>();
+        assert_eq!(labels.iter(world).count(), 0);
     }
 }
