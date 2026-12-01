@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.3] - 2026-11-29
+
+### Added
+
+- `PauseMenuTheme` resource for `PauseMenuPlugin`: the overlay color, a
+  centered panel (`panel` background, `panel_width`, `panel_padding`), the
+  `header`, `text` and `label` colors, `button` and `secondary_button` colors
+  per interaction state (`ButtonColors`: `normal`, `hovered`, `pressed`,
+  `text`), and `corner_radius` for the panel and the buttons. It applies to
+  the pause menu and its settings submenu. The default reproduces the previous
+  look.
+- `LoadingScreenTheme` resource for `LoadingScreenPlugin`: `bar_color` and
+  `bar_background` for the progress bar. The default reproduces the previous
+  colors.
+
+### Changed
+
+- The title and controls of the pause menu and of its settings submenu are now
+  children of a panel entity between them and the full-screen overlay. With
+  the default theme the panel is invisible and the layout is the same.
+
 ## [0.12.2] - 2026-11-29
 
 ### Added

@@ -67,6 +67,12 @@
 //! which must be coordinated with your game's state machine. It works together
 //! with [`PlayerPlugin`](crate::player::PlayerPlugin), which pauses with it and
 //! supplies first-click cursor capture and focus-loss release.
+//!
+//! # Colors
+//!
+//! The pause menu and the loading screen take their colors from two optional
+//! resources, [`PauseMenuTheme`] and [`LoadingScreenTheme`]. Both default to
+//! the framework's built-in look.
 
 use bevy::prelude::*;
 
@@ -257,6 +263,7 @@ impl Plugin for CrosshairPlugin {
 ///
 /// Insert this resource before adding [`LoadingScreenPlugin`] to override
 /// defaults. Values are read once on `Startup` when the overlay is spawned.
+/// The colors of the progress bar are in [`LoadingScreenTheme`].
 ///
 /// # Default values
 ///
@@ -294,6 +301,54 @@ impl Default for LoadingScreenConfig {
     }
 }
 
+/// Colors of the progress bar drawn by [`LoadingScreenPlugin`].
+///
+/// Insert this resource to recolor the bar; the plugin initializes it with
+/// [`Default`] when the game has not inserted one, and never replaces one
+/// that is already there. The default is the green bar on a dark grey track
+/// that the loading screen has always drawn. The overlay background and the
+/// text color stay in [`LoadingScreenConfig`]; the bar is only drawn when
+/// [`LoadingScreenConfig::show_progress_bar`] is `true`.
+///
+/// Values are read once on `Startup`, when the overlay is spawned.
+///
+/// | Field            | Default                            |
+/// |------------------|------------------------------------|
+/// | `bar_color`      | `Color::srgba(0.2, 0.7, 0.3, 1.0)` |
+/// | `bar_background` | `Color::srgba(0.2, 0.2, 0.2, 1.0)` |
+///
+/// # Example
+///
+/// ```rust,no_run
+/// use bevy::prelude::*;
+/// use voxel_framework::prelude::*;
+///
+/// App::new()
+///     .add_plugins(DefaultPlugins)
+///     .insert_resource(LoadingScreenTheme {
+///         bar_color: Color::srgb(0.2, 0.2, 0.2),
+///         bar_background: Color::srgb(0.8, 0.8, 0.78),
+///     })
+///     .add_plugins(LoadingScreenPlugin)
+///     .run();
+/// ```
+#[derive(Resource, Debug, Clone, PartialEq)]
+pub struct LoadingScreenTheme {
+    /// Color of the part of the bar that fills as the world loads.
+    pub bar_color: Color,
+    /// Color of the bar's track, visible where the bar is not filled yet.
+    pub bar_background: Color,
+}
+
+impl Default for LoadingScreenTheme {
+    fn default() -> Self {
+        Self {
+            bar_color: Color::srgba(0.2, 0.7, 0.3, 1.0),
+            bar_background: Color::srgba(0.2, 0.2, 0.2, 1.0),
+        }
+    }
+}
+
 /// Marker for the loading overlay root.
 #[derive(Component)]
 struct LoadingOverlay;
@@ -302,11 +357,21 @@ struct LoadingOverlay;
 #[derive(Component)]
 struct LoadingText;
 
+/// Marker for the progress bar track (the background behind the fill).
+#[derive(Component)]
+struct LoadingProgressBarTrack;
+
 /// Marker for the progress bar fill entity.
 #[derive(Component)]
 struct LoadingProgressBar;
 
-fn spawn_loading_overlay(mut commands: Commands, config: Res<LoadingScreenConfig>) {
+fn spawn_loading_overlay(
+    mut commands: Commands,
+    config: Res<LoadingScreenConfig>,
+    theme: Option<Res<LoadingScreenTheme>>,
+) {
+    // Absent when the system runs without `LoadingScreenPlugin`.
+    let theme = theme.as_deref().cloned().unwrap_or_default();
     let bg = Color::srgba(
         config.background_color[0],
         config.background_color[1],
@@ -351,13 +416,14 @@ fn spawn_loading_overlay(mut commands: Commands, config: Res<LoadingScreenConfig
                 // Progress bar background
                 parent
                     .spawn((
+                        LoadingProgressBarTrack,
                         Node {
                             width: Val::Px(400.0),
                             height: Val::Px(20.0),
                             margin: UiRect::top(Val::Px(20.0)),
                             ..default()
                         },
-                        BackgroundColor(Color::srgba(0.2, 0.2, 0.2, 1.0)),
+                        BackgroundColor(theme.bar_background),
                     ))
                     .with_children(|bar| {
                         // Fill
@@ -368,7 +434,7 @@ fn spawn_loading_overlay(mut commands: Commands, config: Res<LoadingScreenConfig
                                 height: Val::Percent(100.0),
                                 ..default()
                             },
-                            BackgroundColor(Color::srgba(0.2, 0.7, 0.3, 1.0)),
+                            BackgroundColor(theme.bar_color),
                         ));
                     });
             }
@@ -431,7 +497,8 @@ fn despawn_loading_overlay_on_ready(
 /// [`WorldLoadingState::ready`] flips to `true`, the overlay is hidden and then
 /// despawned to free the UI node tree.
 ///
-/// Customize appearance via [`LoadingScreenConfig`] inserted before this plugin.
+/// Customize appearance via [`LoadingScreenConfig`] (background, text, title)
+/// and [`LoadingScreenTheme`] (progress bar colors) inserted before `Startup`.
 ///
 /// # Example
 ///
@@ -452,6 +519,7 @@ pub struct LoadingScreenPlugin;
 impl Plugin for LoadingScreenPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LoadingScreenConfig>();
+        app.init_resource::<LoadingScreenTheme>();
         app.add_systems(Startup, spawn_loading_overlay);
         app.add_systems(
             Update,
@@ -680,7 +748,10 @@ impl<I: ItemType> Plugin for PickupNotificationPlugin<I> {
 }
 
 mod pause_menu;
-pub use pause_menu::{PauseMenuConfig, PauseMenuPlugin, PauseMenuState, SaveSettingsRequest};
+pub use pause_menu::{
+    ButtonColors, PauseMenuConfig, PauseMenuPlugin, PauseMenuState, PauseMenuTheme,
+    SaveSettingsRequest,
+};
 
 // ─── Debug Overlay ────────────────────────────────────────────────────────────
 
@@ -864,5 +935,97 @@ impl Plugin for UiPlugin {
         app.add_plugins(HotbarUiPlugin);
         #[cfg(feature = "items")]
         app.add_plugins(PickupNotificationPlugin::<DefaultItem>::new());
+    }
+}
+
+#[cfg(test)]
+mod loading_screen_tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    fn spawn_overlay(world: &mut World) {
+        world
+            .run_system_once(spawn_loading_overlay)
+            .expect("spawn_loading_overlay should run");
+    }
+
+    /// Background color of the bar's fill, and the entity it is a child of.
+    fn bar_fill(world: &mut World) -> (Color, Entity) {
+        let mut query =
+            world.query_filtered::<(&BackgroundColor, &ChildOf), With<LoadingProgressBar>>();
+        let (bg, child_of) = query.single(world).expect("one progress bar fill");
+        (bg.0, child_of.parent())
+    }
+
+    /// Background color of the bar's track, and the track entity.
+    fn bar_track(world: &mut World) -> (Color, Entity) {
+        let mut query =
+            world.query_filtered::<(&BackgroundColor, Entity), With<LoadingProgressBarTrack>>();
+        let (bg, entity) = query.single(world).expect("one progress bar track");
+        (bg.0, entity)
+    }
+
+    #[test]
+    fn default_loading_theme_equals_the_previous_constants() {
+        let theme = LoadingScreenTheme::default();
+        assert_eq!(theme.bar_color, Color::srgba(0.2, 0.7, 0.3, 1.0));
+        assert_eq!(theme.bar_background, Color::srgba(0.2, 0.2, 0.2, 1.0));
+    }
+
+    #[test]
+    fn loading_bar_without_a_theme_resource_keeps_the_previous_colors() {
+        let mut world = World::new();
+        world.insert_resource(LoadingScreenConfig::default());
+
+        spawn_overlay(&mut world);
+
+        let (track_color, track) = bar_track(&mut world);
+        let (fill_color, fill_parent) = bar_fill(&mut world);
+        assert_eq!(track_color, Color::srgba(0.2, 0.2, 0.2, 1.0));
+        assert_eq!(fill_color, Color::srgba(0.2, 0.7, 0.3, 1.0));
+        assert_eq!(fill_parent, track);
+    }
+
+    #[test]
+    fn custom_loading_theme_colors_the_bar_and_its_track() {
+        let theme = LoadingScreenTheme {
+            bar_color: Color::srgb(0.9, 0.1, 0.2),
+            bar_background: Color::srgb(0.1, 0.2, 0.9),
+        };
+        let mut world = World::new();
+        world.insert_resource(LoadingScreenConfig::default());
+        world.insert_resource(theme.clone());
+
+        spawn_overlay(&mut world);
+
+        let (track_color, track) = bar_track(&mut world);
+        let (fill_color, fill_parent) = bar_fill(&mut world);
+        assert_eq!(track_color, theme.bar_background);
+        assert_eq!(fill_color, theme.bar_color);
+        assert_eq!(fill_parent, track);
+
+        // The theme does not touch what `LoadingScreenConfig` owns.
+        let mut overlay = world.query_filtered::<&BackgroundColor, With<LoadingOverlay>>();
+        assert_eq!(
+            overlay.single(&world).expect("one overlay").0,
+            Color::srgba(0.05, 0.05, 0.05, 0.95)
+        );
+    }
+
+    #[test]
+    fn loading_theme_is_unused_when_the_bar_is_hidden() {
+        let mut world = World::new();
+        world.insert_resource(LoadingScreenConfig {
+            show_progress_bar: false,
+            ..Default::default()
+        });
+        world.insert_resource(LoadingScreenTheme::default());
+
+        spawn_overlay(&mut world);
+
+        let mut tracks = world.query_filtered::<Entity, With<LoadingProgressBarTrack>>();
+        assert_eq!(tracks.iter(&world).count(), 0);
+        let mut fills = world.query_filtered::<Entity, With<LoadingProgressBar>>();
+        assert_eq!(fills.iter(&world).count(), 0);
     }
 }
