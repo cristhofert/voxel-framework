@@ -60,6 +60,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.part }}
+          # The workflow runs on a new candidate branch every time, so a cache
+          # saved here would never be restored. Do not spend storage on it.
+          save-if: false
 
       - name: Run release preflight
         shell: bash
