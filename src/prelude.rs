@@ -116,6 +116,14 @@ pub use crate::fragments::{Fragment, FragmentConfig, FragmentPlugin};
 // Audio SFX system
 pub use crate::audio::{DefaultAudioPlugin, SfxConfig, SfxEvent, SfxPlugin, SfxRequest};
 
+// Test automation and inspection
+pub use crate::automation::AutomationId;
+#[cfg(feature = "automation")]
+pub use crate::automation::{
+    AutomationCondition, AutomationConfig, AutomationPlugin, AutomationScript,
+    AutomationScriptError, AutomationStep, DEFAULT_REMOTE_PORT, KeyAction, UiTarget,
+};
+
 // Skybox
 pub use crate::skybox::{SkyboxConfig, SkyboxMode, SkyboxPlugin, StarfieldConfig};
 

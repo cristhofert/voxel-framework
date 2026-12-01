@@ -25,7 +25,7 @@ cargo run --example basic_world
 
 `voxel-framework` is a reusable **Bevy 0.18** library crate. Games depend on it and compose its plugins. It is **not** a game — there is no `main.rs`.
 
-The 0.12 line has **Rust MSRV 1.89**: Bevy 0.18.1 and `bevy_ecs` declare
+The 0.13 line has **Rust MSRV 1.89**: Bevy 0.18.1 and `bevy_ecs` declare
 1.89.0. Verify with `cargo +1.89.0 check --locked --lib` and
 `cargo +1.89.0 check --locked --lib --no-default-features`, not latest stable.
 The dedicated Linux CI lane resolves its own lockfile because `Cargo.lock` is
@@ -114,6 +114,37 @@ The library depends on bevy with `default-features = false` and only enables: `b
 ### Example features
 
 Examples gate on features: `basic_world` requires `items`; `minetest` requires `items,crafting,mobs`.
+
+## Verifying visual changes yourself
+
+A change to anything drawn (menus, HUD, meshing, lighting) should be looked at,
+not only tested. You can do that without asking a person to watch the screen:
+the `automation` feature runs an example from a script and saves screenshots.
+
+```sh
+cargo run --example basic_world --features automation -- \
+    --automation examples/automation/pause_menu.json
+```
+
+1. Write or reuse a script under `examples/automation/`. Open the screen you
+   changed with `key` / `ui_activate`, wait for it with `wait_until`, then
+   `screenshot` and `ui_list`. Step reference: [`docs/automation.md`](docs/automation.md).
+2. Run it. The process exits by itself; a non-zero status means a step failed.
+3. Read `automation/report.json` first. If `ok` is false, the failing step and
+   its error are there.
+4. Open the PNGs in `automation/` and describe what is actually drawn. Check
+   the thing you changed and also what sits next to it: alignment, wrapping,
+   overlap, text that does not fit.
+5. Use `automation/<name>.json` from `ui_list` to assert positions and sizes
+   when a picture is not precise enough.
+
+For an interactive session, start the example with `--automation-remote 15702`
+and send `voxel.run` / `voxel.ui_list` requests to `127.0.0.1:15702`.
+
+Limits to keep in mind: screenshots need a display and a GPU, so this runs on a
+developer machine and not in CI; and a screenshot shows one frame, so motion
+and timing still need other evidence. Say in the verify report what you looked
+at and what you could not check. The `automation/` directory is git-ignored.
 
 ## Spec-Driven Development (SDD)
 

@@ -13,7 +13,7 @@ non-obvious runtime contracts. For the deep API, read the rustdoc
 
 ## Stability & scope
 
-`voxel-framework` 0.12 is the current package line intended for real Bevy
+`voxel-framework` 0.13 is the current package line intended for real Bevy
 consumer crates, examples, and experiments. It targets Bevy 0.18 and Rust MSRV
 1.89 (Bevy 0.18.1 requires 1.89.0). Treat it as useful but pre-1.0: public APIs
 and the local persistence format may still change across 0.x minor releases.
@@ -149,6 +149,20 @@ entity. Do not invent automatic stats/effects bridges, player discovery,
 gameplay rules, or genre presets. See [`docs/hud.md`](./docs/hud.md) and the
 feature-independent [`examples/hud.rs`](./examples/hud.rs).
 
+## Test automation
+
+With the `automation` feature, `AutomationPlugin::enabled(config)` lets a
+script or a remote client drive the game: press keys and UI buttons, move the
+camera, list the UI on screen, save screenshots and exit with a status code.
+It is inert unless the game adds it enabled, usually behind a command-line
+flag of the game's own; the framework never turns it on by itself and a
+release build without the feature contains none of it. Tag your UI with
+`AutomationId` (always available) so scripts do not depend on visible text.
+
+Automation scripts are JSON files. They are a test tool, not game
+configuration, so they do not contradict the rule above that there is no JSON
+schema competing with the Rust API. See [`docs/automation.md`](./docs/automation.md).
+
 ## Runtime contracts & gotchas (the things that bite)
 
 These are not obvious from the type signatures — get them wrong and it silently
@@ -182,6 +196,7 @@ does nothing:
 | `mobs` | yes | Hostile/passive mob AI |
 | `tracing` | no | Internal profiling spans on hot paths |
 | `tracy` | no (implies `tracing`) | Route spans to a Tracy client |
+| `automation` | no | Scripted steps, screenshots and a localhost-only remote endpoint for tests |
 
 ## Commands
 
@@ -209,6 +224,8 @@ does nothing:
   **[examples/stats_definitions.rs](./examples/stats_definitions.rs)**, and
   **[examples/effect_definitions.rs](./examples/effect_definitions.rs)** —
   headless examples of the author-defined horizontal APIs.
+- **[docs/automation.md](./docs/automation.md)** — scripted steps, screenshots
+  and remote control for automated checks.
 - **[docs/hud.md](./docs/hud.md)** and
   **[examples/hud.rs](./examples/hud.rs)** — retained HUD publication,
   scheduling, migration, fallbacks, inspection, and a neutral headless example.

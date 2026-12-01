@@ -1,0 +1,15 @@
+[
+  { "do": "wait_until", "condition": { "is": "world_ready" }, "timeout_frames": 3000 },
+  { "do": "wait_frames", "frames": 30 },
+  { "do": "screenshot", "name": "world" },
+  { "do": "key", "key": "Escape" },
+  { "do": "wait_until", "condition": { "is": "ui_visible", "target": { "text": "Resume" } }, "timeout_frames": 120 },
+  { "do": "wait_frames", "frames": 10 },
+  { "do": "ui_list", "name": "pause-menu-ui" },
+  { "do": "screenshot", "name": "pause-menu" },
+  { "do": "ui_activate", "target": { "text": "Settings" } },
+  { "do": "wait_until", "condition": { "is": "ui_visible", "target": { "text": "< Back" } }, "timeout_frames": 120 },
+  { "do": "wait_frames", "frames": 10 },
+  { "do": "screenshot", "name": "settings-menu" },
+  { "do": "quit" }
+]
