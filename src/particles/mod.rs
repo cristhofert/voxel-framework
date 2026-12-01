@@ -250,7 +250,13 @@ fn particle_hash(index: u32, channel: i32, seed: u32) -> f32 {
 /// assert!((0.1..=0.2).contains(&size));
 /// ```
 pub fn ambient_particle_size(index: u32, config: &AmbientParticlesConfig) -> f32 {
-    let sanitize = |value: f32| if value.is_finite() { value.max(0.0) } else { 0.0 };
+    let sanitize = |value: f32| {
+        if value.is_finite() {
+            value.max(0.0)
+        } else {
+            0.0
+        }
+    };
     let a = sanitize(config.size_range.0);
     let b = sanitize(config.size_range.1);
     let (low, high) = (a.min(b), a.max(b));
@@ -861,7 +867,10 @@ mod tests {
     #[test]
     fn seed_changes_the_field() {
         let a = config();
-        let b = AmbientParticlesConfig { seed: 1, ..config() };
+        let b = AmbientParticlesConfig {
+            seed: 1,
+            ..config()
+        };
         let differing = (0..a.count)
             .filter(|&index| {
                 ambient_particle_state(index, Vec3::ZERO, 0.0, &a).translation
@@ -978,14 +987,18 @@ mod tests {
         app.update();
         assert_eq!(particles(&mut app).len(), 200);
 
-        app.world_mut().resource_mut::<AmbientParticlesConfig>().count = 50;
+        app.world_mut()
+            .resource_mut::<AmbientParticlesConfig>()
+            .count = 50;
         app.update();
         app.update();
         let found = particles(&mut app);
         assert_eq!(found.len(), 50);
         assert!(found.iter().all(|(index, _, _)| *index < 50));
 
-        app.world_mut().resource_mut::<AmbientParticlesConfig>().count = 80;
+        app.world_mut()
+            .resource_mut::<AmbientParticlesConfig>()
+            .count = 80;
         app.update();
         app.update();
         let found = particles(&mut app);
@@ -1061,7 +1074,10 @@ mod tests {
         app.update();
 
         let after = app.world().resource::<AmbientParticleAssets>().clone();
-        assert_eq!(after.material, before.material, "material is edited in place");
+        assert_eq!(
+            after.material, before.material,
+            "material is edited in place"
+        );
         assert_ne!(after.mesh, before.mesh, "a new shape needs a new mesh");
 
         let world = app.world_mut();
