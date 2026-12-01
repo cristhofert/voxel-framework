@@ -11,6 +11,8 @@ use bevy::ecs::message::MessageWriter;
 use bevy::prelude::*;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use super::UiFonts;
+
 /// Maximum number of retained children supported by a segments presentation.
 pub const MAX_HUD_SEGMENTS: u32 = 64;
 
@@ -575,6 +577,10 @@ impl Default for HudPlacement {
 }
 
 /// Default visual values used by the retained HUD renderer.
+///
+/// The default font is not part of the theme: text uses
+/// [`UiFonts::text`](crate::ui::UiFonts::text) unless the element sets
+/// [`HudElementDefinition::font`].
 #[derive(Debug, Clone, PartialEq, Resource, Serialize, Deserialize)]
 pub struct HudTheme {
     /// Default text size in logical pixels.
@@ -617,6 +623,8 @@ impl Default for HudTheme {
 }
 
 /// Narrow optional overrides corresponding to [`HudTheme`] fields.
+///
+/// The font of one element is set with [`HudElementDefinition::font`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HudStyleOverride {
     /// Optional text size override in logical pixels.
@@ -651,6 +659,10 @@ pub struct HudElementDefinition {
     visible_when: Option<HudValueId>,
     fallback: Option<HudValue>,
     style: HudStyleOverride,
+    // An asset handle is runtime state, not definition data: it is left out
+    // of serialization and of `HudElementSnapshot`.
+    #[serde(skip)]
+    font: Option<Handle<Font>>,
 }
 
 impl HudElementDefinition {
@@ -664,6 +676,7 @@ impl HudElementDefinition {
             visible_when: None,
             fallback: None,
             style: HudStyleOverride::default(),
+            font: None,
         }
     }
 
@@ -694,6 +707,17 @@ impl HudElementDefinition {
     /// Sets narrow visual overrides for this element.
     pub fn style(mut self, style: HudStyleOverride) -> Self {
         self.style = style;
+        self
+    }
+
+    /// Sets the font of this element's text, instead of
+    /// [`UiFonts::text`](crate::ui::UiFonts::text).
+    ///
+    /// Only text presentations draw text. The handle is not serialized and is
+    /// not part of [`HudElementSnapshot`]; a deserialized definition has no
+    /// font override.
+    pub fn font(mut self, font: Handle<Font>) -> Self {
+        self.font = Some(font);
         self
     }
 
@@ -730,6 +754,11 @@ impl HudElementDefinition {
     /// Returns this element's narrow style overrides.
     pub fn style_override(&self) -> &HudStyleOverride {
         &self.style
+    }
+
+    /// Returns this element's font override, if any.
+    pub fn font_override(&self) -> Option<&Handle<Font>> {
+        self.font.as_ref()
     }
 
     /// Creates a serializable, definition-only inspection snapshot.
@@ -1168,6 +1197,11 @@ pub enum HudSystemSet {
 /// every convenience bundle. It can run with `MinimalPlugins`, initializes an
 /// empty HUD, and performs no asset I/O unless a registered presentation
 /// actually references an image path and an [`AssetServer`] is available.
+///
+/// Text is drawn with [`UiFonts::text`](crate::ui::UiFonts::text), or with the
+/// element's own [`HudElementDefinition::font`]. The plugin initializes
+/// [`UiFonts`](crate::ui::UiFonts) with the engine default font when the game
+/// has not inserted it, and redraws the retained text when it changes.
 pub struct VoxelHudPlugin;
 
 impl Plugin for VoxelHudPlugin {
@@ -1175,6 +1209,7 @@ impl Plugin for VoxelHudPlugin {
         app.init_resource::<HudRegistry>()
             .init_resource::<HudValueSet>()
             .init_resource::<HudTheme>()
+            .init_resource::<UiFonts>()
             .init_resource::<HudRuntimeState>()
             .init_resource::<HudDiagnosticTracker>()
             .init_resource::<HudAssetCache>()
@@ -1318,6 +1353,7 @@ struct ResolvedHudLayout {
 
 #[derive(Debug, Clone, PartialEq)]
 struct ResolvedHudStyle {
+    font: Handle<Font>,
     font_size: f32,
     text_color: [f32; 4],
     background_color: [f32; 4],
@@ -1843,6 +1879,7 @@ fn render_hud_entities(
     registry: Res<HudRegistry>,
     values: Res<HudValueSet>,
     theme: Res<HudTheme>,
+    fonts: Res<UiFonts>,
     asset_server: Option<Res<AssetServer>>,
     image_events: Option<Res<Messages<bevy::asset::AssetEvent<Image>>>>,
     image_failures: Option<Res<Messages<bevy::asset::AssetLoadFailedEvent<Image>>>>,
@@ -1907,6 +1944,7 @@ fn render_hud_entities(
             })
     });
     if !runtime.render_all
+        && !fonts.is_changed()
         && runtime.value_revision == Some(values.revision())
         && !runtime.pending_assets
         && !assets_changed
@@ -1918,7 +1956,7 @@ fn render_hud_entities(
 
     let mut pending_assets = false;
     let mut touched_assets = HashSet::new();
-    let resolved = resolve_hud(
+    let mut resolved = resolve_hud(
         &registry,
         &values,
         &theme,
@@ -1930,6 +1968,7 @@ fn render_hud_entities(
         },
         &mut tracker,
     );
+    apply_hud_fonts(&mut resolved, &registry, &fonts);
     asset_cache
         .handles
         .retain(|path, _| touched_assets.contains(path));
@@ -2054,7 +2093,11 @@ fn render_hud_child(
                 replace_if_changed(text, Text::new(value.clone()));
             }
             if let Some(font) = font.as_mut() {
-                replace_if_changed(font, TextFont::from_font_size(element.style.font_size));
+                replace_if_changed(
+                    font,
+                    TextFont::from_font_size(element.style.font_size)
+                        .with_font(element.style.font.clone()),
+                );
             }
             if let Some(text_color) = text_color.as_mut() {
                 replace_if_changed(
@@ -2250,6 +2293,19 @@ fn resolve_hud(
         resolved.elements.push(element);
     }
     resolved
+}
+
+/// Sets the font of every resolved element: its own override, or the shared
+/// text font. The font is part of the resolved fingerprint, so a change of
+/// either one redraws the element's text.
+fn apply_hud_fonts(resolved: &mut ResolvedHud, registry: &HudRegistry, fonts: &UiFonts) {
+    for element in &mut resolved.elements {
+        element.style.font = registry
+            .get(&element.id)
+            .and_then(HudElementDefinition::font_override)
+            .unwrap_or(&fonts.text)
+            .clone();
+    }
 }
 
 fn resolve_hud_element(
@@ -2574,6 +2630,8 @@ fn resolve_style(
     style: &HudStyleOverride,
 ) -> Result<ResolvedHudStyle, &'static str> {
     let resolved = ResolvedHudStyle {
+        // Chosen by `apply_hud_fonts`, which knows the element and `UiFonts`.
+        font: Handle::default(),
         font_size: style.font_size.unwrap_or(theme.font_size),
         text_color: style.text_color.unwrap_or(theme.text_color),
         background_color: style.background_color.unwrap_or(theme.background_color),
@@ -2623,6 +2681,7 @@ fn validate_resolved_style(style: &ResolvedHudStyle) -> Result<(), &'static str>
 fn safe_default_style() -> ResolvedHudStyle {
     let theme = HudTheme::default();
     ResolvedHudStyle {
+        font: Handle::default(),
         font_size: theme.font_size,
         text_color: theme.text_color,
         background_color: theme.background_color,
@@ -4715,5 +4774,141 @@ mod asset_runtime_tests {
         f.app.update();
         assert_eq!(children_for(&mut f.app, "png"), png_children);
         assert_eq!(Fixture::image(&mut f.app, "png"), png_handle);
+    }
+}
+
+#[cfg(test)]
+mod font_tests {
+    use super::tests::{children_for, text_definition};
+    use super::*;
+    use crate::ui::fonts::test_fonts;
+
+    fn app_with(definitions: Vec<HudElementDefinition>) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, VoxelHudPlugin));
+        for definition in definitions {
+            app.world_mut()
+                .resource_mut::<HudRegistry>()
+                .register(definition)
+                .unwrap();
+        }
+        app.world_mut()
+            .resource_mut::<HudValueSet>()
+            .insert_or_replace("value", "ready");
+        app
+    }
+
+    fn text_font(app: &mut App, id: &str) -> TextFont {
+        let entity = children_for(app, id)
+            .into_iter()
+            .find_map(|(kind, entity)| (kind == HudChildKind::Text).then_some(entity))
+            .unwrap();
+        app.world().get::<TextFont>(entity).unwrap().clone()
+    }
+
+    #[test]
+    fn text_without_configured_fonts_keeps_the_engine_default_font() {
+        let mut app = app_with(vec![text_definition("status", "value")]);
+        app.update();
+        assert_eq!(*app.world().resource::<UiFonts>(), UiFonts::default());
+        assert_eq!(
+            text_font(&mut app, "status"),
+            TextFont::from_font_size(HudTheme::default().font_size)
+        );
+        assert_eq!(
+            text_font(&mut app, "status").font,
+            Handle::<Font>::default()
+        );
+    }
+
+    #[test]
+    fn text_uses_the_shared_text_font_inserted_before_the_plugin() {
+        let mut app = App::new();
+        app.insert_resource(UiFonts::new(test_fonts::display(), test_fonts::text()))
+            .add_plugins((MinimalPlugins, VoxelHudPlugin));
+        app.world_mut()
+            .resource_mut::<HudRegistry>()
+            .register(text_definition("status", "value"))
+            .unwrap();
+        app.world_mut()
+            .resource_mut::<HudValueSet>()
+            .insert_or_replace("value", "ready");
+        app.update();
+        assert_eq!(text_font(&mut app, "status").font, test_fonts::text());
+        assert_eq!(text_font(&mut app, "status").font_size, 18.0);
+    }
+
+    #[test]
+    fn element_font_takes_precedence_over_the_shared_text_font() {
+        let mut app = app_with(vec![
+            text_definition("plain", "value"),
+            text_definition("title", "value").font(test_fonts::other()),
+        ]);
+        app.insert_resource(UiFonts::new(test_fonts::display(), test_fonts::text()));
+        app.update();
+        assert_eq!(text_font(&mut app, "plain").font, test_fonts::text());
+        assert_eq!(text_font(&mut app, "title").font, test_fonts::other());
+    }
+
+    #[test]
+    fn element_font_works_without_shared_fonts() {
+        let mut app = app_with(vec![
+            text_definition("title", "value").font(test_fonts::other()),
+        ]);
+        app.update();
+        assert_eq!(text_font(&mut app, "title").font, test_fonts::other());
+    }
+
+    #[test]
+    fn shared_font_changed_at_runtime_updates_retained_text() {
+        let mut app = app_with(vec![
+            text_definition("plain", "value"),
+            text_definition("title", "value").font(test_fonts::other()),
+        ]);
+        app.update();
+        app.update();
+        let children = children_for(&mut app, "plain");
+        assert_eq!(text_font(&mut app, "plain").font, Handle::<Font>::default());
+
+        app.insert_resource(UiFonts::uniform(test_fonts::text()));
+        app.update();
+        assert_eq!(text_font(&mut app, "plain").font, test_fonts::text());
+        assert_eq!(text_font(&mut app, "title").font, test_fonts::other());
+        assert_eq!(children_for(&mut app, "plain"), children);
+
+        app.world_mut().resource_mut::<UiFonts>().text = Handle::default();
+        app.update();
+        assert_eq!(text_font(&mut app, "plain").font, Handle::<Font>::default());
+    }
+
+    #[test]
+    fn element_font_replaced_at_runtime_updates_retained_text() {
+        let mut app = app_with(vec![text_definition("title", "value")]);
+        app.update();
+        let children = children_for(&mut app, "title");
+        app.world_mut()
+            .resource_mut::<HudRegistry>()
+            .insert_or_replace(text_definition("title", "value").font(test_fonts::other()))
+            .unwrap();
+        app.update();
+        assert_eq!(text_font(&mut app, "title").font, test_fonts::other());
+        assert_eq!(children_for(&mut app, "title"), children);
+    }
+
+    #[test]
+    fn element_font_is_not_part_of_serialized_data() {
+        let plain = text_definition("title", "value");
+        let with_font = plain.clone().font(test_fonts::other());
+        assert_eq!(with_font.font_override(), Some(&test_fonts::other()));
+        assert_eq!(plain.font_override(), None);
+        assert_ne!(with_font, plain);
+        assert_eq!(with_font.snapshot(), plain.snapshot());
+
+        let serialized = serde_json::to_string(&with_font).unwrap();
+        assert_eq!(serialized, serde_json::to_string(&plain).unwrap());
+        assert_eq!(
+            serde_json::from_str::<HudElementDefinition>(&serialized).unwrap(),
+            plain
+        );
     }
 }

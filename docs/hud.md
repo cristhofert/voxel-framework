@@ -123,6 +123,26 @@ The public order is `Publish` → `Reconcile` → deferred-command barrier →
 value updates change only affected presentation components. Unchanged frames do
 not rebuild element trees, and each element keeps its root entity identity.
 
+## Fonts
+
+Text elements use `UiFonts::text`, a resource shared with the other built-in
+UI plugins. `VoxelHudPlugin` initializes it with the engine default font when
+the game has not inserted one. Give one element its own font with
+`HudElementDefinition::font`:
+
+```rust
+registry.register(
+    HudElementDefinition::new("title", HudPresentation::Text(HudText::new("title_value")))
+        .font(asset_server.load("fonts/Display.ttf")),
+)?;
+```
+
+The element font takes precedence over `UiFonts::text`. Changing `UiFonts`, or
+replacing a definition with a different font, updates the retained text in the
+next `Render` pass without rebuilding the element tree. A font handle is an
+asset reference, not definition data: it is not serialized and does not appear
+in `HudElementSnapshot`. `HudTheme` and `HudStyleOverride` have no font field.
+
 ## Fallbacks and diagnostics
 
 Missing values, incompatible kinds, invalid scalars, excessive segment counts,

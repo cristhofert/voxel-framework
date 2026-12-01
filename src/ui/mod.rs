@@ -73,6 +73,13 @@
 //! The pause menu and the loading screen take their colors from two optional
 //! resources, [`PauseMenuTheme`] and [`LoadingScreenTheme`]. Both default to
 //! the framework's built-in look.
+//!
+//! # Fonts
+//!
+//! The loading screen, the retained HUD, the hotbar content and the pickup
+//! notifications take their fonts from the optional [`UiFonts`] resource. Its
+//! default selects the engine default font, and a change at runtime is applied
+//! to the text already on screen.
 
 use bevy::prelude::*;
 
@@ -93,6 +100,12 @@ pub use hud::{
     MAX_HUD_SEGMENTS, VoxelHudPlugin, remove_hud_value, set_hud_value,
 };
 
+// ─── Fonts ────────────────────────────────────────────────────────────────────
+
+mod fonts;
+pub use fonts::UiFonts;
+use fonts::{UiFontRole, register_ui_fonts};
+
 // ─── Crosshair ────────────────────────────────────────────────────────────────
 
 mod crosshair;
@@ -110,7 +123,8 @@ pub use crosshair::{
 ///
 /// Insert this resource before adding [`LoadingScreenPlugin`] to override
 /// defaults. Values are read once on `Startup` when the overlay is spawned.
-/// The colors of the progress bar are in [`LoadingScreenTheme`].
+/// The colors of the progress bar are in [`LoadingScreenTheme`], and the font
+/// of the title is [`UiFonts::display`].
 ///
 /// # Default values
 ///
@@ -216,9 +230,11 @@ fn spawn_loading_overlay(
     mut commands: Commands,
     config: Res<LoadingScreenConfig>,
     theme: Option<Res<LoadingScreenTheme>>,
+    fonts: Option<Res<UiFonts>>,
 ) {
     // Absent when the system runs without `LoadingScreenPlugin`.
     let theme = theme.as_deref().cloned().unwrap_or_default();
+    let title_role = UiFontRole::Display;
     let bg = Color::srgba(
         config.background_color[0],
         config.background_color[1],
@@ -251,8 +267,10 @@ fn spawn_loading_overlay(
             // Title + progress text
             parent.spawn((
                 LoadingText,
+                title_role,
                 Text::new(config.title.clone()),
                 TextFont {
+                    font: title_role.font(fonts.as_deref()),
                     font_size: 32.0,
                     ..default()
                 },
@@ -346,6 +364,8 @@ fn despawn_loading_overlay_on_ready(
 ///
 /// Customize appearance via [`LoadingScreenConfig`] (background, text, title)
 /// and [`LoadingScreenTheme`] (progress bar colors) inserted before `Startup`.
+/// The title uses [`UiFonts::display`]; unlike the other two resources, a
+/// change to [`UiFonts`] also reaches an overlay that is already spawned.
 ///
 /// # Example
 ///
@@ -367,6 +387,7 @@ impl Plugin for LoadingScreenPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LoadingScreenConfig>();
         app.init_resource::<LoadingScreenTheme>();
+        register_ui_fonts(app);
         app.add_systems(Startup, spawn_loading_overlay);
         app.add_systems(
             Update,
@@ -394,7 +415,7 @@ pub use hotbar::{
 /// Insert this resource before adding [`PickupNotificationPlugin`] to override
 /// defaults. Configuration is read once per notification spawn. Which pickups
 /// notify is set by [`PickupNotificationFilter`]; placement and decoration by
-/// [`PickupNotificationLayout`].
+/// [`PickupNotificationLayout`]; the font by [`UiFonts::text`].
 ///
 /// # Default values
 ///
@@ -603,8 +624,8 @@ pub struct PickupNotificationAccentBar {
 
 /// Fixed line of text shown above the item line of each pickup notification.
 ///
-/// Used through [`PickupNotificationLayout::label`]. It uses the same font and
-/// size as the item line.
+/// Used through [`PickupNotificationLayout::label`]. It uses the same font
+/// ([`UiFonts::text`]) and size as the item line.
 #[cfg(feature = "items")]
 #[derive(Debug, Clone, PartialEq)]
 pub struct PickupNotificationLabel {
@@ -823,14 +844,18 @@ fn spawn_notification(
     container: Entity,
     config: &PickupNotificationConfig,
     layout: &PickupNotificationLayout,
+    fonts: Option<&UiFonts>,
     text: String,
 ) {
     let timer = NotificationTimer(Timer::from_seconds(config.duration_secs, TimerMode::Once));
+    let role = UiFontRole::Text;
     let text_font = TextFont {
+        font: role.font(fonts),
         font_size: NOTIFICATION_FONT_SIZE,
         ..default()
     };
     let item_line = (
+        role,
         Text::new(text),
         text_font.clone(),
         TextColor(notification_color(config.text_color)),
@@ -899,6 +924,7 @@ fn spawn_notification(
         let label_entity = commands
             .spawn((
                 NotificationLabel,
+                role,
                 Text::new(label.text.clone()),
                 text_font,
                 TextColor(notification_color(label.color)),
@@ -922,6 +948,7 @@ fn on_item_picked_up<I: ItemType>(
     config: Res<PickupNotificationConfig>,
     filter: Res<PickupNotificationFilter>,
     layout: Res<PickupNotificationLayout>,
+    fonts: Option<Res<UiFonts>>,
     mut seen: ResMut<PickupNotificationSeen<I>>,
     container_query: Query<Entity, With<NotificationContainer>>,
     existing_query: Query<Entity, With<NotificationTimer>>,
@@ -977,7 +1004,14 @@ fn on_item_picked_up<I: ItemType>(
             seen.insert(item);
         }
         let text = format!("+{count} {}", item.name());
-        spawn_notification(&mut commands, container, &config, &layout, text);
+        spawn_notification(
+            &mut commands,
+            container,
+            &config,
+            &layout,
+            fonts.as_deref(),
+            text,
+        );
     }
 }
 
@@ -1012,6 +1046,9 @@ fn tick_notifications(
 /// notifications, and [`PickupNotificationSeen<I>`] records the item types
 /// already announced. [`ShowPickupNotification<I>`] requests a notification
 /// explicitly.
+///
+/// The text uses [`UiFonts::text`]. A change to [`UiFonts`] also reaches the
+/// notifications that are already on screen.
 ///
 /// The plugin is **generic over the item type** `I: ItemType`. Use [`UiPlugin`]
 /// for the built-in [`DefaultItem`], or add this plugin manually with a custom
@@ -1060,6 +1097,7 @@ impl<I: ItemType> Plugin for PickupNotificationPlugin<I> {
         app.init_resource::<PickupNotificationFilter>();
         app.init_resource::<PickupNotificationLayout>();
         app.init_resource::<PickupNotificationSeen<I>>();
+        register_ui_fonts(app);
         // Ensure the message is registered even if DropsPlugin<I> is not used.
         app.add_message::<ItemPickedUp<I>>();
         app.add_message::<ShowPickupNotification<I>>();
@@ -1355,6 +1393,86 @@ mod loading_screen_tests {
         assert_eq!(tracks.iter(&world).count(), 0);
         let mut fills = world.query_filtered::<Entity, With<LoadingProgressBar>>();
         assert_eq!(fills.iter(&world).count(), 0);
+    }
+
+    fn title_font(world: &mut World) -> TextFont {
+        let mut query = world.query_filtered::<&TextFont, With<LoadingText>>();
+        query.single(world).expect("one loading title").clone()
+    }
+
+    fn loading_app() -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.init_resource::<WorldLoadingState>();
+        app.add_message::<LoadingProgress>();
+        app
+    }
+
+    #[test]
+    fn loading_title_without_a_fonts_resource_keeps_the_engine_default_font() {
+        let mut world = World::new();
+        world.insert_resource(LoadingScreenConfig::default());
+
+        spawn_overlay(&mut world);
+
+        assert_eq!(title_font(&mut world), TextFont::from_font_size(32.0));
+        assert_eq!(title_font(&mut world).font, Handle::<Font>::default());
+    }
+
+    #[test]
+    fn loading_title_with_default_fonts_keeps_the_engine_default_font() {
+        let mut app = loading_app();
+        app.add_plugins(LoadingScreenPlugin);
+        app.update();
+
+        assert_eq!(*app.world().resource::<UiFonts>(), UiFonts::default());
+        assert_eq!(title_font(app.world_mut()), TextFont::from_font_size(32.0));
+    }
+
+    #[test]
+    fn loading_title_uses_the_display_font() {
+        let mut app = loading_app();
+        app.insert_resource(UiFonts::new(
+            fonts::test_fonts::display(),
+            fonts::test_fonts::text(),
+        ));
+        app.add_plugins(LoadingScreenPlugin);
+        app.update();
+
+        assert_eq!(
+            title_font(app.world_mut()),
+            TextFont::from_font_size(32.0).with_font(fonts::test_fonts::display())
+        );
+    }
+
+    #[test]
+    fn fonts_changed_at_runtime_update_the_spawned_loading_title() {
+        let mut app = loading_app();
+        app.add_plugins(LoadingScreenPlugin);
+        app.update();
+        assert_eq!(title_font(app.world_mut()).font, Handle::<Font>::default());
+
+        app.insert_resource(UiFonts::new(
+            fonts::test_fonts::display(),
+            fonts::test_fonts::text(),
+        ));
+        app.update();
+        assert_eq!(
+            title_font(app.world_mut()),
+            TextFont::from_font_size(32.0).with_font(fonts::test_fonts::display())
+        );
+
+        // Progress updates replace the text, not the font.
+        app.world_mut().write_message(LoadingProgress {
+            loaded: 1,
+            total: 4,
+            progress: 0.25,
+        });
+        app.update();
+        assert_eq!(
+            title_font(app.world_mut()).font,
+            fonts::test_fonts::display()
+        );
     }
 }
 
@@ -1781,5 +1899,89 @@ mod pickup_notification_tests {
         assert_eq!(bars.iter(world).count(), 0);
         let mut labels = world.query_filtered::<Entity, With<NotificationLabel>>();
         assert_eq!(labels.iter(world).count(), 0);
+    }
+
+    fn labeled_layout() -> PickupNotificationLayout {
+        PickupNotificationLayout {
+            label: Some(PickupNotificationLabel {
+                text: "New item".to_string(),
+                color: LABEL,
+            }),
+            ..default()
+        }
+    }
+
+    /// Fonts of every text line on screen: item lines and labels.
+    fn line_fonts(app: &mut App) -> Vec<TextFont> {
+        let world = app.world_mut();
+        let mut query = world.query_filtered::<&TextFont, With<Text>>();
+        query.iter(world).cloned().collect()
+    }
+
+    #[test]
+    fn default_fonts_keep_the_engine_default_font() {
+        let mut app = app();
+        app.insert_resource(labeled_layout());
+        pick_up(&mut app, DefaultItem::Dirt, 1);
+
+        assert_eq!(*app.world().resource::<UiFonts>(), UiFonts::default());
+        let lines = line_fonts(&mut app);
+        assert_eq!(lines.len(), 2);
+        for font in lines {
+            assert_eq!(font, TextFont::from_font_size(18.0));
+            assert_eq!(font.font, Handle::<Font>::default());
+        }
+    }
+
+    #[test]
+    fn item_line_and_label_use_the_text_font() {
+        let mut app = app();
+        app.insert_resource(UiFonts::new(
+            fonts::test_fonts::display(),
+            fonts::test_fonts::text(),
+        ));
+        app.insert_resource(labeled_layout());
+        pick_up(&mut app, DefaultItem::Dirt, 1);
+
+        let lines = line_fonts(&mut app);
+        assert_eq!(lines.len(), 2);
+        for font in lines {
+            assert_eq!(
+                font,
+                TextFont::from_font_size(18.0).with_font(fonts::test_fonts::text())
+            );
+        }
+    }
+
+    #[test]
+    fn fonts_changed_at_runtime_update_visible_and_later_notifications() {
+        let mut app = app();
+        app.insert_resource(labeled_layout());
+        pick_up(&mut app, DefaultItem::Dirt, 1);
+        assert!(
+            line_fonts(&mut app)
+                .iter()
+                .all(|font| font.font == Handle::<Font>::default())
+        );
+
+        app.insert_resource(UiFonts::uniform(fonts::test_fonts::other()));
+        app.update();
+        let visible = line_fonts(&mut app);
+        assert_eq!(visible.len(), 2);
+        assert!(
+            visible
+                .iter()
+                .all(|font| font.font == fonts::test_fonts::other())
+        );
+
+        pick_up(&mut app, DefaultItem::Sand, 2);
+        let all = line_fonts(&mut app);
+        assert_eq!(all.len(), 4);
+        for font in all {
+            assert_eq!(
+                font,
+                TextFont::from_font_size(18.0).with_font(fonts::test_fonts::other())
+            );
+        }
     }
 }

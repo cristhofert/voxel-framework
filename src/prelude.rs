@@ -184,7 +184,7 @@ pub use crate::ui::hud::{
 pub use crate::ui::{
     ButtonColors, CrosshairConfig, CrosshairPlugin, DebugOverlayPlugin, DebugOverlayState,
     LoadingScreenConfig, LoadingScreenPlugin, LoadingScreenTheme, PauseMenuConfig, PauseMenuPlugin,
-    PauseMenuState, PauseMenuTheme, SaveSettingsRequest, UiPlugin,
+    PauseMenuState, PauseMenuTheme, SaveSettingsRequest, UiFonts, UiPlugin,
 };
 pub use crate::ui::{
     CrosshairReach, CrosshairShape, CrosshairStyle, CrosshairStyles, CrosshairSystems,

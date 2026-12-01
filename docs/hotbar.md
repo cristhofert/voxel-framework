@@ -61,6 +61,9 @@ later stacks to shift visually. Short inventories leave remaining UI slots empty
 Every occupied slot displays its count, including one. Long decimal counts use
 a smaller font to fit their slot; stored quantities are unchanged. The selected item name
 appears above the row; empty/out-of-range selection displays "Empty hands".
+The name, the symbols and the counts use `UiFonts::text` (the engine default
+font unless the game inserts `UiFonts`); a change to that resource at runtime
+is applied to the spawned text.
 
 Inventory and input changes in Update appear together in PostUpdate, before Bevy
 UI preparation. Use Update for game-owned inventory writers; changes made later in
