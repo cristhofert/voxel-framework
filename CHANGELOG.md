@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Camera response to movement for `PlayerPlugin<V>` (#32): the
+  `CameraResponseConfig` resource with `enabled` (default `true`),
+  `fov_boost_degrees`, `lean_degrees`, `smoothing_seconds` (all default `0.0`)
+  and `reference_speed` (default `None`, meaning `Player::speed`). The field
+  of view widens with speed and the camera leans toward sideways movement. The
+  default is neutral: the camera's `Transform` and `Projection` are not
+  touched until a game sets an amount.
+  - The boost composes with the field of view held by the `Projection`; a
+    value written by something else (the settings menu) becomes the new base.
+  - The lean is removed before `player_look` and applied after collision, so
+    the player's own orientation, movement axes, collision capsule and snap
+    roll are unaffected.
+  - While the pause menu is open, or with `enabled: false`, the camera is back
+    at its base field of view and orientation.
+  - `CameraResponse` component (inserted on the player when the response is
+    first active) with `fov_boost_radians()`, `lean_radians()` and
+    `base_fov_radians()`.
+  - Systems `camera_response_restore` and `camera_response_apply`, in
+    `PlayerSystems`, public for games that register the player systems by
+    hand.
+
 - Crosshair shapes and an in-reach state for `CrosshairPlugin`, as new
   resources next to `CrosshairConfig`. Their defaults keep the four-arm
   cross from `CrosshairConfig`, in every state.

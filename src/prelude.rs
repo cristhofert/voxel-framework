@@ -169,6 +169,9 @@ pub use crate::ui::{
 };
 
 // Player (6DOF jetpack / grounded)
+pub use crate::player::camera_response::{
+    CameraResponse, CameraResponseConfig, camera_response_apply, camera_response_restore,
+};
 pub use crate::player::effects::{
     ActiveEffect, ActiveEffects, AppliedEffectModifiers, EffectModifiers, StatusEffect,
     StatusEffectsPlugin,

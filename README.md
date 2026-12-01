@@ -1090,6 +1090,26 @@ app.insert_resource(PlayerMovementConfig {
 
 When the player runs into terrain faster than `impact_speed_threshold`, `player_resolve_collision` writes one `PlayerImpact { position, normal, speed }` message. Use it for feedback scaled by `speed`, such as a sound. Staying pressed against the surface does not repeat the message; set the threshold to `f32::INFINITY` to turn it off.
 
+### Camera response to movement
+
+`CameraResponseConfig` makes the player camera react to movement: the field of view widens with speed and the camera leans toward sideways movement. The default is neutral (both amounts are zero), so nothing changes until a game sets them:
+
+```rust
+app.insert_resource(CameraResponseConfig {
+    fov_boost_degrees: 6.0,  // added to the base FOV at full speed; default 0.0
+    lean_degrees: 2.0,       // roll toward strafing at full sideways speed; default 0.0
+    smoothing_seconds: 0.15, // time constant; default 0.0 follows instantly
+    ..default()              // enabled: true, reference_speed: None (= Player::speed)
+});
+```
+
+Set `enabled` to `false` at runtime (for example from an accessibility setting) to put the camera back to its base field of view and orientation on the next frame while keeping the tuned amounts.
+
+- The boost is added to whatever field of view the camera's `Projection` holds. A value written by something else, such as the settings menu, becomes the new base. `CameraResponse::base_fov_radians()` on the player entity returns the base without the boost.
+- The lean is a roll around the view direction. It is removed before `player_look` and applied again after collision, so movement axes, the collision capsule and snap roll use the player's own orientation, and the view direction never changes. Systems that read the player's `Transform` outside the player systems see `up` and `right` tilted by the lean.
+- While the pause menu is open the camera is back at its base values.
+- With manually registered systems, add `camera_response_restore` before `player_look` and `camera_response_apply` after `player_resolve_collision`.
+
 | Input | Action |
 |---|---|
 | Mouse | Depends on `PlayerConfig::mode`: `FreeFlightSixDof` gives yaw + pitch with no clamp; `FreeFlightAnchored` gives FPS-style yaw around a world-axis anchor with pitch clamped to ±89° and a level horizon |
