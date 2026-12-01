@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.4] - 2026-11-30
+
+### Added
+
+- Pickup notification options for `PickupNotificationPlugin<I>` (feature
+  `items`), as new resources next to `PickupNotificationConfig`. Their defaults
+  keep the previous behavior: every pickup notifies with a plain line in the
+  top-right corner.
+  - `PickupNotificationFilter`: `Every` (default), `FirstPerItemType` or
+    `OnRequest`.
+  - `PickupNotificationSeen<I>`: the item types already announced under
+    `FirstPerItemType`, with `contains`, `insert`, `clear`, `len` and
+    `is_empty` so a game can restore or reset the record. It is not persisted.
+  - `ShowPickupNotification<I>` message: an explicit request for one
+    notification, shown under every filter. With `OnRequest` it is how a game
+    applies its own rule.
+  - `PickupNotificationLayout`: `anchor` (`HudAnchor`), `offset`, optional
+    `background`, `padding`, optional `accent_bar`
+    (`PickupNotificationAccentBar`) and optional `label` line
+    (`PickupNotificationLabel`). Placement follows the resource when it
+    changes.
+
 ## [0.12.3] - 2026-11-29
 
 ### Added

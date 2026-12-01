@@ -148,8 +148,10 @@ pub use crate::ui::{
 };
 #[cfg(feature = "items")]
 pub use crate::ui::{
-    HotbarContentPlugin, HotbarUiConfig, HotbarUiPlugin, ItemIconPalette, PickupNotificationConfig,
-    PickupNotificationPlugin,
+    HotbarContentPlugin, HotbarUiConfig, HotbarUiPlugin, ItemIconPalette,
+    PickupNotificationAccentBar, PickupNotificationConfig, PickupNotificationFilter,
+    PickupNotificationLabel, PickupNotificationLayout, PickupNotificationPlugin,
+    PickupNotificationSeen, ShowPickupNotification,
 };
 
 // Player (6DOF jetpack / grounded)
