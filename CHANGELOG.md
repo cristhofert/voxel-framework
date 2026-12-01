@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `SkyboxMode::Static(StaticSkyConfig)`: an author-defined static sky made of
+  a background color and layers of unlit figures. The default mode is still
+  the starfield, and the `Starfield` and `Color` modes are unchanged.
+  - `StaticSkyConfig`: `background`, `radius` (default `900.0`), `seed`,
+    `follow_viewer` (default `true`: the sky stays centered on
+    `ViewerPosition`) and `layers`; `StaticSkyConfig::color` and
+    `StaticSkyConfig::from_starfield`.
+  - `SkyLayer`: `shape` (`SkyShape::Cube`, `Quad`, `Diamond` or a game
+    `Mesh` handle), `count`, `size` (`SkyRange`), weighted `colors`,
+    `placement` (`SkyPlacement::Even` or `Scattered`), `region` (`SkyRegion`:
+    full sphere, band or cap), `orientation` (`SkyOrientation`) and optional
+    `animation` (`SkyTwinkle`: amplitude, period range, groups).
+  - Pure, deterministic layout functions seeded with `noise::hash3`:
+    `generate_sky_layer`, `generate_sky_layout`, `pick_weighted_index`,
+    `sky_twinkle_timing`, `sky_brightness`, and `sky_diamond_mesh`.
+  - `SkyFollowViewer` marker for a `SkyboxRoot` that follows the viewer.
+
+### Changed
+
+- `SkyboxMode` has a new variant; an exhaustive `match` on it in a game needs
+  an arm for `Static`.
+
 - Camera response to movement for `PlayerPlugin<V>` (#32): the
   `CameraResponseConfig` resource with `enabled` (default `true`),
   `fov_boost_degrees`, `lean_degrees`, `smoothing_seconds` (all default `0.0`)
