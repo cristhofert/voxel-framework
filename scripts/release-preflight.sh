@@ -3,16 +3,38 @@
 set -Eeuo pipefail
 
 usage() {
-    printf 'Usage: %s <version>\n' "${0##*/}" >&2
+    printf 'Usage: %s <version> [part]\n' "${0##*/}" >&2
     printf 'Example: %s 0.8.0\n' "${0##*/}" >&2
+    printf '\n' >&2
+    printf 'part selects which gates run (default: all):\n' >&2
+    printf '  all      every gate below, in order\n' >&2
+    printf '  stable   format, checks and tests on the stable toolchain\n' >&2
+    printf '  msrv     checks and focused tests on Rust 1.89.0\n' >&2
+    printf '  package  documentation and package contents\n' >&2
+    printf 'The version and changelog checks always run.\n' >&2
 }
 
-if [[ $# -ne 1 ]]; then
+if [[ $# -lt 1 || $# -gt 2 ]]; then
     usage
     exit 2
 fi
 
 release_version=$1
+# The parts exist so the Release preflight workflow can run them as parallel
+# jobs. A release needs all of them: run without a part locally.
+part=${2:-all}
+case $part in
+    all | stable | msrv | package) ;;
+    *)
+        printf 'error: unknown part %s\n' "$part" >&2
+        usage
+        exit 2
+        ;;
+esac
+
+wants() {
+    [[ $part == all || $part == "$1" ]]
+}
 if [[ ! $release_version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?(\+[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
     printf 'error: version must be an unprefixed semantic version (for example, 0.8.0)\n' >&2
     exit 2
@@ -142,32 +164,47 @@ run rustc --version
 run cargo --version
 
 # Keep this list as the release source of truth. The manually dispatched workflow
-# invokes this script rather than maintaining a second copy of the checklist.
-run cargo fmt --all -- --check
-run cargo check --locked --all-targets
-run cargo check --locked --no-default-features
-run cargo check --locked --all-features --all-targets
-run cargo test --locked
-run cargo test --locked --no-default-features
-run cargo test --locked --all-features
-run cargo test --locked --examples
-# Verify this package line on its exact declared minimum, not just stable.
-# The 1.89.0 toolchain must already be installed; do not silently substitute it.
-run rustc +1.89.0 --version
-run cargo +1.89.0 check --locked --lib
-run cargo +1.89.0 check --locked --lib --no-default-features
-run cargo +1.89.0 check --locked --lib --all-features
-run cargo +1.89.0 test --locked --lib --no-default-features --features items,crafting items::inventory::tests
-run cargo +1.89.0 test --locked --lib --no-default-features --features items,crafting items::persistence::tests
-run cargo +1.89.0 test --locked --lib --no-default-features --features items,crafting crafting::tests
-run cargo doc --locked --no-deps --all-features
-
-package_dirty_args=()
-if [[ $allow_dirty == 1 ]]; then
-    package_dirty_args+=(--allow-dirty)
+# invokes this script (one part per job) rather than maintaining a second copy
+# of the checklist.
+if wants stable; then
+    run cargo fmt --all -- --check
+    run cargo check --locked --all-targets
+    run cargo check --locked --no-default-features
+    run cargo check --locked --all-features --all-targets
+    run cargo test --locked
+    run cargo test --locked --no-default-features
+    run cargo test --locked --all-features
+    run cargo test --locked --examples
 fi
-run cargo package --locked --offline --list "${package_dirty_args[@]}"
-run cargo package --locked --offline --no-verify "${package_dirty_args[@]}"
+
+if wants msrv; then
+    # Verify this package line on its exact declared minimum, not just stable.
+    # The 1.89.0 toolchain must already be installed; do not silently substitute it.
+    run rustc +1.89.0 --version
+    run cargo +1.89.0 check --locked --lib
+    run cargo +1.89.0 check --locked --lib --no-default-features
+    run cargo +1.89.0 check --locked --lib --all-features
+    run cargo +1.89.0 test --locked --lib --no-default-features --features items,crafting items::inventory::tests
+    run cargo +1.89.0 test --locked --lib --no-default-features --features items,crafting items::persistence::tests
+    run cargo +1.89.0 test --locked --lib --no-default-features --features items,crafting crafting::tests
+fi
+
+if wants package; then
+    run cargo doc --locked --no-deps --all-features
+
+    package_dirty_args=()
+    if [[ $allow_dirty == 1 ]]; then
+        package_dirty_args+=(--allow-dirty)
+    fi
+    run cargo package --locked --offline --list "${package_dirty_args[@]}"
+    run cargo package --locked --offline --no-verify "${package_dirty_args[@]}"
+fi
+
+if [[ $part != all ]]; then
+    printf '\nRelease preflight part "%s" passed for voxel-framework %s.\n' "$part" "$release_version"
+    printf 'This is one part of the gate; a release needs stable, msrv and package to pass.\n'
+    exit 0
+fi
 
 printf '\nRelease preflight passed for voxel-framework %s.\n' "$release_version"
 printf 'Local gates only: targeted Windows inventory-persistence CI must also pass on this exact candidate ref.\n'
