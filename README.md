@@ -295,6 +295,7 @@ framework features.
 | `render` | Shared `StandardMaterial` for vertex-colored chunks, `RenderPlugin` |
 | `player` | 6DOF jetpack player (`PlayerPlugin`, `PlayerConfig`, capsule collision) |
 | `ui/pause_menu` | Optional `PauseMenuPlugin` with `PauseMenuState`, `PauseMenuConfig` and `PauseMenuTheme` |
+| `audio` | `SfxPlugin` request layer (`SfxRequest`, `PitchedSfxRequest`, `SfxConfig`), `DefaultAudioPlugin` playback, `SfxFilter` |
 | `prelude` | Convenience re-export of all public types |
 
 ## Author-defined Content
@@ -1326,6 +1327,62 @@ app.insert_resource(PauseMenuTheme {
 | `panel_padding` | `UiRect::ZERO` | Space between the panel's edges and its content |
 
 `ButtonColors` holds the `normal`, `hovered` and `pressed` backgrounds and the label's `text` color. The theme is read when a menu opens and when a button changes interaction state, so a change made while a menu is open is fully visible the next time it opens. Button sizes, font sizes and the order of the controls are fixed.
+
+## Sound Effects
+
+Sound effects are split into a request layer and a playback layer. `SfxPlugin` (included in `VoxelPlugin`) turns framework events into `SfxRequest` messages; `DefaultAudioPlugin` (opt-in) plays them with Bevy audio, or you read the messages in your own playback system. `SfxConfig` maps each `SfxEvent` to asset paths and holds the SFX volume; it is an ordinary resource, so paths can be re-registered at runtime to swap a sound set.
+
+```rust
+use voxel_framework::prelude::*;
+
+fn setup_audio(mut sfx: ResMut<SfxConfig>) {
+    sfx.register(SfxEvent::ItemPickup, vec!["sounds/pickup.ogg"]);
+    sfx.register(SfxEvent::Custom("alarm".into()), vec!["sounds/alarm.ogg"]);
+}
+
+App::new()
+    .add_plugins(DefaultPlugins)
+    .add_plugins(VoxelPlugin::<DefaultVoxel>::new()) // includes SfxPlugin
+    .add_plugins(DefaultAudioPlugin)
+    .add_systems(Startup, setup_audio);
+```
+
+### Pitch per request
+
+`PitchedSfxRequest` is a second message with the same event and optional position as `SfxRequest`, plus a playback-speed multiplier. `SfxRequest` itself is unchanged.
+
+```rust
+fn rising_sound(mut streak: Local<u32>, mut sfx: MessageWriter<PitchedSfxRequest>) {
+    let pitch = 1.0 + 0.05 * (*streak).min(12) as f32;
+    *streak += 1;
+    sfx.write(PitchedSfxRequest::new(SfxEvent::ItemPickup, pitch));
+    // With a position: PitchedSfxRequest::new(event, pitch).at(world_pos)
+}
+```
+
+Pitch is playback speed: `2.0` is one octave up and half as long. NaN, infinite, zero and negative values play at normal speed; other values are clamped to `0.1..=8.0`. A custom playback system that wants pitched sounds reads `PitchedSfxRequest` and uses `effective_pitch()`.
+
+### Muffling sound effects
+
+`SfxFilter` is a resource, initialized by `DefaultAudioPlugin` with the filter off. Set a cutoff to low-pass filter the sound effects that plugin plays, and clear it to return to normal:
+
+```rust
+fn enter_muffled_state(mut filter: ResMut<SfxFilter>) {
+    filter.low_pass_hz = Some(700.0);
+}
+
+fn leave_muffled_state(mut filter: ResMut<SfxFilter>) {
+    *filter = SfxFilter::NONE;
+}
+```
+
+Limits:
+
+- Only sounds played by `DefaultAudioPlugin` are filtered. Audio you spawn yourself, and custom playback systems, are not.
+- The filter is chosen when a sound starts. A sound started while the filter is on follows later cutoff changes; a sound started while it is off stays unfiltered until it ends.
+- It is a 12 dB/octave low-pass per channel. There are no other effects.
+- NaN, infinite, zero and negative cutoffs mean "no filter"; other values are clamped to `20..=20000` Hz.
+- It needs Bevy's `AudioPlugin` and `AssetPlugin` (both in `DefaultPlugins`).
 
 ## Coordinate Utilities
 

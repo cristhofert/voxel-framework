@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `PitchedSfxRequest` message: a sound-effect request with a playback-speed
+  multiplier (`PitchedSfxRequest::new(event, pitch)`, `.at(position)`).
+  `SfxPlugin` and `DefaultAudioPlugin` register it and `DefaultAudioPlugin`
+  plays it like an `SfxRequest` for the same event, at that speed. Invalid
+  values (NaN, infinite, zero, negative) play at normal speed; others are
+  clamped to `0.1..=8.0`. `SfxRequest` is unchanged.
+- `SfxFilter` resource: a global low-pass filter for the sound effects played
+  by `DefaultAudioPlugin`, off by default. Set `low_pass_hz` to muffle sounds
+  and back to `None` to stop. The filter is chosen when a sound starts; sounds
+  started while it is on follow later cutoff changes. Invalid cutoffs mean "no
+  filter". It needs Bevy's `AudioPlugin` and `AssetPlugin`. No dependency was
+  added: the filter runs inside this crate on Bevy's decoded audio.
+
+### Changed
+
+- `DefaultAudioPlugin` initializes `SfxFilter` and registers the
+  `PitchedSfxRequest` message. With the filter off and no pitched requests,
+  playback is the same as before.
+
 ## [0.13.0] - 2026-12-01
 
 ### Added
