@@ -25,7 +25,7 @@
 
 ## Release Status & Stability
 
-`voxel-framework` 0.12 is the current package line for this Bevy-first voxel game
+`voxel-framework` 0.13 is the current package line for this Bevy-first voxel game
 framework. It is intended to be usable by real consumer crates, examples, and
 experiments, but it is not a 1.0 stability promise yet. Package metadata and
 guidance may be prepared before the corresponding crate and tag are published.
@@ -38,7 +38,7 @@ Compatibility target:
 
 | Area | Current status |
 |---|---|
-| Crate version | `0.12.x` |
+| Crate version | `0.13.x` |
 | Bevy version | `0.18` |
 | Rust version | MSRV `1.89` |
 | Stability | Public API can still change across `0.x` minor releases |
@@ -167,14 +167,14 @@ chosen repository revision. Do not assume candidate metadata implies a tag.
 
 ```toml
 [dependencies]
-# Option A — released 0.12 line (recommended for consumers):
-voxel-framework = "0.12"
+# Option A — released 0.13 line (recommended for consumers):
+voxel-framework = "0.13"
 
 # Option B — local clone side-by-side (development):
 voxel-framework = { path = "../voxel-framework" }
 
 # Option C — from the matching release tag:
-voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", tag = "v0.12.4" }
+voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", tag = "v0.13.0" }
 
 # Option D — follow the dev branch (bleeding-edge):
 voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", branch = "dev" }
@@ -1226,6 +1226,19 @@ touch the seen record.
 Placement follows `PickupNotificationLayout` whenever it changes; decoration
 applies to notifications spawned afterwards. Both text lines use the same
 built-in font and size.
+
+## Test Automation
+
+With the `automation` cargo feature, `AutomationPlugin` lets a script or a remote client drive a running game: press keys and UI buttons, move the camera, list the UI on screen, save screenshots, and exit with a status code. It exists so a change to something drawn can be checked without a person watching the window.
+
+It is off by default twice over: nothing is compiled without the feature, and with the feature the plugin still does nothing unless the game adds `AutomationPlugin::enabled(config)`, typically behind a command-line flag of its own. The framework never enables it by itself, and the remote endpoint only ever listens on `127.0.0.1`.
+
+```sh
+cargo run --example basic_world --features automation -- \
+    --automation examples/automation/pause_menu.json
+```
+
+That run opens the pause menu and its settings submenu, saves three screenshots and a UI listing under `./automation/`, and exits. The script format, the remote methods and the limits are in [`docs/automation.md`](docs/automation.md).
 
 ## Pause Menu
 

@@ -1,6 +1,6 @@
 [package]
 name = "voxel-framework"
-version = "0.12.4"
+version = "0.13.0"
 edition = "2024"
 rust-version = "1.89"
 description = "A reusable voxel engine framework built on Bevy"
@@ -46,6 +46,10 @@ mobs = []
 tracing = ["dep:tracing"]
 # Routes tracing spans to a Tracy profiler client. Implies tracing.
 tracy = ["tracing", "dep:tracing-tracy", "dep:tracing-subscriber"]
+# Test automation and inspection: scripted steps, screenshots and a localhost-only
+# Bevy Remote Protocol endpoint. Off by default; even when compiled in, nothing runs
+# unless the game adds `AutomationPlugin::enabled(..)`.
+automation = ["bevy/bevy_remote", "bevy/png"]
 
 [dependencies]
 bevy = { version = "0.18", default-features = false, features = [

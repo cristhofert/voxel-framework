@@ -8,3 +8,5 @@ assets/
 
 # Claude Code local state
 .claude/
+# Output of AutomationPlugin runs (screenshots, UI lists, reports)
+/automation/

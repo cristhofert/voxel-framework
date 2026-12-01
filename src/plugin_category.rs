@@ -214,6 +214,11 @@ impl<V: VoxelType> ConveniencePlugin for crate::VoxelCorePlugin<V> {}
 impl<V: VoxelType> VoxelFrameworkPlugin for crate::VoxelPlugin<V> {}
 impl<V: VoxelType> ConveniencePlugin for crate::VoxelPlugin<V> {}
 
+#[cfg(feature = "automation")]
+impl VoxelFrameworkPlugin for crate::automation::AutomationPlugin {}
+#[cfg(feature = "automation")]
+impl ConveniencePlugin for crate::automation::AutomationPlugin {}
+
 #[cfg(feature = "items")]
 impl<V: VoxelType, I: ItemType> VoxelFrameworkPlugin for MiningInputPlugin<V, I> {}
 #[cfg(feature = "items")]

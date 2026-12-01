@@ -1,0 +1,227 @@
+# Test automation and inspection
+
+`AutomationPlugin` lets a program drive a running game and look at the result:
+a test script, a CI job, or an AI agent that has to check a visual change
+without a person watching the screen. It can press keys, press UI buttons,
+move the camera, list what is on screen, save screenshots, and exit with a
+status code.
+
+It is off by default, twice:
+
+1. The code is behind the **`automation` cargo feature**. Without it nothing
+   is compiled, and `bevy_remote` is not a dependency.
+2. Even when compiled in, the plugin does nothing unless the game adds it with
+   **`AutomationPlugin::enabled(config)`**. The framework never reads the
+   command line or the environment to turn it on.
+
+A game built without the feature, or one that adds `AutomationPlugin::disabled()`,
+opens no port and runs no automation system.
+
+## Enabling it from a game
+
+The game decides when automation is on, usually from a flag of its own:
+
+```rust
+use bevy::prelude::*;
+use voxel_framework::prelude::*;
+
+fn main() -> AppExit {
+    let mut app = App::new();
+    app.add_plugins(DefaultPlugins);
+    // ...the game's plugins...
+
+    #[cfg(feature = "automation")]
+    {
+        // `--automation <script.json>` is the game's flag, not the framework's.
+        let args: Vec<String> = std::env::args().collect();
+        let script = args.windows(2).find(|w| w[0] == "--automation").map(|w| w[1].clone());
+        app.add_plugins(match script {
+            Some(path) => AutomationPlugin::enabled(
+                AutomationConfig::default()
+                    .with_script_file(path)
+                    .expect("valid automation script"),
+            ),
+            None => AutomationPlugin::disabled(),
+        });
+    }
+
+    app.run()
+}
+```
+
+Return `app.run()` from `main` (`fn main() -> AppExit`). A failed script asks
+the app to exit with an error, and that only reaches the shell as a non-zero
+exit code if `main` returns it.
+
+In the game's `Cargo.toml`, forward the feature:
+
+```toml
+[features]
+automation = ["voxel-framework/automation"]
+```
+
+`AutomationConfig` options:
+
+| Method | Effect |
+|---|---|
+| `with_script(script)` / `with_script_file(path)` | Steps to run from the first frame |
+| `with_remote(port)` | Serve the remote endpoint on `127.0.0.1:port` |
+| `with_output_dir(dir)` | Where screenshots, UI lists and the report go (default `./automation`) |
+| `exit_when_script_ends` (field) | Exit when the script finishes or fails (default `true`) |
+
+## Trying it with the bundled example
+
+```sh
+cargo run --example basic_world --features automation -- \
+    --automation examples/automation/pause_menu.json
+```
+
+The example waits for the world to load, opens the pause menu, enters the
+settings submenu and exits by itself. It leaves in `./automation/`:
+
+- `world.png`, `pause-menu.png`, `settings-menu.png`: screenshots.
+- `pause-menu-ui.json`: the UI elements visible in the pause menu.
+- `report.json`: every step, whether it succeeded, and the error if one failed.
+
+## Scripts
+
+A script is a JSON array of steps. Each step is an object whose `do` field
+names the command. Unknown commands and unknown fields are rejected when the
+script is loaded.
+
+```json
+[
+  { "do": "wait_until", "condition": { "is": "world_ready" }, "timeout_frames": 3000 },
+  { "do": "key", "key": "Escape" },
+  { "do": "wait_until", "condition": { "is": "ui_visible", "target": { "text": "Resume" } } },
+  { "do": "screenshot", "name": "pause-menu" },
+  { "do": "ui_activate", "target": { "text": "Resume" } },
+  { "do": "quit" }
+]
+```
+
+| Step | Fields | What it does |
+|---|---|---|
+| `wait_frames` | `frames` | Lets the game run that many frames |
+| `wait_until` | `condition`, `timeout_frames` (default 600) | Waits for a condition; fails on timeout |
+| `key` | `key`, `action` (`tap` default, `press`, `release`) | Drives a keyboard key |
+| `ui_activate` | `target` | Presses a UI element, as a click would |
+| `ui_list` | `name` (optional) | Lists UI elements; with `name`, saves `<name>.json` |
+| `camera_teleport` | `position: [x, y, z]` | Moves the camera to a world position |
+| `camera_look_at` | `target: [x, y, z]` | Turns the camera toward a world position |
+| `screenshot` | `name` | Saves `<name>.png` of the primary window |
+| `quit` | | Exits successfully |
+
+Conditions for `wait_until`:
+
+| `is` | Fields | Holds when |
+|---|---|---|
+| `world_ready` | | The initial region has loaded and meshed (`LoadingPlugin` required) |
+| `ui_visible` | `target` | A visible UI element matches the target |
+| `ui_hidden` | `target` | No visible UI element matches the target |
+
+Rules worth knowing:
+
+- **Steps that act take one frame.** After `key`, `ui_activate`,
+  `camera_teleport`, `camera_look_at` and `ui_list` the next step runs on the
+  following frame. A `screenshot` step waits until the file is written.
+- **Wait for effects, do not guess.** A key press takes effect over the next
+  frames (state transitions, UI spawn, layout). Use `wait_until` with
+  `ui_visible` before a screenshot or a click instead of a fixed
+  `wait_frames`.
+- **A failed step stops the script.** The app exits with a non-zero status
+  (see the note on `main` above) and `report.json` says which step failed and
+  why.
+- **File names** in `screenshot` and `ui_list` may contain letters, digits,
+  `-`, `_` and `.` only, so a script cannot write outside the output directory.
+- **Key names** are `KeyCode` names (`"KeyW"`, `"Digit1"`, `"Escape"`,
+  `"ArrowUp"`, `"F3"`) or short forms (`"W"`, `"1"`, `"Esc"`, `"Up"`,
+  `"Shift"`, `"Ctrl"`, `"Space"`, `"Enter"`, `"Tab"`).
+
+## Finding UI elements
+
+A `target` selects an element by any of:
+
+- `text`: the visible text. For a button, the text of its children.
+- `id`: the element's `AutomationId`.
+- `entity`: the number reported by `ui_list`.
+
+All the fields that are set must match. `ui_activate` needs exactly one
+visible, interactive match; if several elements share a text (for example the
+`<` and `>` arrows of the settings menu), it fails and says how many matched.
+Use an `id` or the `entity` number from `ui_list` in that case.
+
+Text is the weakest handle: a relabeled button breaks the script. Tag your own
+UI with `AutomationId`, which is always available (no feature needed) and does
+nothing by itself:
+
+```rust
+commands.spawn((Button, Text::new("Start"), AutomationId::new("main_menu.start")));
+```
+
+The framework's own menus are not tagged yet, so they are found by text.
+
+`ui_list` reports, for every button, text node and tagged node:
+
+```json
+{
+  "entity": 4294966123,
+  "id": null,
+  "kind": "button",
+  "text": "Resume",
+  "interactive": true,
+  "visible": true,
+  "rect": { "x": 500.0, "y": 321.0, "width": 280.0, "height": 52.0 }
+}
+```
+
+`rect` is in logical pixels from the top-left corner of the window.
+
+## Remote control
+
+`with_remote(port)` serves the [Bevy Remote Protocol] over HTTP on
+`127.0.0.1` only. The endpoint is never bound to another interface, and it is
+not started unless the game asked for it. Besides Bevy's built-in methods it
+has three of its own:
+
+| Method | Params | Result |
+|---|---|---|
+| `voxel.status` | none | `frame`, script progress, pending screenshots, last error |
+| `voxel.ui_list` | none | The same list as the `ui_list` step |
+| `voxel.run` | One step, or an array of steps | `{ "queued": n, "frame": f }` |
+
+```sh
+curl -s -X POST http://127.0.0.1:15702 \
+    -d '{"jsonrpc":"2.0","id":1,"method":"voxel.run","params":{"do":"key","key":"Escape"}}'
+```
+
+Steps sent with `voxel.run` are applied on the next frame. `wait_frames` and
+`wait_until` are rejected: a client waits by polling `voxel.status` and
+comparing `frame`. A step that fails does not exit the app; its message
+appears in `last_error`.
+
+Bevy's own methods (`world.query`, `world.get_components`, …) work for types
+registered for reflection, which covers Bevy's components such as `Transform`.
+The framework's own components are not reflected, so use the `voxel.*` methods
+for those.
+
+[Bevy Remote Protocol]: https://docs.rs/bevy_remote
+
+## What the plugin touches
+
+The plugin writes only: Bevy's keyboard input, the `Interaction` of the UI
+element being pressed, the camera's `Transform` and, when present, the
+framework's `ViewerPosition` so terrain streams around a teleported camera. It
+reads `WorldLoadingState` for `world_ready`. It does not change the behavior of
+any other plugin.
+
+## Limits
+
+- Screenshots need a real window and GPU. They do not work on a machine
+  without a display.
+- Player movement keys only act while the window is focused and the cursor is
+  captured, as in normal play. A window started by a script is often not
+  focused, so move the camera with `camera_teleport` instead of holding `W`.
+- There is one script per run and no branching. Use the remote endpoint for
+  anything conditional.
+- Mouse movement and clicks at screen coordinates are not simulated.

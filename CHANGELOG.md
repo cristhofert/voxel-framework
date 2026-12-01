@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-01
+
+### Added
+
+- `automation` cargo feature (off by default) with `AutomationPlugin`
+  (Convenience): scripted test steps, screenshots and remote control, so a
+  running game can be driven and inspected without a person at the keyboard.
+  - The plugin is inert unless added with `AutomationPlugin::enabled(config)`.
+    The framework never enables it from arguments or the environment; a game
+    exposes its own flag. `AutomationPlugin::disabled()` adds nothing.
+  - `AutomationScript` / `AutomationStep`: a JSON array of steps
+    (`wait_frames`, `wait_until`, `key`, `ui_activate`, `ui_list`,
+    `camera_teleport`, `camera_look_at`, `screenshot`, `quit`), with
+    `AutomationCondition` (`world_ready`, `ui_visible`, `ui_hidden`),
+    `UiTarget` (text, id or entity) and `KeyAction`. A failed step stops the
+    script, writes `report.json` and exits with an error status.
+  - `AutomationConfig::with_remote(port)` serves the Bevy Remote Protocol on
+    `127.0.0.1` only, with the extra methods `voxel.status`, `voxel.ui_list`
+    and `voxel.run`.
+  - Output (screenshots, UI lists, the report) goes to `./automation` by
+    default.
+- `AutomationId` component, available without the feature: a stable name a
+  game can attach to its UI elements so scripts do not depend on visible text.
+- `examples/basic_world` accepts `--automation <script.json>` and
+  `--automation-remote <port>` when built with the feature, and
+  `examples/automation/pause_menu.json` is a sample script.
+
 ## [0.12.4] - 2026-11-30
 
 ### Added

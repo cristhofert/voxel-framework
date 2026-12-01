@@ -4,6 +4,14 @@
 //! `RollMode::Snap`; the library default is `RollMode::Continuous`) / mouse look.
 //! Escape — pause menu  |  Left click — lock cursor.
 //!
+//! Built with `--features automation`, the example also accepts two flags of
+//! its own (the framework never reads the command line):
+//!   --automation <script.json>   run the steps in the file, then exit
+//!   --automation-remote <port>   serve the remote endpoint on 127.0.0.1
+//! For example:
+//!   cargo run --example basic_world --features automation -- \
+//!       --automation examples/automation/pause_menu.json
+//!
 //! Textures (32×32 PNGs from assets/basic_world/textures/):
 //!   Layer 0 — Air placeholder (grey, programmatically generated)
 //!   Layer 1 — Rock         → stone.png
@@ -58,7 +66,49 @@ fn load_world_config(default_name: &str) -> WorldConfig {
         })
 }
 
-fn main() {
+/// Value that follows `flag` on the command line, if the flag is present.
+fn flag_value(flag: &str) -> Option<String> {
+    let args: Vec<String> = std::env::args().collect();
+    args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
+}
+
+/// Builds the automation plugin from this example's own `--automation` and
+/// `--automation-remote` flags. Without either flag the plugin is disabled and
+/// adds nothing to the app.
+#[cfg(feature = "automation")]
+fn automation_plugin() -> AutomationPlugin {
+    let script = flag_value("--automation");
+    let remote = flag_value("--automation-remote");
+    if script.is_none() && remote.is_none() {
+        return AutomationPlugin::disabled();
+    }
+
+    let mut config = AutomationConfig::default();
+    if let Some(path) = script {
+        config = config.with_script_file(&path).unwrap_or_else(|error| {
+            eprintln!("{error}");
+            std::process::exit(2);
+        });
+    }
+    if let Some(port) = remote {
+        let port = port.parse().unwrap_or_else(|_| {
+            eprintln!("--automation-remote needs a port number, got '{port}'");
+            std::process::exit(2);
+        });
+        config = config.with_remote(port);
+    }
+    AutomationPlugin::enabled(config)
+}
+
+/// Returns the app's exit status so a failed automation script ends the
+/// process with a non-zero code.
+fn main() -> AppExit {
+    #[cfg(not(feature = "automation"))]
+    if flag_value("--automation").is_some() || flag_value("--automation-remote").is_some() {
+        eprintln!("automation flags need the example built with `--features automation`");
+        std::process::exit(2);
+    }
+
     let mut world_config = load_world_config("basic_world");
     let generator = world_config.build_asteroid_generator();
     let spawn_pos = Vec3::from_array(world_config.spawn_position);
@@ -115,8 +165,8 @@ fn main() {
         sfx_config.volume = saved.sfx_volume;
     }
 
-    App::new()
-        .add_plugins(DefaultPlugins)
+    let mut app = App::new();
+    app.add_plugins(DefaultPlugins)
         .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
         .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
         .add_plugins(PersistencePlugin::<DefaultVoxel>::with_world(
@@ -139,8 +189,12 @@ fn main() {
         .add_systems(
             Update,
             (play_sfx, assemble_texture_array, handle_save_settings),
-        )
-        .run();
+        );
+
+    #[cfg(feature = "automation")]
+    app.add_plugins(automation_plugin());
+
+    app.run()
 }
 
 /// Persists current in-memory settings (FOV, volume, render distance, sensitivity)
