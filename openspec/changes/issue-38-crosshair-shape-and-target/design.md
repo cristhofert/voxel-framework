@@ -83,13 +83,12 @@ unchanged through re-exports.
 
 ## Known limits
 
-- The classic cross is kept as it was, including how its arms are positioned:
-  absolutely, with offsets from the edges of the full-screen root. Reading
-  that layout, and an existing screenshot of `basic_world` taken with the
-  automation feature, suggest the arms are drawn near the screen corners
-  rather than around the center. This change does not alter that, because
-  defaults must reproduce the current output; it should be handled as its own
-  fix. Styled shapes, including `CrosshairShape::Cross`, are centered.
+- The classic cross used to be positioned with offsets from the edges of the
+  full-screen root, which drew its arms at the screen corners instead of
+  around the center (confirmed with an automation screenshot of
+  `basic_world`). It now uses the same centered square as
+  `CrosshairShape::Cross`, with the measures of `CrosshairConfig`, which is
+  what that resource always documented. This is a visible fix.
 - `CrosshairConfig` is still read only when the classic cross is (re)built: at
   startup, and when the styles switch back to it.
 - `visible: false` at startup means no root exists, so styles and state have

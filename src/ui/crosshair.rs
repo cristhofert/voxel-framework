@@ -356,63 +356,34 @@ fn diamond_layout(size: f32, thickness: f32) -> (f32, f32) {
     (side, border)
 }
 
-/// The four arms the crosshair has always drawn, positioned exactly as before
-/// styles existed.
+/// The classic four-arm cross from [`CrosshairConfig`], centered on screen.
+///
+/// The arms hang from one square that the root centers. The square carries no
+/// [`CrosshairNode`], so the classic cross is still the root plus four arms.
 fn spawn_classic_cross(root: &mut ChildSpawnerCommands, c: &CrosshairConfig) {
-    let color = Color::srgba(c.color[0], c.color[1], c.color[2], c.color[3]);
-
-    // Left arm
-    root.spawn((
-        CrosshairNode,
-        Node {
-            position_type: PositionType::Absolute,
-            width: Val::Px(c.size),
-            height: Val::Px(c.thickness),
-            right: Val::Px(c.gap + c.size / 2.0 + c.size / 2.0),
-            top: Val::Px(-c.thickness / 2.0),
-            ..default()
-        },
-        BackgroundColor(color),
-    ));
-    // Right arm
-    root.spawn((
-        CrosshairNode,
-        Node {
-            position_type: PositionType::Absolute,
-            width: Val::Px(c.size),
-            height: Val::Px(c.thickness),
-            left: Val::Px(c.gap + c.size / 2.0 - c.size / 2.0),
-            top: Val::Px(-c.thickness / 2.0),
-            ..default()
-        },
-        BackgroundColor(color),
-    ));
-    // Top arm
-    root.spawn((
-        CrosshairNode,
-        Node {
-            position_type: PositionType::Absolute,
-            width: Val::Px(c.thickness),
-            height: Val::Px(c.size),
-            left: Val::Px(-c.thickness / 2.0),
-            bottom: Val::Px(c.gap + c.size / 2.0 - c.size / 2.0),
-            ..default()
-        },
-        BackgroundColor(color),
-    ));
-    // Bottom arm
-    root.spawn((
-        CrosshairNode,
-        Node {
-            position_type: PositionType::Absolute,
-            width: Val::Px(c.thickness),
-            height: Val::Px(c.size),
-            left: Val::Px(-c.thickness / 2.0),
-            top: Val::Px(c.gap + c.size / 2.0 - c.size / 2.0),
-            ..default()
-        },
-        BackgroundColor(color),
-    ));
+    let color = crosshair_color(c.color);
+    let (extent, arms) = cross_layout(c.size, c.gap, c.thickness);
+    root.spawn(Node {
+        width: Val::Px(extent),
+        height: Val::Px(extent),
+        ..default()
+    })
+    .with_children(|cross| {
+        for [left, top, width, height] in arms {
+            cross.spawn((
+                CrosshairNode,
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(left),
+                    top: Val::Px(top),
+                    width: Val::Px(width),
+                    height: Val::Px(height),
+                    ..default()
+                },
+                BackgroundColor(color),
+            ));
+        }
+    });
 }
 
 /// Spawns one styled shape as a single child of the root, which centers it.
@@ -815,6 +786,39 @@ mod tests {
     }
 
     #[test]
+    fn classic_cross_is_laid_out_inside_a_centered_square() {
+        let mut app = app_with(CrosshairStyles::default());
+        app.update();
+
+        // The root is full screen and centers its children, so the arms must
+        // hang from one square child, not from the root's own edges.
+        let root = root(&mut app);
+        let squares = children_of(&app, root);
+        assert_eq!(squares.len(), 1);
+        let config = CrosshairConfig::default();
+        let side = 2.0 * (config.gap + config.size);
+        let square = app.world().get::<Node>(squares[0]).unwrap();
+        assert_eq!(square.width, Val::Px(side));
+        assert_eq!(square.height, Val::Px(side));
+
+        let arms = children_of(&app, squares[0]);
+        assert_eq!(arms.len(), 4);
+        for arm in arms {
+            let node = app.world().get::<Node>(arm).unwrap();
+            let (Val::Px(left), Val::Px(top), Val::Px(width), Val::Px(height)) =
+                (node.left, node.top, node.width, node.height)
+            else {
+                panic!("arm is not positioned in pixels: {node:?}");
+            };
+            assert!(left >= 0.0 && top >= 0.0);
+            assert!(left + width <= side && top + height <= side);
+        }
+
+        // Root plus four arms, as before; the square is not a marked node.
+        assert_eq!(node_count(&mut app), 5);
+    }
+
+    #[test]
     fn resolve_picks_the_style_for_the_state() {
         let dot = CrosshairStyle::dot(4.0);
         let diamond = CrosshairStyle::diamond(18.0);
@@ -916,21 +920,23 @@ mod tests {
         app.update();
 
         let root = root(&mut app);
-        let arms = children_of(&app, root);
+        let square = children_of(&app, root);
+        assert_eq!(square.len(), 1);
+        let arms = children_of(&app, square[0]);
         assert_eq!(node_count(&mut app), 5);
         assert_eq!(arms.len(), 4);
 
-        // The arms are positioned as before styles existed.
+        // The arms sit in a 48 px square around the center.
         let left = app.world().get::<Node>(arms[0]).unwrap();
         assert_eq!(left.width, Val::Px(20.0));
         assert_eq!(left.height, Val::Px(2.0));
-        assert_eq!(left.right, Val::Px(24.0));
-        assert_eq!(left.top, Val::Px(-1.0));
+        assert_eq!(left.left, Val::Px(0.0));
+        assert_eq!(left.top, Val::Px(23.0));
         let bottom = app.world().get::<Node>(arms[3]).unwrap();
         assert_eq!(bottom.width, Val::Px(2.0));
         assert_eq!(bottom.height, Val::Px(20.0));
-        assert_eq!(bottom.left, Val::Px(-1.0));
-        assert_eq!(bottom.top, Val::Px(4.0));
+        assert_eq!(bottom.left, Val::Px(23.0));
+        assert_eq!(bottom.top, Val::Px(28.0));
         assert_eq!(
             app.world().get::<BackgroundColor>(arms[0]).unwrap().0,
             Color::srgba(1.0, 1.0, 1.0, 1.0)
@@ -940,7 +946,8 @@ mod tests {
         app.update();
 
         // Nothing to switch to: the same entities stay.
-        assert_eq!(children_of(&app, root), arms);
+        assert_eq!(children_of(&app, root), square);
+        assert_eq!(children_of(&app, square[0]), arms);
         assert_eq!(node_count(&mut app), 5);
     }
 
@@ -1025,7 +1032,7 @@ mod tests {
         });
         app.update();
         let root = root(&mut app);
-        assert_eq!(children_of(&app, root).len(), 4);
+        assert_eq!(children_of(&app, root).len(), 1);
         assert_eq!(node_count(&mut app), 5);
 
         set_target(&mut app, CrosshairTarget::Targeting);
@@ -1050,7 +1057,7 @@ mod tests {
         set_target(&mut app, CrosshairTarget::Idle);
         app.update();
 
-        assert_eq!(children_of(&app, root).len(), 4);
+        assert_eq!(children_of(&app, root).len(), 1);
         assert_eq!(node_count(&mut app), 5);
     }
 

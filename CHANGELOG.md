@@ -10,8 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Crosshair shapes and an in-reach state for `CrosshairPlugin`, as new
-  resources next to `CrosshairConfig`. Their defaults keep the previous
-  crosshair: the four-arm cross from `CrosshairConfig`, in every state.
+  resources next to `CrosshairConfig`. Their defaults keep the four-arm
+  cross from `CrosshairConfig`, in every state.
   - `CrosshairShape`: `Cross`, `Dot`, `Diamond` (outline) or
     `Image(Handle<Image>)`.
   - `CrosshairStyle`: `shape`, `color`, `size`, `gap` and `thickness`, with
@@ -28,6 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `CrosshairTarget` from a `Camera3d` raycast with `crosshair_target_system`.
     A voxel counts when it is within `CrosshairReach::max_distance` (default
     `6.0`) and `ToolStats::tool_level` satisfies its `mining_level`.
+
+### Fixed
+
+- The default crosshair is drawn at the center of the screen. Its four arms
+  were positioned from the edges of the full-screen root and appeared at the
+  screen corners. The cross has the measures `CrosshairConfig` documents:
+  `2 * (gap + size)` wide, with `gap` clear pixels on each side of the center.
 
 - `HotbarSlotStyle` resource for `HotbarUiPlugin`: `border_width`,
   `border_color`, `selected_border_width`, `selected_border_color` and
