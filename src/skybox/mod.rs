@@ -2,13 +2,18 @@
 //!
 //! # Modes
 //!
-//! Two display modes are available through [`SkyboxMode`]:
+//! Three display modes are available through [`SkyboxMode`]:
 //!
 //! * **`Starfield`** (default) — spawns a procedural field of unlit cube-shaped
 //!   stars distributed on a large sphere using a golden-angle sunflower spiral.
 //!   The background clear color is set to black automatically.
 //! * **`Color`** — sets the Bevy [`ClearColor`] to a solid color and spawns no
 //!   geometry.  Use this for day-sky tints or minimalist environments.
+//! * **`Static`** — an author-defined sky: a background color plus layers of
+//!   unlit figures, each layer with its own shape, count, size range, weighted
+//!   colors, placement and optional brightness variation.  See
+//!   [`StaticSkyConfig`].  The layout comes from the pure functions
+//!   [`generate_sky_layer`] and [`generate_sky_layout`].
 //!
 //! # Render pipeline integration
 //!
@@ -43,6 +48,15 @@
 //! ```
 
 use bevy::prelude::*;
+use bevy::transform::TransformSystems;
+
+mod static_sky;
+
+pub use static_sky::{
+    SkyFigure, SkyFollowViewer, SkyLayer, SkyOrientation, SkyPlacement, SkyRange, SkyRegion,
+    SkyShape, SkyTwinkle, StaticSkyConfig, generate_sky_layer, generate_sky_layout,
+    pick_weighted_index, sky_brightness, sky_diamond_mesh, sky_twinkle_timing,
+};
 
 // ─── Starfield configuration ──────────────────────────────────────────────────
 
@@ -108,6 +122,14 @@ pub enum SkyboxMode {
     /// baked into a single color, or any environment where star geometry is
     /// not needed.
     Color(Color),
+    /// Render an author-defined static sky: [`ClearColor`] is set to
+    /// [`StaticSkyConfig::background`] and every [`SkyLayer`] is spawned as
+    /// unlit figures under one [`SkyboxRoot`].
+    ///
+    /// With no layers this is a plain colored sky, like
+    /// [`SkyboxMode::Color`]. [`StaticSkyConfig::from_starfield`] gives the
+    /// equivalent of [`SkyboxMode::Starfield`] as a starting point.
+    Static(StaticSkyConfig),
     // Note: an HDR cubemap / asset mode is intentionally omitted here because
     // it requires the "bevy_asset" and image features which this crate does not
     // enable by default.
@@ -147,9 +169,10 @@ pub struct SkyboxConfig {
 
 /// Marker component attached to the skybox root entity.
 ///
-/// When [`SkyboxMode::Starfield`] is active, all star mesh entities are
-/// parented to a single entity carrying this component.  Query for `SkyboxRoot`
-/// to locate or despawn the entire starfield in one operation.
+/// When [`SkyboxMode::Starfield`] or [`SkyboxMode::Static`] is active, all
+/// star or figure mesh entities are parented to a single entity carrying this
+/// component.  Query for `SkyboxRoot` to locate or despawn the entire sky
+/// geometry in one operation.
 #[derive(Component)]
 pub struct SkyboxRoot;
 
@@ -169,6 +192,10 @@ fn setup_skybox_system(
         }
         SkyboxMode::Color(color) => {
             commands.insert_resource(ClearColor(*color));
+        }
+        SkyboxMode::Static(cfg) => {
+            commands.insert_resource(ClearColor(cfg.background));
+            static_sky::spawn_static_sky(&mut commands, &mut meshes, &mut materials, cfg);
         }
     }
 }
@@ -228,8 +255,13 @@ fn spawn_starfield(
 ///   white stars).  Insert a pre-populated instance before adding this plugin
 ///   to override the defaults.
 /// * A `Startup` system that reads [`SkyboxConfig`] and either spawns the
-///   procedural starfield geometry or sets [`ClearColor`], depending on
-///   [`SkyboxMode`].
+///   procedural starfield geometry, sets [`ClearColor`], or spawns the
+///   author-defined static sky, depending on [`SkyboxMode`].
+/// * Two systems used only by [`SkyboxMode::Static`]: one in `PostUpdate`
+///   that keeps [`SkyFollowViewer`] roots centered on
+///   [`ViewerPosition`](crate::world::ViewerPosition), and one in `Update`
+///   that applies [`SkyTwinkle`] brightness.  Both do nothing in the other
+///   modes.
 ///
 /// # Examples
 ///
@@ -250,6 +282,15 @@ impl Plugin for SkyboxPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SkyboxConfig>();
         app.add_systems(Startup, setup_skybox_system);
+        app.add_systems(
+            Update,
+            static_sky::animate_static_sky_system
+                .run_if(resource_exists::<static_sky::SkyTwinkleMaterials>),
+        );
+        app.add_systems(
+            PostUpdate,
+            static_sky::follow_viewer_system.before(TransformSystems::Propagate),
+        );
     }
 }
 

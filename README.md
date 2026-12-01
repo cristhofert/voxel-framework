@@ -1278,6 +1278,77 @@ style falls back: `idle: None` keeps the classic cross and `targeting: None`
 shows the idle look. Styled shapes are centered on the screen; a state without
 a style keeps the classic cross exactly as `CrosshairConfig` draws it.
 
+## Static Sky
+
+`SkyboxMode::Static` describes a sky with no day cycle: a background color and
+any number of layers of unlit figures. The framework decides nothing about the
+look; every color, shape, size, count and timing is a value in
+`StaticSkyConfig`. The default mode is still the starfield.
+
+```rust
+use bevy::prelude::*;
+use voxel_framework::prelude::*;
+
+fn sky() -> SkyboxConfig {
+    SkyboxConfig {
+        mode: SkyboxMode::Static(StaticSkyConfig {
+            background: Color::srgb(0.02, 0.02, 0.05),
+            seed: 7,
+            layers: vec![
+                SkyLayer {
+                    shape: SkyShape::Quad,
+                    count: 600,
+                    size: SkyRange::new(1.0, 3.0),
+                    colors: vec![(Color::WHITE, 3.0), (Color::srgb(1.0, 0.8, 0.6), 1.0)],
+                    placement: SkyPlacement::Scattered,
+                    animation: Some(SkyTwinkle {
+                        amplitude: 0.4,
+                        period: SkyRange::new(4.0, 9.0),
+                        groups: 8,
+                    }),
+                    ..default()
+                },
+                SkyLayer {
+                    shape: SkyShape::Diamond,
+                    count: 12,
+                    size: SkyRange::fixed(20.0),
+                    region: SkyRegion::band(0.2, 0.6),
+                    ..default()
+                },
+            ],
+            ..default()
+        }),
+    }
+}
+```
+
+Insert the resource before adding `SkyboxPlugin` (or `VoxelPlugin`, which
+includes it).
+
+| `SkyLayer` field | Default | Meaning |
+|---|---|---|
+| `shape` | `SkyShape::Cube` | `Cube`, `Quad`, `Diamond` (octahedron) or `Mesh(handle)`; meshes are unit-sized and scaled by the figure size |
+| `count` | `0` | Number of figures |
+| `size` | `1.0` | A value or a `SkyRange`, picked per figure |
+| `colors` | empty (white) | `(Color, weight)` pairs, picked per figure |
+| `placement` | `SkyPlacement::Even` | `Even` golden-angle spiral or seeded `Scattered` |
+| `region` | full sphere | `SkyRegion::full()`, `band(min, max)` or `cap(center, half_angle)`, in radians |
+| `orientation` | `SkyOrientation::FaceCenter` | `FaceCenter` turns local `+Z` to the sky center; `WorldAligned` keeps the world axes |
+| `animation` | `None` | `SkyTwinkle`: brightness varies between `1 - amplitude` and `1` |
+
+`StaticSkyConfig` also has `radius` (default `900.0`, keep it below the camera
+far plane), `seed`, and `follow_viewer` (default `true`), which keeps the sky
+centered on `ViewerPosition` so figures stay at a fixed distance.
+`StaticSkyConfig::from_starfield(&StarfieldConfig::default())` gives the
+starfield as a one-layer static sky to extend.
+
+The layout comes from pure functions, `generate_sky_layer` and
+`generate_sky_layout`, so the same configuration always gives the same sky and
+a game can inspect or test it without a window. Animated layers use one
+material per color and group, not per figure. The sky is built once at
+startup, `world.toml` cannot describe it, and `DayCyclePlugin` overrides the
+background color when both are active.
+
 ## Pickup Notifications
 
 With `items`, `PickupNotificationPlugin<I>` (part of `UiPlugin` for

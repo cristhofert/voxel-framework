@@ -127,6 +127,11 @@ pub use crate::automation::{
 };
 
 // Skybox
+pub use crate::skybox::{
+    SkyFigure, SkyFollowViewer, SkyLayer, SkyOrientation, SkyPlacement, SkyRange, SkyRegion,
+    SkyShape, SkyTwinkle, StaticSkyConfig, generate_sky_layer, generate_sky_layout,
+    pick_weighted_index, sky_brightness, sky_diamond_mesh, sky_twinkle_timing,
+};
 pub use crate::skybox::{SkyboxConfig, SkyboxMode, SkyboxPlugin, StarfieldConfig};
 
 // Items system
