@@ -156,6 +156,10 @@ pub use crate::ui::{
     LoadingScreenConfig, LoadingScreenPlugin, LoadingScreenTheme, PauseMenuConfig, PauseMenuPlugin,
     PauseMenuState, PauseMenuTheme, SaveSettingsRequest, UiPlugin,
 };
+pub use crate::ui::{
+    CrosshairReach, CrosshairShape, CrosshairStyle, CrosshairStyles, CrosshairSystems,
+    CrosshairTarget, CrosshairTargetPlugin, crosshair_target_system,
+};
 #[cfg(feature = "items")]
 pub use crate::ui::{
     HotbarContentPlugin, HotbarPickupPulse, HotbarSlotStyle, HotbarUiConfig, HotbarUiPlugin,
