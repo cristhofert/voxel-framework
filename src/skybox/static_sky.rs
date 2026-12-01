@@ -1134,9 +1134,11 @@ mod tests {
             ..scattered(10)
         };
         assert_eq!(layer.group_count(), 1);
-        assert!(generate_sky_layer(&layer, 0, 0, 900.0)
-            .iter()
-            .all(|f| f.group == 0));
+        assert!(
+            generate_sky_layer(&layer, 0, 0, 900.0)
+                .iter()
+                .all(|f| f.group == 0)
+        );
     }
 
     #[test]
@@ -1226,7 +1228,10 @@ mod tests {
             .world_mut()
             .spawn((SkyboxRoot, SkyFollowViewer, Transform::default()))
             .id();
-        let fixed = app.world_mut().spawn((SkyboxRoot, Transform::default())).id();
+        let fixed = app
+            .world_mut()
+            .spawn((SkyboxRoot, Transform::default()))
+            .id();
         app.update();
         assert_eq!(
             app.world().get::<Transform>(following).unwrap().translation,
