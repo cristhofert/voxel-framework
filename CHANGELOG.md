@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `MiningOverlayPlugin` (Default Implementation, opt-in, not part of the
+  bundles): draws a staged progress overlay on the voxel being mined, as its
+  own entity with its own mesh and material. It only reads `MiningState`;
+  `tick_mining` and `stop_mining` are unchanged, and so are the chunk mesh and
+  the chunk material.
+  - `MiningOverlayConfig`: `visible` (default `true`), `stages` (default
+    empty, so nothing is drawn until the game supplies materials), `mesh`
+    (default `None`: a cube one voxel wide) and `scale` (default `1.002`).
+  - `MiningOverlayStage`: a `StandardMaterial` handle and an optional mesh
+    per stage.
+  - `MiningOverlay` component on the overlay entity (`chunk_coord`, `local`,
+    `stage`) and the `MiningOverlaySystems` set (`PostUpdate`).
+  - `mining_overlay_stage(progress, stage_count)` and
+    `mining_overlay_transform(chunk_coord, local, scale)` pure functions, and
+    the `update_mining_overlay` system.
+
 - Custom material sets and per-asteroid composition for `AsteroidGenerator`
   (#42). The generator is now `AsteroidGenerator<V = DefaultVoxel>` and
   implements `ChunkGenerator<V>` for any `V: VoxelType`.

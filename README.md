@@ -308,6 +308,7 @@ framework features.
 | `world/occlusion` | `OcclusionPlugin`, `is_chunk_occluded` — hides chunks fully enclosed by solid neighbors |
 | `world/collision` | Sphere and capsule collision detection and resolution against solid voxels |
 | `world/mining` | `MiningPlugin`, `MiningConfig`, `MiningState`, `tick_mining`, `stop_mining`, `VoxelBroken`, `MiningProgress` |
+| `world/mining_overlay` | Optional `MiningOverlayPlugin`, `MiningOverlayConfig`, `MiningOverlayStage`, `mining_overlay_stage` |
 | `world/placement` | `PlacementPlugin`, `PlacementConfig`, `PlacementState`, `try_place_voxel`, `tick_placement`, `VoxelPlaced` |
 | `world/loading` | `LoadingPlugin`, `LoadingProgress`, `WorldReady`, `WorldLoadingState` |
 | `render` | Shared `StandardMaterial` for vertex-colored chunks, `RenderPlugin` |
@@ -966,6 +967,53 @@ Override break time via `MiningConfig`:
 ```rust
 app.insert_resource(MiningConfig { break_time: 2.0 });
 ```
+
+### Mining progress overlay
+
+`MiningOverlayPlugin` is an optional Default Implementation plugin that shows
+how far along the targeted voxel is. It is not part of `VoxelCorePlugin` or
+`VoxelPlugin`. It reads `MiningState` in `PostUpdate` and keeps one overlay
+entity (`MiningOverlay`) on the voxel while it is mined; the entity is moved
+when the target changes and despawned when mining stops or the voxel breaks.
+The chunk mesh and the chunk material are not involved.
+
+The framework ships no artwork: the game supplies one `StandardMaterial` per
+damage stage. With no stages (the default) nothing is drawn.
+
+```rust
+fn setup_overlay(
+    mut config: ResMut<MiningOverlayConfig>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    config.stages = [0.15, 0.3, 0.45]
+        .into_iter()
+        .map(|alpha| {
+            MiningOverlayStage::new(materials.add(StandardMaterial {
+                base_color: Color::srgba(0.0, 0.0, 0.0, alpha),
+                alpha_mode: AlphaMode::Blend,
+                unlit: true,
+                ..default()
+            }))
+        })
+        .collect();
+}
+
+app.add_plugins(MiningOverlayPlugin)
+    .add_systems(Startup, setup_overlay);
+```
+
+| `MiningOverlayConfig` field | Default | Meaning |
+|---|---|---|
+| `visible` | `true` | `false` removes the overlay |
+| `stages` | empty | Stages from least to most damaged; progress is split evenly across them |
+| `mesh` | `None` | Mesh shared by the stages; `None` is a cube one voxel wide |
+| `scale` | `1.002` | Uniform scale that keeps the overlay just outside the voxel faces |
+
+A stage can carry its own mesh (`MiningOverlayStage::with_mesh`).
+`mining_overlay_stage(progress, stage_count)` is the pure mapping the plugin
+uses, in case a game wants the same stages for sound or UI. To add components
+to the overlay entity (a render layer, a shadow setting), query
+`Added<MiningOverlay>`.
 
 ### Placement
 
