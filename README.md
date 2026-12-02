@@ -300,6 +300,7 @@ framework features.
 | `ui::hud` | Author-defined `HudRegistry`, `HudValueSet`, retained presentations, and explicit `VoxelHudPlugin` |
 | `chunk` | `Chunk<V>` flat-array storage, `ChunkCoord`, constants, coordinate utilities, and binary persistence |
 | `noise` | Seed-based value noise, FBM, and `hash3` — no external noise crates |
+| `particles` | `AmbientParticlesPlugin`: sparse unlit particles kept around the viewer |
 | `generator` | `ChunkGenerator<V>` trait, `GeneratorPlugin`, and `GeneratorResource` |
 | `generator::asteroid` | `AsteroidGenerator` with FBM surface deformation and mineral veins |
 | `mesh` | Greedy meshing (`generate_chunk_mesh`, `generate_chunk_mesh_with_neighbors`), `MeshPlugin`, LOD computation |
@@ -1285,6 +1286,15 @@ any number of layers of unlit figures. The framework decides nothing about the
 look; every color, shape, size, count and timing is a value in
 `StaticSkyConfig`. The default mode is still the starfield.
 
+## Ambient Particles
+
+`AmbientParticlesPlugin` (Default Implementation, not part of any bundle)
+keeps a pool of small unlit particles in a sphere around `ViewerPosition`.
+They have no gravity and no lifetime: each one rests at a fixed place in the
+world, so the field streams past when the viewer moves. A particle that leaves
+the volume is recycled on the opposite side, and particles shrink to nothing
+near the surface of the sphere so recycling does not pop.
+
 ```rust
 use bevy::prelude::*;
 use voxel_framework::prelude::*;
@@ -1348,6 +1358,42 @@ a game can inspect or test it without a window. Animated layers use one
 material per color and group, not per figure. The sky is built once at
 startup, `world.toml` cannot describe it, and `DayCyclePlugin` overrides the
 background color when both are active.
+
+App::new()
+    .add_plugins(DefaultPlugins)
+    .insert_resource(AmbientParticlesConfig {
+        count: 200,
+        volume_radius: 30.0,
+        size_range: (0.02, 0.06),
+        color: Color::srgb(0.8, 0.85, 1.0),
+        shape: AmbientParticleShape::Sphere,
+        ..Default::default()
+    })
+    .add_plugins(AmbientParticlesPlugin)
+    .run();
+```
+
+| Field | Meaning | Default |
+|---|---|---|
+| `enabled` | Show particles; `false` empties the pool | `true` |
+| `count` | Pooled entities, spread over the cube that bounds the volume (a little over half are inside the sphere at once) | `96` |
+| `volume_radius` | Radius of the visible sphere around the viewer | `24.0` |
+| `size_range` | Smallest and largest particle size | `(0.03, 0.08)` |
+| `color` | Base color of the shared unlit material; alpha below 1 blends | white |
+| `shape` | `Cube`, `Sphere` or `Custom(Handle<Mesh>)` (unit-size mesh) | `Cube` |
+| `edge_fade` | Fraction of the radius over which particles shrink at the edge | `0.25` |
+| `drift_speed` | Speed of each particle along its own fixed direction | `0.0` |
+| `seed` | Seed of the particle field | `0` |
+
+All particles share one mesh and one material (`AmbientParticleAssets`); sizes
+are applied through each entity's `Transform`. The config can be changed at
+runtime. The systems run in `PostUpdate` in the `AmbientParticleSystems` set,
+so a `ViewerPosition` written in `Update` is used in the same frame. The game
+must keep `ViewerPosition` updated; the framework never discovers a camera.
+
+Placement is a pure function, `ambient_particle_state(index, viewer,
+elapsed_secs, &config)`, which a game can call to test or preview a
+configuration without a window.
 
 ## Pickup Notifications
 

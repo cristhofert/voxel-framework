@@ -159,6 +159,7 @@ pub mod mesh;
 #[cfg(feature = "mobs")]
 pub mod mobs;
 pub mod noise;
+pub mod particles;
 pub mod player;
 pub mod plugin_category;
 pub mod prelude;

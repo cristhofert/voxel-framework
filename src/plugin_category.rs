@@ -33,6 +33,7 @@ use crate::items::{DropVisualPlugin, DropsPlugin, HotbarPlugin, ItemType};
 use crate::mesh::MeshPlugin;
 #[cfg(feature = "mobs")]
 use crate::mobs::{MobPlugin, MobSpawnerPlugin};
+use crate::particles::AmbientParticlesPlugin;
 use crate::player::PlayerPlugin;
 use crate::player::effects::{StatusEffect, StatusEffectsPlugin};
 use crate::render::RenderPlugin;
@@ -167,6 +168,9 @@ impl<E: StatusEffect> GameplayPlugin for StatusEffectsPlugin<E> {}
 
 impl VoxelFrameworkPlugin for FragmentPlugin {}
 impl DefaultImplementationPlugin for FragmentPlugin {}
+
+impl VoxelFrameworkPlugin for AmbientParticlesPlugin {}
+impl DefaultImplementationPlugin for AmbientParticlesPlugin {}
 
 impl VoxelFrameworkPlugin for SkyboxPlugin {}
 impl DefaultImplementationPlugin for SkyboxPlugin {}
