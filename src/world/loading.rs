@@ -11,9 +11,11 @@
 //!
 //! A chunk is considered **loaded** when it is registered in [`ChunkManager`]
 //! via [`ChunkManager::register`] — meaning voxel data has been generated
-//! **and** the renderable mesh entity has been spawned. The total number of
-//! chunks expected in the initial load sphere is computed once from
-//! `load_distance` using `count_chunks_in_sphere`.
+//! **and** the renderable mesh entity has been spawned. The chunks that count
+//! are the ones the streaming system requests: those whose center is within
+//! `load_distance` of the [`ViewerPosition`]. The total is counted from the
+//! viewer's position each frame, so it follows a viewer that moves while the
+//! world loads.
 //!
 //! # Event flow
 //!
@@ -54,11 +56,11 @@
 
 use bevy::prelude::*;
 
-use crate::chunk::{CHUNK_SIZE, VOXEL_SIZE};
 use crate::generator::GeneratorSystems;
 use crate::mesh::{MeshSystems, PendingChunkMeshes};
 
-use super::ChunkManager;
+use super::systems::chunks_in_load_range;
+use super::{ChunkManager, ViewerPosition};
 
 // ─── Messages ────────────────────────────────────────────────────────────────
 
@@ -68,10 +70,12 @@ use super::ChunkManager;
 /// moment the world starts until [`WorldReady`] fires. Once [`WorldReady`] has
 /// been emitted, this message is no longer written.
 ///
-/// - `loaded` — number of chunks currently registered in [`ChunkManager`].
-/// - `total` — expected chunk count for the full load sphere (computed once
-///   from `load_distance` on the first frame).
-/// - `progress` — `loaded / total`, clamped to `[0.0, 1.0]`.
+/// - `total` — number of chunks in the load range: those whose center is
+///   within `load_distance` of the [`ViewerPosition`] this frame. It can change
+///   a little between frames if the viewer moves while the world loads.
+/// - `loaded` — how many of those chunks are registered in [`ChunkManager`].
+///   It never exceeds `total`; chunks loaded outside the range are not counted.
+/// - `progress` — `loaded / total`, in `[0.0, 1.0]`.
 ///
 /// # Example
 ///
@@ -136,8 +140,8 @@ pub struct WorldReady;
 /// Inserted by [`LoadingPlugin`] via `init_resource`. [`loading_progress_system`]
 /// reads and mutates this resource each frame:
 ///
-/// - `expected` is computed once on the first frame from [`ChunkManager::load_distance`]
-///   and cached here to avoid recomputing it every tick.
+/// - `expected` is the number of chunks in the load range around the viewer,
+///   updated every frame until the world is ready.
 /// - `ready` is set to `true` after [`WorldReady`] fires, turning the system
 ///   into a no-op for the remainder of the session.
 ///
@@ -147,30 +151,12 @@ pub struct WorldReady;
 pub struct WorldLoadingState {
     /// Set to `true` after [`WorldReady`] has been emitted.
     pub ready: bool,
-    /// Total chunks expected in the initial load sphere (computed once).
+    /// Chunks in the load range around the viewer, as of the last frame before
+    /// the world became ready.
     pub expected: u32,
 }
 
 // ─── Helpers (pure, testable) ─────────────────────────────────────────────────
-
-/// Returns the number of chunk coords within a cubic grid of `[-r, r]^3` that
-/// also fall inside the sphere of radius `r` (measured in chunk units).
-pub(crate) fn count_chunks_in_sphere(radius_in_chunks: i32) -> u32 {
-    let r = radius_in_chunks;
-    let mut count = 0u32;
-    for dx in -r..=r {
-        for dy in -r..=r {
-            for dz in -r..=r {
-                // Use squared distance to stay in integer arithmetic.
-                let dist_sq = dx * dx + dy * dy + dz * dz;
-                if dist_sq <= r * r {
-                    count += 1;
-                }
-            }
-        }
-    }
-    count
-}
 
 /// Computes the loading progress fraction given `loaded` and `expected` counts.
 /// Returns 0.0 when `expected` is 0 to avoid division by zero.
@@ -190,33 +176,34 @@ pub(crate) fn compute_progress(loaded: u32, expected: u32) -> f32 {
 /// chunks completed in the current frame are already counted before progress
 /// is computed.
 ///
-/// On the first invocation, the expected chunk count is derived from
-/// [`ChunkManager::load_distance`] and cached in [`WorldLoadingState::expected`].
-/// Subsequent frames skip this computation and go straight to the progress
-/// check.
+/// Each frame it counts the chunks in the load range around the
+/// [`ViewerPosition`] (the same chunks [`streaming_system`](super::streaming_system)
+/// requests) and how many of them are loaded, and stores the first count in
+/// [`WorldLoadingState::expected`].
 ///
 /// Once [`WorldLoadingState::ready`] is `true` (set after [`WorldReady`]
 /// fires), the system returns immediately without writing any messages.
 pub fn loading_progress_system(
     manager: Res<ChunkManager>,
+    viewer: Res<ViewerPosition>,
     mut loading_state: ResMut<WorldLoadingState>,
     mut progress_writer: MessageWriter<LoadingProgress>,
     mut ready_writer: MessageWriter<WorldReady>,
     pending_meshes: Option<Res<PendingChunkMeshes>>,
 ) {
-    // Compute the expected chunk count once.
-    if loading_state.expected == 0 {
-        let radius_in_chunks =
-            (manager.load_distance / (CHUNK_SIZE as f32 * VOXEL_SIZE)).ceil() as i32;
-        loading_state.expected = count_chunks_in_sphere(radius_in_chunks);
-    }
-
     if loading_state.ready {
         return;
     }
 
-    let loaded = manager.loaded_count() as u32;
-    let expected = loading_state.expected;
+    let mut expected = 0u32;
+    let mut loaded = 0u32;
+    for coord in chunks_in_load_range(viewer.position, manager.load_distance) {
+        expected += 1;
+        if manager.is_loaded(coord) {
+            loaded += 1;
+        }
+    }
+    loading_state.expected = expected;
     let progress = compute_progress(loaded, expected);
 
     progress_writer.write(LoadingProgress {
@@ -231,7 +218,8 @@ pub fn loading_progress_system(
     let meshing_done =
         pending_meshes.is_none_or(|pending| pending.is_empty() || pending.is_stalled());
 
-    if progress >= 1.0 && meshing_done {
+    // An empty load range has nothing to wait for.
+    if loaded >= expected && meshing_done {
         ready_writer.write(WorldReady);
         loading_state.ready = true;
     }
@@ -289,6 +277,7 @@ impl Plugin for LoadingPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chunk::CHUNK_SIZE;
 
     #[test]
     fn test_loading_progress_zero_when_nothing_loaded() {
@@ -329,6 +318,9 @@ mod tests {
         let entity = world.spawn_empty().id();
         manager.register(IVec3::ZERO, entity);
         world.insert_resource(manager);
+        world.insert_resource(ViewerPosition {
+            position: Vec3::splat(CHUNK_SIZE as f32 * 0.5),
+        });
         world.init_resource::<WorldLoadingState>();
         world.init_resource::<Messages<LoadingProgress>>();
         world.init_resource::<Messages<WorldReady>>();
@@ -343,6 +335,107 @@ mod tests {
 
     fn ready_count(world: &World) -> usize {
         world.resource::<Messages<WorldReady>>().len()
+    }
+
+    /// World with a 40-unit load range around `viewer` and nothing loaded.
+    fn world_with_viewer(viewer: Vec3) -> World {
+        let mut world = World::new();
+        world.insert_resource(ChunkManager::new(40.0, 80.0));
+        world.insert_resource(ViewerPosition { position: viewer });
+        world.init_resource::<WorldLoadingState>();
+        world.init_resource::<Messages<LoadingProgress>>();
+        world.init_resource::<Messages<WorldReady>>();
+        world
+    }
+
+    fn register(world: &mut World, coord: IVec3) {
+        let entity = world.spawn_empty().id();
+        world.resource_mut::<ChunkManager>().register(coord, entity);
+    }
+
+    fn last_progress(world: &World) -> LoadingProgress {
+        world
+            .resource::<Messages<LoadingProgress>>()
+            .iter_current_update_messages()
+            .last()
+            .cloned()
+            .expect("a progress message")
+    }
+
+    #[test]
+    fn total_is_the_number_of_chunks_streaming_requests() {
+        // The viewer sits on a chunk corner, where a lattice estimate is off.
+        for viewer in [
+            Vec3::ZERO,
+            Vec3::new(8.0, 8.0, 8.0),
+            Vec3::new(3.0, 15.0, -70.5),
+        ] {
+            let mut world = world_with_viewer(viewer);
+            let in_range: Vec<IVec3> = chunks_in_load_range(viewer, 40.0).collect();
+            assert!(!in_range.is_empty());
+            for &coord in &in_range {
+                register(&mut world, coord);
+            }
+
+            run_loading(&mut world);
+
+            let progress = last_progress(&world);
+            assert_eq!(progress.total as usize, in_range.len());
+            assert_eq!(progress.loaded, progress.total);
+            assert_eq!(progress.progress, 1.0);
+            assert_eq!(ready_count(&world), 1);
+        }
+    }
+
+    #[test]
+    fn an_empty_load_range_is_ready_at_once() {
+        // On a chunk corner the nearest centers are farther than 1 unit away.
+        let mut world = world_with_viewer(Vec3::ZERO);
+        world.insert_resource(ChunkManager::new(1.0, 2.0));
+
+        run_loading(&mut world);
+
+        let progress = last_progress(&world);
+        assert_eq!((progress.loaded, progress.total), (0, 0));
+        assert_eq!(ready_count(&world), 1);
+    }
+
+    #[test]
+    fn loaded_never_exceeds_total() {
+        let viewer = Vec3::ZERO;
+        let mut world = world_with_viewer(viewer);
+        for coord in chunks_in_load_range(viewer, 40.0).collect::<Vec<_>>() {
+            register(&mut world, coord);
+        }
+        // Chunks outside the load range, as left behind by a moving viewer.
+        for x in 50..60 {
+            register(&mut world, IVec3::new(x, 0, 0));
+        }
+
+        run_loading(&mut world);
+
+        let progress = last_progress(&world);
+        assert_eq!(progress.loaded, progress.total);
+    }
+
+    #[test]
+    fn chunks_outside_the_load_range_do_not_complete_the_load() {
+        let viewer = Vec3::ZERO;
+        let mut world = world_with_viewer(viewer);
+        let in_range: Vec<IVec3> = chunks_in_load_range(viewer, 40.0).collect();
+        for &coord in &in_range[1..] {
+            register(&mut world, coord);
+        }
+        for x in 50..60 {
+            register(&mut world, IVec3::new(x, 0, 0));
+        }
+
+        run_loading(&mut world);
+
+        let progress = last_progress(&world);
+        assert_eq!(progress.loaded + 1, progress.total);
+        assert!(progress.progress < 1.0);
+        assert_eq!(ready_count(&world), 0, "one chunk in range is missing");
     }
 
     #[test]
@@ -382,14 +475,13 @@ mod tests {
         use crate::mesh::chunk_mesh_system;
         use crate::render::material::ChunkMaterialHandle;
         use crate::voxel::DefaultVoxel;
-        use crate::world::{ChunkModified, ViewerPosition};
+        use crate::world::ChunkModified;
 
         // MeshPlugin-like setup with no chunk material: nothing can be meshed.
         let mut world = fully_loaded_world();
         world.init_resource::<Messages<ChunkModified>>();
         world.init_resource::<crate::mesh::PendingNeighborRemesh>();
         world.init_resource::<PendingChunkMeshes>();
-        world.init_resource::<ViewerPosition>();
         world.init_resource::<Assets<Mesh>>();
         world.init_resource::<ChunkMaterialHandle>();
         world.write_message(ChunkModified(IVec3::ZERO));
@@ -414,7 +506,10 @@ mod tests {
         let mut app = App::new();
         app.add_message::<ChunkModified>();
         app.add_message::<ChunkUnloadRequest>();
-        app.init_resource::<ViewerPosition>();
+        // The viewer is at the center of chunk (0, 0, 0), the only one in range.
+        app.insert_resource(ViewerPosition {
+            position: Vec3::splat(CHUNK_SIZE as f32 * 0.5),
+        });
         app.init_resource::<Assets<Mesh>>();
         let mut materials = Assets::<StandardMaterial>::default();
         let standard = materials.add(StandardMaterial::default());
@@ -453,23 +548,5 @@ mod tests {
         // loaded can exceed expected briefly; progress is clamped to 1.0.
         let progress = compute_progress(110, 100);
         assert_eq!(progress, 1.0);
-    }
-
-    #[test]
-    fn test_count_chunks_in_sphere_radius_zero() {
-        // Radius 0 → only the origin chunk.
-        assert_eq!(count_chunks_in_sphere(0), 1);
-    }
-
-    #[test]
-    fn test_count_chunks_in_sphere_radius_one() {
-        // Radius 1 → 7 chunks (origin + 6 face-adjacent).
-        assert_eq!(count_chunks_in_sphere(1), 7);
-    }
-
-    #[test]
-    fn test_count_chunks_in_sphere_positive_count() {
-        // Any positive radius should yield a positive chunk count.
-        assert!(count_chunks_in_sphere(5) > 0);
     }
 }

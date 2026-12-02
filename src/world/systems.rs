@@ -87,6 +87,30 @@ pub struct ViewerPosition {
 
 // ─── streaming_system ────────────────────────────────────────────────────────
 
+/// The chunks [`streaming_system`] keeps loaded around a viewer: every chunk
+/// whose center is within `load_distance` world units of `viewer`.
+///
+/// This is the single definition of the load range. The loading screen counts
+/// the same chunks, so its total always matches what streaming requests.
+pub(crate) fn chunks_in_load_range(
+    viewer: Vec3,
+    load_distance: f32,
+) -> impl Iterator<Item = ChunkCoord> {
+    let chunk_size_f = CHUNK_SIZE as f32;
+    let radius = (load_distance / chunk_size_f).ceil() as i32;
+    let origin = (viewer / chunk_size_f).floor().as_ivec3();
+
+    (-radius..=radius).flat_map(move |dx| {
+        (-radius..=radius).flat_map(move |dy| {
+            (-radius..=radius).filter_map(move |dz| {
+                let coord: ChunkCoord = origin + IVec3::new(dx, dy, dz);
+                let center = coord.as_vec3() * chunk_size_f + Vec3::splat(chunk_size_f * 0.5);
+                (center.distance(viewer) <= load_distance).then_some(coord)
+            })
+        })
+    })
+}
+
 /// Drives chunk load and unload decisions based on [`ViewerPosition`].
 ///
 /// Scheduled in [`Update`] by [`super::WorldPlugin`]. Each frame this system:
@@ -115,34 +139,12 @@ pub fn streaming_system(
     crate::profile_span!("voxel::world::streaming");
     let chunk_size_f = CHUNK_SIZE as f32;
 
-    // Viewer position expressed in chunk-grid units (fractional).
-    let viewer_chunk_f = viewer.position / chunk_size_f;
-
     // ── Emit load requests ────────────────────────────────────────────────
 
-    let load_radius_chunks = (manager.load_distance / chunk_size_f).ceil() as i32;
-
-    for dx in -load_radius_chunks..=load_radius_chunks {
-        for dy in -load_radius_chunks..=load_radius_chunks {
-            for dz in -load_radius_chunks..=load_radius_chunks {
-                let coord: ChunkCoord = IVec3::new(
-                    viewer_chunk_f.x.floor() as i32 + dx,
-                    viewer_chunk_f.y.floor() as i32 + dy,
-                    viewer_chunk_f.z.floor() as i32 + dz,
-                );
-
-                // World-space center of this chunk.
-                let center = coord.as_vec3() * chunk_size_f + Vec3::splat(chunk_size_f * 0.5);
-                let dist = center.distance(viewer.position);
-
-                if dist <= manager.load_distance
-                    && !manager.is_loaded(coord)
-                    && !manager.is_pending(coord)
-                {
-                    manager.mark_pending(coord);
-                    load_writer.write(ChunkLoadRequest(coord));
-                }
-            }
+    for coord in chunks_in_load_range(viewer.position, manager.load_distance) {
+        if !manager.is_loaded(coord) && !manager.is_pending(coord) {
+            manager.mark_pending(coord);
+            load_writer.write(ChunkLoadRequest(coord));
         }
     }
 

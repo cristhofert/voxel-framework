@@ -204,6 +204,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `PitchedSfxRequest` message. With the filter off and no pitched requests,
   playback is the same as before.
 
+### Fixed
+
+- The loading counter could show more chunks loaded than the total (for
+  example "4180/4169 chunks"), and `WorldReady` could fire while chunks in the
+  load range were still missing. `LoadingProgress::total` was an estimate that
+  did not match the chunks the streaming system requests. Both now come from
+  one definition of the load range: `total` is the number of chunks whose
+  center is within `load_distance` of the viewer, and `loaded` counts only
+  those chunks, so it never exceeds `total`. `total` follows the viewer if it
+  moves while the world loads. An empty load range is ready at once.
+
 ## [0.13.0] - 2026-12-01
 
 ### Added
