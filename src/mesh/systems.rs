@@ -581,7 +581,9 @@ pub fn terrain_materials_changed_system(
     manager: Res<ChunkManager>,
     mut pending: ResMut<PendingNeighborRemesh>,
 ) {
-    if !terrain.is_some_and(|terrain| terrain.is_changed()) {
+    // A registry that was just created has nothing to rebuild: chunks meshed
+    // from now on read it directly.
+    if !terrain.is_some_and(|terrain| terrain.is_changed() && !terrain.is_added()) {
         return;
     }
     for section in &sections {
