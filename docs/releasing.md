@@ -32,7 +32,11 @@ creates or pushes a tag, or creates a GitHub Release.
    the exact candidate gates pass. The **Release preflight** workflow may also
    be run manually for the candidate ref with the same unprefixed version; it
    calls the local script as
-   its single source of truth. The workflow checks out without persisting GitHub
+   its single source of truth. The workflow runs the script's three parts
+   (`stable`, `msrv`, `package`) as parallel jobs, each with the runner's full
+   build parallelism; all three must pass. Locally, run the script without a
+   part to get every gate in one go (`./scripts/release-preflight.sh X.Y.Z
+   stable` and so on run a single part). The workflow checks out without persisting GitHub
    credentials and has read-only repository permissions.
 
 The validation commands use `Cargo.lock`, but the check, test, and documentation

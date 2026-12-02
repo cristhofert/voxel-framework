@@ -39,6 +39,11 @@ jobs:
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          # Only the long-lived branches save caches. Pull requests and other
+          # branches restore them but do not add their own copies, which used to
+          # fill the repository's 10 GB cache limit and evict the useful ones.
+          save-if: ${{ github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' }}
 
       # Cargo.lock is not tracked by this library; resolve once on the MSRV.
       - name: Resolve CI lockfile
@@ -81,6 +86,11 @@ jobs:
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          # Only the long-lived branches save caches. Pull requests and other
+          # branches restore them but do not add their own copies, which used to
+          # fill the repository's 10 GB cache limit and evict the useful ones.
+          save-if: ${{ github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' }}
 
       - name: Install native development dependencies
         run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libwayland-dev libudev-dev
@@ -116,6 +126,11 @@ jobs:
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          # Only the long-lived branches save caches. Pull requests and other
+          # branches restore them but do not add their own copies, which used to
+          # fill the repository's 10 GB cache limit and evict the useful ones.
+          save-if: ${{ github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' }}
 
       - name: Install native development dependencies
         run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libwayland-dev libudev-dev
@@ -146,6 +161,10 @@ jobs:
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
+          # Only the long-lived branches save caches. Pull requests and other
+          # branches restore them but do not add their own copies, which used to
+          # fill the repository's 10 GB cache limit and evict the useful ones.
+          save-if: ${{ github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' }}
           key: coverage
 
       - name: Install native development dependencies
@@ -190,6 +209,10 @@ jobs:
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
+          # Only the long-lived branches save caches. Pull requests and other
+          # branches restore them but do not add their own copies, which used to
+          # fill the repository's 10 GB cache limit and evict the useful ones.
+          save-if: ${{ github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' }}
           key: windows-inventory-persistence
 
       - name: Resolve CI lockfile
@@ -210,6 +233,11 @@ jobs:
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          # Only the long-lived branches save caches. Pull requests and other
+          # branches restore them but do not add their own copies, which used to
+          # fill the repository's 10 GB cache limit and evict the useful ones.
+          save-if: ${{ github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' }}
 
       - name: Install audio development dependencies
         run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev

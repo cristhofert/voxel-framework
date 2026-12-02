@@ -17,13 +17,23 @@ permissions:
 
 jobs:
   preflight:
-    name: Validate ${{ inputs.version }}
+    name: Validate ${{ inputs.version }} (${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    # Keep Bevy test linking within the hosted runner's memory/disk budget.
+    # A cold run takes about 20 minutes per part; the limit is a safety net.
+    timeout-minutes: 120
+    strategy:
+      # Let every part report, so one failure does not hide another.
+      fail-fast: false
+      matrix:
+        # The parts of scripts/release-preflight.sh. Each runs on its own
+        # runner, in parallel, so no single runner has to hold the stable and
+        # the MSRV builds together. A release needs all of them to pass.
+        part: [stable, msrv, package]
+    # Keep Bevy test artifacts within the hosted runner's disk budget, as the
+    # Rust CI test jobs do.
     env:
-      CARGO_BUILD_JOBS: "1"
       CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
     steps:
       - name: Checkout selected ref
         uses: actions/checkout@v4
@@ -36,6 +46,7 @@ jobs:
           components: rustfmt
 
       - name: Install Rust MSRV
+        if: matrix.part == 'msrv'
         run: rustup toolchain install 1.89.0 --profile minimal --no-self-update
 
       - name: Install native development dependencies
@@ -47,9 +58,15 @@ jobs:
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.part }}
+          # The workflow runs on a new candidate branch every time, so a cache
+          # saved here would never be restored. Do not spend storage on it.
+          save-if: false
 
       - name: Run release preflight
         shell: bash
         env:
           RELEASE_VERSION: ${{ inputs.version }}
-        run: ./scripts/release-preflight.sh "$RELEASE_VERSION"
+          RELEASE_PART: ${{ matrix.part }}
+        run: ./scripts/release-preflight.sh "$RELEASE_VERSION" "$RELEASE_PART"
