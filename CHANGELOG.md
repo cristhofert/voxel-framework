@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Baked ambient occlusion on chunk meshes was sampled on the wrong side of
+  three of the four corners of every quad, and at the wrong depth on faces
+  that look towards −X, −Y and −Z. A voxel beside a face now darkens the two
+  vertices on that edge, and a voxel diagonal to a face darkens the vertex at
+  that corner. Chunks look different (corner shading is more even); no API
+  changes.
+
 ## [0.13.0] - 2026-12-02
 
 ### Added
