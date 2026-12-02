@@ -155,6 +155,7 @@ pub mod fragments;
 pub mod generator;
 #[cfg(feature = "items")]
 pub mod items;
+pub mod lighting;
 pub mod mesh;
 #[cfg(feature = "mobs")]
 pub mod mobs;

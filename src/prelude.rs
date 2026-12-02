@@ -141,6 +141,14 @@ pub use crate::skybox::{
 };
 pub use crate::skybox::{SkyboxConfig, SkyboxMode, SkyboxPlugin, StarfieldConfig};
 
+// Lighting
+pub use crate::lighting::{
+    AmbientConfig, FillLightConfig, Headlamp, HeadlampLight, HeadlampPlugin, LightingSystems,
+    PlacedLight, PlacedLightBudget, PlacedLightSource, PlacedLights, PlacedLightsPlugin,
+    SceneFillLight, SceneLightingConfig, SceneLightingPlugin, SceneSunLight, SunConfig,
+    light_rotation, placed_light_chunk, placed_light_voxel, select_active_lights,
+};
+
 // Items system
 #[cfg(feature = "items")]
 pub use crate::items::inventory::{

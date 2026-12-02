@@ -163,6 +163,19 @@ Automation scripts are JSON files. They are a test tool, not game
 configuration, so they do not contradict the rule above that there is no JSON
 schema competing with the Rust API. See [`docs/automation.md`](./docs/automation.md).
 
+## Optional lighting
+
+`SceneLightingPlugin`, `HeadlampPlugin` and `PlacedLightsPlugin` are explicit
+Default Implementation plugins; no bundle adds them. `SceneLightingConfig`
+describes a fixed sun, a shadowless fill light and the ambient light (all
+`None` by default). `Headlamp` is a component the game puts on the entity that
+carries the spot light; the framework never looks for a player or camera.
+`PlacedLights` records point lights by voxel position and `PlacedLightBudget`
+limits how many are spawned near the `ViewerPosition`. Records outlive their
+chunk: the light entity is despawned while the chunk is unloaded and returns
+when it loads. Records are not saved and are not removed when a voxel is
+broken; the game does both. See the README "Lighting" section.
+
 ## Runtime contracts & gotchas (the things that bite)
 
 These are not obvious from the type signatures — get them wrong and it silently

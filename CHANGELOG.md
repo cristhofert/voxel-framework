@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `lighting` module with three explicit Default Implementation plugins. No
+  bundle adds them and each one does nothing until the game configures it.
+  - `SceneLightingPlugin` with the `SceneLightingConfig` resource: an optional
+    fixed `sun` (`SunConfig`: `color`, `illuminance`, `direction`,
+    `shadows_enabled`), an optional shadowless `fill` light (`FillLightConfig`:
+    `color`, `illuminance`, optional `direction`, which defaults to opposing
+    the sun) and optional `ambient` values (`AmbientConfig`: `color`,
+    `brightness`) written to `GlobalAmbientLight`. The default is all `None`.
+    The lights are tagged `SceneSunLight` and `SceneFillLight` and follow the
+    resource when it changes. `light_rotation` converts a direction into a
+    light rotation.
+  - `HeadlampPlugin` with the `Headlamp` component: a spot light child (tagged
+    `HeadlampLight`) for the entity the game marks, with `enabled`, `color`,
+    `intensity`, `range`, `radius`, `inner_angle`, `outer_angle`,
+    `shadows_enabled` and `offset`, and `Headlamp::toggle()`.
+  - `PlacedLightsPlugin` with the `PlacedLights` resource (`PlacedLight`
+    records keyed by voxel position) and `PlacedLightBudget` (`max_active`,
+    default `16`; `max_distance`, default unlimited). Only the nearest records
+    in loaded chunks have a point light entity (tagged `PlacedLightSource`).
+    A record survives its chunk being unloaded and its light returns when the
+    chunk loads again. Helpers: `placed_light_voxel`, `placed_light_chunk`,
+    `select_active_lights`.
+  - `LightingSystems` system sets (`Scene`, `Headlamp`, `Placed`) in `Update`.
+
 - `AmbientParticlesPlugin` (Default Implementation, module `particles`, not
   part of any bundle): a pool of small unlit particles kept in a sphere around
   `ViewerPosition`. They have no gravity and no lifetime; a particle that
