@@ -491,29 +491,36 @@ fn vertex_ao<V: VoxelType>(
     d_voxel: usize,
     cu_voxel: usize,
     cv_voxel: usize,
+    high_u: bool,
+    high_v: bool,
 ) -> f32 {
-    // Side1: one step back along u (wrapping_sub so underflow → usize::MAX → out-of-bounds).
-    let mut s1 = [0usize; 3];
-    s1[face.axis] = d_voxel;
-    s1[face.u_axis] = cu_voxel.wrapping_sub(1);
-    s1[face.v_axis] = cv_voxel;
-    let side1 = ao_neighbor_solid(chunk, s1);
+    // Four cells of the layer in front of the face meet at this corner. One of
+    // them is in front of the quad itself (`own`) and is known to be empty;
+    // the other three are the two sides and the diagonal. `wrapping_sub` turns
+    // an underflow into usize::MAX, which reads as out of bounds (air).
+    let (own_u, other_u) = if high_u {
+        (cu_voxel.wrapping_sub(1), cu_voxel)
+    } else {
+        (cu_voxel, cu_voxel.wrapping_sub(1))
+    };
+    let (own_v, other_v) = if high_v {
+        (cv_voxel.wrapping_sub(1), cv_voxel)
+    } else {
+        (cv_voxel, cv_voxel.wrapping_sub(1))
+    };
+    let solid_at = |u: usize, v: usize| {
+        let mut coords = [0usize; 3];
+        coords[face.axis] = d_voxel;
+        coords[face.u_axis] = u;
+        coords[face.v_axis] = v;
+        ao_neighbor_solid(chunk, coords)
+    };
 
-    // Side2: one step back along v.
-    let mut s2 = [0usize; 3];
-    s2[face.axis] = d_voxel;
-    s2[face.u_axis] = cu_voxel;
-    s2[face.v_axis] = cv_voxel.wrapping_sub(1);
-    let side2 = ao_neighbor_solid(chunk, s2);
-
-    // Corner: one step back along both u and v.
-    let mut sc = [0usize; 3];
-    sc[face.axis] = d_voxel;
-    sc[face.u_axis] = cu_voxel.wrapping_sub(1);
-    sc[face.v_axis] = cv_voxel.wrapping_sub(1);
-    let corner = ao_neighbor_solid(chunk, sc);
-
-    compute_ao(side1, side2, corner)
+    compute_ao(
+        solid_at(other_u, own_v),
+        solid_at(own_u, other_v),
+        solid_at(other_u, other_v),
+    )
 }
 
 /// Emits a single quad (4 vertices, 6 indices) for a merged rectangle.
@@ -563,13 +570,9 @@ fn emit_quad<V: VoxelType>(
     let ao_depth: usize = if face.positive {
         (d + 1) * step
     } else {
-        d * step.wrapping_sub(1) // wrapping so step=0 case yields usize::MAX → out-of-bounds
-    };
-    // Clamp out-of-bounds depth to a sentinel that ao_neighbor_solid will reject.
-    let ao_depth = if !face.positive && d == 0 {
-        usize::MAX // underflow → out-of-bounds → all AO neighbors treated as air
-    } else {
-        ao_depth
+        // At d == 0 this underflows to usize::MAX, which is out of bounds, so
+        // every AO neighbor reads as air.
+        (d * step).wrapping_sub(1)
     };
 
     let u_start = u as f32 * s;
@@ -577,25 +580,15 @@ fn emit_quad<V: VoxelType>(
     let u_end = (u + width) as f32 * s;
     let v_end = (v + height) as f32 * s;
 
-    // Voxel-space integer coords for each of the 4 corners (in u, v axes).
-    // AO is sampled in the tangent plane at the face surface:
-    //   v0: (u,       v)        → AO looks at (u-1, d_ao, v-1), etc.
-    //   v1: (u+width, v)        → AO looks at (u+width-1, d_ao, v-1), etc.
-    //   v2: (u+width, v+height) → AO looks at (u+width-1, d_ao, v+height-1), etc.
-    //   v3: (u,       v+height) → AO looks at (u-1, d_ao, v+height-1), etc.
-    //
-    // The vertex_ao helper uses wrapping_sub so corner (u,v)=(0,0) correctly
-    // treats the missing neighbors as air without a bounds check.
-    let ao_v0 = vertex_ao(chunk, face, ao_depth, u * step, v * step);
-    let ao_v1 = vertex_ao(chunk, face, ao_depth, (u + width) * step, v * step);
-    let ao_v2 = vertex_ao(
-        chunk,
-        face,
-        ao_depth,
-        (u + width) * step,
-        (v + height) * step,
-    );
-    let ao_v3 = vertex_ao(chunk, face, ao_depth, u * step, (v + height) * step);
+    // AO for each of the 4 corners, sampled in the layer in front of the face.
+    // The flags say whether the corner is at the high-u / high-v end of the
+    // quad, which tells `vertex_ao` on which side of the corner the quad lies.
+    let (u0, v0) = (u * step, v * step);
+    let (u1, v1) = ((u + width) * step, (v + height) * step);
+    let ao_v0 = vertex_ao(chunk, face, ao_depth, u0, v0, false, false);
+    let ao_v1 = vertex_ao(chunk, face, ao_depth, u1, v0, true, false);
+    let ao_v2 = vertex_ao(chunk, face, ao_depth, u1, v1, true, true);
+    let ao_v3 = vertex_ao(chunk, face, ao_depth, u0, v1, false, true);
 
     // Build the 4 corner positions in chunk-local space.
     // Corners in (u, v) order: (u_start, v_start), (u_end, v_start), (u_end, v_end), (u_start, v_end)
@@ -755,6 +748,109 @@ mod tests {
         match mesh.indices().expect("indices") {
             Indices::U32(idx) => idx.len(),
             _ => panic!("expected U32 indices"),
+        }
+    }
+
+    /// AO factors of the four vertices of the quad with this normal lying on
+    /// the plane `coordinate == plane` along the normal's axis, sorted.
+    fn quad_ao(mesh: &Mesh, normal: [f32; 3], plane: f32) -> Vec<f32> {
+        let axis = normal.iter().position(|n| *n != 0.0).expect("axis normal");
+        let Some(VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("positions");
+        };
+        let Some(VertexAttributeValues::Float32x3(normals)) =
+            mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+        else {
+            panic!("normals");
+        };
+        let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+        else {
+            panic!("colors");
+        };
+        let brightest = colors.iter().map(|c| c[0]).fold(0.0f32, f32::max);
+        let mut ao: Vec<f32> = (0..positions.len())
+            .filter(|&i| normals[i] == normal && positions[i][axis] == plane)
+            .map(|i| (colors[i][0] / brightest * 10.0).round() / 10.0)
+            .collect();
+        assert_eq!(ao.len(), 4, "expected exactly one quad on that plane");
+        ao.sort_by(f32::total_cmp);
+        ao
+    }
+
+    /// A chunk with one voxel at (5, 5, 5) and one occluder.
+    fn voxel_with_occluder(occluder: [usize; 3]) -> Chunk<DefaultVoxel> {
+        let mut chunk = Chunk::<DefaultVoxel>::new();
+        chunk.set(5, 5, 5, DefaultVoxel::Rock);
+        chunk.set(occluder[0], occluder[1], occluder[2], DefaultVoxel::Rock);
+        chunk
+    }
+
+    #[test]
+    fn a_voxel_beside_a_face_darkens_the_two_vertices_on_that_edge() {
+        // Each case: the face normal, the plane of the face of (5, 5, 5), and
+        // an occluder in the layer in front of that face, beside it.
+        let cases: [([f32; 3], f32, [usize; 3]); 12] = [
+            ([0.0, 1.0, 0.0], 6.0, [6, 6, 5]),
+            ([0.0, 1.0, 0.0], 6.0, [4, 6, 5]),
+            ([0.0, 1.0, 0.0], 6.0, [5, 6, 6]),
+            ([0.0, 1.0, 0.0], 6.0, [5, 6, 4]),
+            ([0.0, -1.0, 0.0], 5.0, [6, 4, 5]),
+            ([0.0, -1.0, 0.0], 5.0, [5, 4, 4]),
+            ([1.0, 0.0, 0.0], 6.0, [6, 6, 5]),
+            ([1.0, 0.0, 0.0], 6.0, [6, 5, 4]),
+            ([-1.0, 0.0, 0.0], 5.0, [4, 6, 5]),
+            ([-1.0, 0.0, 0.0], 5.0, [4, 5, 6]),
+            ([0.0, 0.0, 1.0], 6.0, [6, 5, 6]),
+            ([0.0, 0.0, -1.0], 5.0, [5, 4, 4]),
+        ];
+        for (normal, plane, occluder) in cases {
+            let mesh = generate_chunk_mesh(&voxel_with_occluder(occluder), 1);
+            assert_eq!(
+                quad_ao(&mesh, normal, plane),
+                vec![0.8, 0.8, 1.0, 1.0],
+                "normal {normal:?}, occluder {occluder:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_voxel_diagonal_to_a_face_darkens_only_the_vertex_at_that_corner() {
+        let cases: [([f32; 3], f32, [usize; 3]); 8] = [
+            ([0.0, 1.0, 0.0], 6.0, [4, 6, 4]),
+            ([0.0, 1.0, 0.0], 6.0, [6, 6, 4]),
+            ([0.0, 1.0, 0.0], 6.0, [6, 6, 6]),
+            ([0.0, 1.0, 0.0], 6.0, [4, 6, 6]),
+            ([0.0, -1.0, 0.0], 5.0, [6, 4, 6]),
+            ([-1.0, 0.0, 0.0], 5.0, [4, 6, 6]),
+            ([1.0, 0.0, 0.0], 6.0, [6, 4, 4]),
+            ([0.0, 0.0, -1.0], 5.0, [6, 6, 4]),
+        ];
+        for (normal, plane, occluder) in cases {
+            let mesh = generate_chunk_mesh(&voxel_with_occluder(occluder), 1);
+            assert_eq!(
+                quad_ao(&mesh, normal, plane),
+                vec![0.8, 1.0, 1.0, 1.0],
+                "normal {normal:?}, occluder {occluder:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_lone_voxel_has_no_ambient_occlusion() {
+        let mut chunk = Chunk::<DefaultVoxel>::new();
+        chunk.set(5, 5, 5, DefaultVoxel::Rock);
+        let mesh = generate_chunk_mesh(&chunk, 1);
+        for (normal, plane) in [
+            ([0.0, 1.0, 0.0], 6.0),
+            ([0.0, -1.0, 0.0], 5.0),
+            ([1.0, 0.0, 0.0], 6.0),
+            ([-1.0, 0.0, 0.0], 5.0),
+            ([0.0, 0.0, 1.0], 6.0),
+            ([0.0, 0.0, -1.0], 5.0),
+        ] {
+            assert_eq!(quad_ao(&mesh, normal, plane), vec![1.0; 4]);
         }
     }
 
