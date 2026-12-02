@@ -611,7 +611,8 @@ pub fn mesh_config_changed_system(
     manager: Res<ChunkManager>,
     mut pending: ResMut<PendingNeighborRemesh>,
 ) {
-    if config.is_some_and(|config| config.is_changed()) {
+    // A config that was just created has nothing to rebuild.
+    if config.is_some_and(|config| config.is_changed() && !config.is_added()) {
         pending
             .0
             .extend(manager.iter_loaded().map(|(coord, _entity)| coord));
