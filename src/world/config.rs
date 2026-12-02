@@ -272,13 +272,35 @@ impl WorldConfig {
     /// }
     /// ```
     pub fn build_asteroid_generator(&self) -> AsteroidGenerator {
-        AsteroidGenerator::new(AsteroidConfig {
+        AsteroidGenerator::new(self.asteroid_config())
+    }
+
+    /// Converts the `[asteroids]` configuration into the runtime
+    /// [`AsteroidConfig`], with the same conversions and defaults as
+    /// [`WorldConfig::build_asteroid_generator`].
+    ///
+    /// Use it to build an asteroid generator with a custom material set from
+    /// the `world.toml` settings:
+    ///
+    /// ```rust,no_run
+    /// use voxel_framework::generator::asteroid::{
+    ///     AsteroidClass, AsteroidGenerator, AsteroidMaterials,
+    /// };
+    /// use voxel_framework::voxel::DefaultVoxel;
+    /// use voxel_framework::world::WorldConfig;
+    ///
+    /// let config = WorldConfig::default();
+    /// let materials = AsteroidMaterials::single(AsteroidClass::new(DefaultVoxel::IronOre));
+    /// let generator = AsteroidGenerator::with_materials(config.asteroid_config(), materials);
+    /// ```
+    pub fn asteroid_config(&self) -> AsteroidConfig {
+        AsteroidConfig {
             seed: self.asteroids.seed as u32,
             asteroid_count: self.asteroids.count as usize,
             min_radius: self.asteroids.min_radius,
             max_radius: self.asteroids.max_radius,
             ..AsteroidConfig::default()
-        })
+        }
     }
 
     /// Converts [`SkyboxConfigToml`] into a [`SkyboxConfig`] runtime resource.

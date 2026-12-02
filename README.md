@@ -1685,6 +1685,46 @@ let center = chunk_center(coord);
 
 All functions use Euclidean division so negative coordinates map to the correct chunk (e.g. `world_pos.x = -1.0` maps to chunk `-1`, not `0`).
 
+## Asteroid Materials and Classes
+
+`AsteroidGenerator` is generic over the voxel palette. `AsteroidGenerator::new(config)` builds the built-in `DefaultVoxel` field (rock with rare mineral, silicon crystal and iron ore veins) and its output for a given configuration does not change. `AsteroidGenerator::with_materials(config, materials)` takes your own material set for any `V: VoxelType`:
+
+```rust
+use std::sync::Arc;
+use voxel_framework::prelude::*;
+
+let materials = AsteroidMaterials::new(vec![
+    // Common kind: stone with a metal core.
+    AsteroidClass::new(MyVoxel::Stone)
+        .with_weight(3.0)
+        .with_mineral(
+            AsteroidMineral::new(MyVoxel::Metal, 0.10, 100)
+                .with_placement(MineralPlacement::RadialBand { min: 0.0, max: 0.5 }),
+        ),
+    // Rarer kind: small asteroids made of ice with scattered crystals.
+    AsteroidClass::new(MyVoxel::Ice)
+        .with_mineral(AsteroidMineral::new(MyVoxel::Crystal, 0.35, 200))
+        .with_radius_range(10.0, 20.0),
+])
+.with_origin_class(0);
+
+let generator = AsteroidGenerator::with_materials(AsteroidConfig::default(), materials);
+
+app.add_plugins(GeneratorPlugin::<MyVoxel>::new())
+   .insert_resource(GeneratorResource::<MyVoxel> {
+       generator: Arc::new(generator),
+   });
+```
+
+- **`AsteroidClass<V>`** is a kind of asteroid: `weight` (relative likelihood), `base` (the voxel used where no mineral matches), `minerals` and an optional `radius_range`. Each asteroid gets one class, chosen from the seed, so the same configuration and materials always give the same field.
+- **`AsteroidMineral<V>`** is one rule: `voxel`, `threshold`, `seed_offset`, `noise_frequency` and `placement`. Each rule samples its own noise field in `[-1, 1]` and claims the voxel where the sample exceeds `threshold`, so a higher threshold is a rarer mineral. Rules are tried in order and the first match wins. Give each rule of a class a different `seed_offset`.
+- **`MineralPlacement`** limits a rule by depth: `Anywhere`, or `RadialBand { min, max }` in fractions of the asteroid radius (`0.0` center, `1.0` nominal surface).
+- **`AsteroidMaterials::origin_class`** forces the class of the asteroid at the world origin, for a spawn asteroid of a known kind. `AsteroidGenerator::asteroid_class(index)` reports the class assigned to each asteroid.
+
+Asteroid positions depend only on `AsteroidConfig`; a class's `radius_range` changes sizes, not positions. `WorldConfig::asteroid_config()` gives the `AsteroidConfig` built from `world.toml` for use with `with_materials`. The material set is owned data inside the generator, so it follows the generator rule: nothing is read from the Bevy `World` on the worker threads.
+
+Chunks that were never modified are generated again on load, so changing the materials of an existing world changes those chunks. Keep a world's materials stable, or start a new world.
+
 ## Implementing a Custom Voxel Type
 
 ```rust

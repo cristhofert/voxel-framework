@@ -58,6 +58,10 @@ pub use crate::mesh::{
 };
 
 // Generator
+pub use crate::generator::asteroid::{
+    AsteroidClass, AsteroidMaterials, AsteroidMineral, DEFAULT_MINERAL_NOISE_FREQUENCY,
+    MineralPlacement,
+};
 pub use crate::generator::asteroid::{AsteroidConfig, AsteroidGenerator, MineralFrequencies};
 pub use crate::generator::terrain::{TerrainConfig, TerrainGenerator};
 pub use crate::generator::{
