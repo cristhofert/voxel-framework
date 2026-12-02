@@ -217,7 +217,8 @@ impl PendingChunkMeshes {
 /// 2. Fetches its [`Chunk<V>`] component.
 /// 3. Computes the LOD level from the viewer distance using [`compute_lod`].
 /// 4. Builds a [`ChunkNeighbors`] struct from the six adjacent chunks.
-/// 5. Runs [`generate_chunk_mesh_with_neighbors`] at the step size for that LOD level.
+/// 5. Runs the neighbor-aware greedy mesher
+///    ([`generate_chunk_material_meshes`](super::generate_chunk_material_meshes)) at the step size for that LOD level.
 /// 6. **Update path** — if the entity already has a `Mesh3d` handle, replaces
 ///    the mesh asset data in-place and updates the [`ChunkLod`] component.
 /// 7. **First-time path** — otherwise, allocates a new handle and inserts
