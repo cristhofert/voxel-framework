@@ -7,215 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- `MiningOverlayPlugin` (Default Implementation, opt-in, not part of the
-  bundles): draws a staged progress overlay on the voxel being mined, as its
-  own entity with its own mesh and material. It only reads `MiningState`;
-  `tick_mining` and `stop_mining` are unchanged, and so are the chunk mesh and
-  the chunk material.
-  - `MiningOverlayConfig`: `visible` (default `true`), `stages` (default
-    empty, so nothing is drawn until the game supplies materials), `mesh`
-    (default `None`: a cube one voxel wide) and `scale` (default `1.002`).
-  - `MiningOverlayStage`: a `StandardMaterial` handle and an optional mesh
-    per stage.
-  - `MiningOverlay` component on the overlay entity (`chunk_coord`, `local`,
-    `stage`) and the `MiningOverlaySystems` set (`PostUpdate`).
-  - `mining_overlay_stage(progress, stage_count)` and
-    `mining_overlay_transform(chunk_coord, local, scale)` pure functions, and
-    the `update_mining_overlay` system.
-
-- Custom material sets and per-asteroid composition for `AsteroidGenerator`
-  (#42). The generator is now `AsteroidGenerator<V = DefaultVoxel>` and
-  implements `ChunkGenerator<V>` for any `V: VoxelType`.
-  `AsteroidGenerator::new(config)` is unchanged and, for a given
-  configuration, generates the same chunks as before.
-  - `AsteroidGenerator::with_materials(config, materials)`: builds the field
-    from an `AsteroidMaterials<V>` set.
-  - `AsteroidClass<V>`: a kind of asteroid with `weight`, `base`, `minerals`
-    and optional `radius_range`. Each asteroid gets one class, chosen from the
-    seed in proportion to the weights.
-  - `AsteroidMineral<V>`: one ordered rule with `voxel`, `threshold`,
-    `seed_offset`, `noise_frequency` (default
-    `DEFAULT_MINERAL_NOISE_FREQUENCY`) and `placement`.
-  - `MineralPlacement`: `Anywhere` (default) or `RadialBand { min, max }` in
-    fractions of the asteroid radius.
-  - `AsteroidMaterials<V>`: `classes` and optional `origin_class` to force the
-    class of the asteroid at the origin. The `DefaultVoxel` defaults of
-    `AsteroidMaterials` and `AsteroidClass` are the built-in distribution.
-  - `AsteroidGenerator::materials()` and `asteroid_class(index)` accessors,
-    and `WorldConfig::asteroid_config()` to reuse the `world.toml` asteroid
-    settings with a custom material set.
-
-- `lighting` module with three explicit Default Implementation plugins. No
-  bundle adds them and each one does nothing until the game configures it.
-  - `SceneLightingPlugin` with the `SceneLightingConfig` resource: an optional
-    fixed `sun` (`SunConfig`: `color`, `illuminance`, `direction`,
-    `shadows_enabled`), an optional shadowless `fill` light (`FillLightConfig`:
-    `color`, `illuminance`, optional `direction`, which defaults to opposing
-    the sun) and optional `ambient` values (`AmbientConfig`: `color`,
-    `brightness`) written to `GlobalAmbientLight`. The default is all `None`.
-    The lights are tagged `SceneSunLight` and `SceneFillLight` and follow the
-    resource when it changes. `light_rotation` converts a direction into a
-    light rotation.
-  - `HeadlampPlugin` with the `Headlamp` component: a spot light child (tagged
-    `HeadlampLight`) for the entity the game marks, with `enabled`, `color`,
-    `intensity`, `range`, `radius`, `inner_angle`, `outer_angle`,
-    `shadows_enabled` and `offset`, and `Headlamp::toggle()`.
-  - `PlacedLightsPlugin` with the `PlacedLights` resource (`PlacedLight`
-    records keyed by voxel position) and `PlacedLightBudget` (`max_active`,
-    default `16`; `max_distance`, default unlimited). Only the nearest records
-    in loaded chunks have a point light entity (tagged `PlacedLightSource`).
-    A record survives its chunk being unloaded and its light returns when the
-    chunk loads again. Helpers: `placed_light_voxel`, `placed_light_chunk`,
-    `select_active_lights`.
-  - `LightingSystems` system sets (`Scene`, `Headlamp`, `Placed`) in `Update`.
-
-- `AmbientParticlesPlugin` (Default Implementation, module `particles`, not
-  part of any bundle): a pool of small unlit particles kept in a sphere around
-  `ViewerPosition`. They have no gravity and no lifetime; a particle that
-  leaves the volume is recycled on the opposite side, so the field streams
-  past a moving viewer.
-  - `AmbientParticlesConfig`: `enabled` (true), `count` (96), `volume_radius`
-    (24), `size_range` ((0.03, 0.08)), `color` (white), `shape`
-    (`AmbientParticleShape`: `Cube`, `Sphere` or `Custom(Handle<Mesh>)`),
-    `edge_fade` (0.25), `drift_speed` (0) and `seed` (0). Runtime changes are
-    applied on the next frame.
-  - `AmbientParticle` marker component, `AmbientParticleAssets` (the shared
-    mesh and material handles) and the `AmbientParticleSystems` set in
-    `PostUpdate`.
-  - `ambient_particle_state` and `ambient_particle_size`: the placement rule
-    as pure, deterministic functions, with `AmbientParticleState` as result.
-
-- `SkyboxMode::Static(StaticSkyConfig)`: an author-defined static sky made of
-  a background color and layers of unlit figures. The default mode is still
-  the starfield, and the `Starfield` and `Color` modes are unchanged.
-  - `StaticSkyConfig`: `background`, `radius` (default `900.0`), `seed`,
-    `follow_viewer` (default `true`: the sky stays centered on
-    `ViewerPosition`) and `layers`; `StaticSkyConfig::color` and
-    `StaticSkyConfig::from_starfield`.
-  - `SkyLayer`: `shape` (`SkyShape::Cube`, `Quad`, `Diamond` or a game
-    `Mesh` handle), `count`, `size` (`SkyRange`), weighted `colors`,
-    `placement` (`SkyPlacement::Even` or `Scattered`), `region` (`SkyRegion`:
-    full sphere, band or cap), `orientation` (`SkyOrientation`) and optional
-    `animation` (`SkyTwinkle`: amplitude, period range, groups).
-  - Pure, deterministic layout functions seeded with `noise::hash3`:
-    `generate_sky_layer`, `generate_sky_layout`, `pick_weighted_index`,
-    `sky_twinkle_timing`, `sky_brightness`, and `sky_diamond_mesh`.
-  - `SkyFollowViewer` marker for a `SkyboxRoot` that follows the viewer.
-
-### Changed
-
-- `SkyboxMode` has a new variant; an exhaustive `match` on it in a game needs
-  an arm for `Static`.
-
-- Camera response to movement for `PlayerPlugin<V>` (#32): the
-  `CameraResponseConfig` resource with `enabled` (default `true`),
-  `fov_boost_degrees`, `lean_degrees`, `smoothing_seconds` (all default `0.0`)
-  and `reference_speed` (default `None`, meaning `Player::speed`). The field
-  of view widens with speed and the camera leans toward sideways movement. The
-  default is neutral: the camera's `Transform` and `Projection` are not
-  touched until a game sets an amount.
-  - The boost composes with the field of view held by the `Projection`; a
-    value written by something else (the settings menu) becomes the new base.
-  - The lean is removed before `player_look` and applied after collision, so
-    the player's own orientation, movement axes, collision capsule and snap
-    roll are unaffected.
-  - While the pause menu is open, or with `enabled: false`, the camera is back
-    at its base field of view and orientation.
-  - `CameraResponse` component (inserted on the player when the response is
-    first active) with `fov_boost_radians()`, `lean_radians()` and
-    `base_fov_radians()`.
-  - Systems `camera_response_restore` and `camera_response_apply`, in
-    `PlayerSystems`, public for games that register the player systems by
-    hand.
-
-- Crosshair shapes and an in-reach state for `CrosshairPlugin`, as new
-  resources next to `CrosshairConfig`. Their defaults keep the four-arm
-  cross from `CrosshairConfig`, in every state.
-  - `CrosshairShape`: `Cross`, `Dot`, `Diamond` (outline) or
-    `Image(Handle<Image>)`.
-  - `CrosshairStyle`: `shape`, `color`, `size`, `gap` and `thickness`, with
-    the `dot`, `diamond` and `image` constructors.
-  - `CrosshairStyles`: an optional `idle` and an optional `targeting` style.
-    `None` for `idle` draws the cross from `CrosshairConfig`; `None` for
-    `targeting` shows the idle look. The crosshair is redrawn when the
-    resource or the state changes.
-  - `CrosshairTarget` resource: `Idle` (default) or `Targeting`. The game
-    publishes it, and any system can read it.
-  - `CrosshairSystems`: `Publish` and `Render` sets in `Update`, so a state
-    written in `Publish` is drawn in the same frame.
-  - `CrosshairTargetPlugin<V>`, opt-in and not part of `UiPlugin`: publishes
-    `CrosshairTarget` from a `Camera3d` raycast with `crosshair_target_system`.
-    A voxel counts when it is within `CrosshairReach::max_distance` (default
-    `6.0`) and `ToolStats::tool_level` satisfies its `mining_level`.
-- `UiFonts { display, text }` resource: the fonts of the text drawn by
-  `LoadingScreenPlugin` (title: `display`), `VoxelHudPlugin`,
-  `HotbarContentPlugin<I>` and `PickupNotificationPlugin<I>` (`text`). Each of
-  those plugins initializes it with two default handles, so with no font
-  configured every text keeps the engine default font. A change to the
-  resource at runtime is applied to the text already on screen. The struct is
-  `#[non_exhaustive]`; build it with `UiFonts::new(display, text)` or
-  `UiFonts::uniform(font)`. It is a separate resource so existing
-  `LoadingScreenConfig`, `PickupNotificationConfig`, `HotbarUiConfig`,
-  `HudTheme` and `HudStyleOverride` literals keep compiling. The pause menu
-  keeps its fonts in `PauseMenuConfig`.
-- `HudElementDefinition::font(handle)` and `font_override()`: a font for one
-  retained HUD element, which takes precedence over `UiFonts::text`. The
-  handle is not serialized and is not part of `HudElementSnapshot`.
-
-### Fixed
-
-- The default crosshair is drawn at the center of the screen. Its four arms
-  were positioned from the edges of the full-screen root and appeared at the
-  screen corners. The cross has the measures `CrosshairConfig` documents:
-  `2 * (gap + size)` wide, with `gap` clear pixels on each side of the center.
-
-- `HotbarSlotStyle` resource for `HotbarUiPlugin`: `border_width`,
-  `border_color`, `selected_border_width`, `selected_border_color` and
-  `empty_slot_alpha`. The defaults are the values that used to be hardcoded
-  (2 px, `[0.6, 0.6, 0.6, 0.6]`, no fading), so nothing changes until a game
-  inserts its own style. Empty slots are only known, and so only faded, when
-  `HotbarContentPlugin<I>` is added; the selected slot is never faded. The
-  style is a separate resource so existing `HotbarUiConfig { .. }` literals
-  keep compiling.
-- `HotbarPickupPulse { scale, duration }` resource for
-  `HotbarContentPlugin<I>`: an optional brief scale pulse on the hotbar slot
-  that received an item reported by `ItemPickedUp<I>`. Disabled by default;
-  the pulse is visual only and does not move the row layout.
-  `HotbarContentPlugin<I>` now registers the `ItemPickedUp<I>` message.
-
-- `PitchedSfxRequest` message: a sound-effect request with a playback-speed
-  multiplier (`PitchedSfxRequest::new(event, pitch)`, `.at(position)`).
-  `SfxPlugin` and `DefaultAudioPlugin` register it and `DefaultAudioPlugin`
-  plays it like an `SfxRequest` for the same event, at that speed. Invalid
-  values (NaN, infinite, zero, negative) play at normal speed; others are
-  clamped to `0.1..=8.0`. `SfxRequest` is unchanged.
-- `SfxFilter` resource: a global low-pass filter for the sound effects played
-  by `DefaultAudioPlugin`, off by default. Set `low_pass_hz` to muffle sounds
-  and back to `None` to stop. The filter is chosen when a sound starts; sounds
-  started while it is on follow later cutoff changes. Invalid cutoffs mean "no
-  filter". It needs Bevy's `AudioPlugin` and `AssetPlugin`. No dependency was
-  added: the filter runs inside this crate on Bevy's decoded audio.
-
-### Changed
-
-- `DefaultAudioPlugin` initializes `SfxFilter` and registers the
-  `PitchedSfxRequest` message. With the filter off and no pitched requests,
-  playback is the same as before.
-
-### Fixed
-
-- The loading counter could show more chunks loaded than the total (for
-  example "4180/4169 chunks"), and `WorldReady` could fire while chunks in the
-  load range were still missing. `LoadingProgress::total` was an estimate that
-  did not match the chunks the streaming system requests. Both now come from
-  one definition of the load range: `total` is the number of chunks whose
-  center is within `load_distance` of the viewer, and `loaded` counts only
-  those chunks, so it never exceeds `total`. `total` follows the viewer if it
-  moves while the world loads. An empty load range is ready at once.
-
-## [0.13.0] - 2026-12-01
+## [0.13.0] - 2026-12-02
 
 ### Added
 
@@ -241,6 +33,204 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `examples/basic_world` accepts `--automation <script.json>` and
   `--automation-remote <port>` when built with the feature, and
   `examples/automation/pause_menu.json` is a sample script.
+- `PitchedSfxRequest` message: a sound-effect request with a playback-speed
+  multiplier (`PitchedSfxRequest::new(event, pitch)`, `.at(position)`).
+  `SfxPlugin` and `DefaultAudioPlugin` register it and `DefaultAudioPlugin`
+  plays it like an `SfxRequest` for the same event, at that speed. Invalid
+  values (NaN, infinite, zero, negative) play at normal speed; others are
+  clamped to `0.1..=8.0`. `SfxRequest` is unchanged.
+- `SfxFilter` resource: a global low-pass filter for the sound effects played
+  by `DefaultAudioPlugin`, off by default. Set `low_pass_hz` to muffle sounds
+  and back to `None` to stop. The filter is chosen when a sound starts; sounds
+  started while it is on follow later cutoff changes. Invalid cutoffs mean "no
+  filter". It needs Bevy's `AudioPlugin` and `AssetPlugin`. No dependency was
+  added: the filter runs inside this crate on Bevy's decoded audio.
+- `HotbarSlotStyle` resource for `HotbarUiPlugin`: `border_width`,
+  `border_color`, `selected_border_width`, `selected_border_color` and
+  `empty_slot_alpha`. The defaults are the values that used to be hardcoded
+  (2 px, `[0.6, 0.6, 0.6, 0.6]`, no fading), so nothing changes until a game
+  inserts its own style. Empty slots are only known, and so only faded, when
+  `HotbarContentPlugin<I>` is added; the selected slot is never faded. The
+  style is a separate resource so existing `HotbarUiConfig { .. }` literals
+  keep compiling.
+- `HotbarPickupPulse { scale, duration }` resource for
+  `HotbarContentPlugin<I>`: an optional brief scale pulse on the hotbar slot
+  that received an item reported by `ItemPickedUp<I>`. Disabled by default;
+  the pulse is visual only and does not move the row layout.
+  `HotbarContentPlugin<I>` now registers the `ItemPickedUp<I>` message.
+- Crosshair shapes and an in-reach state for `CrosshairPlugin`, as new
+  resources next to `CrosshairConfig`. Their defaults keep the four-arm
+  cross from `CrosshairConfig`, in every state.
+  - `CrosshairShape`: `Cross`, `Dot`, `Diamond` (outline) or
+    `Image(Handle<Image>)`.
+  - `CrosshairStyle`: `shape`, `color`, `size`, `gap` and `thickness`, with
+    the `dot`, `diamond` and `image` constructors.
+  - `CrosshairStyles`: an optional `idle` and an optional `targeting` style.
+    `None` for `idle` draws the cross from `CrosshairConfig`; `None` for
+    `targeting` shows the idle look. The crosshair is redrawn when the
+    resource or the state changes.
+  - `CrosshairTarget` resource: `Idle` (default) or `Targeting`. The game
+    publishes it, and any system can read it.
+  - `CrosshairSystems`: `Publish` and `Render` sets in `Update`, so a state
+    written in `Publish` is drawn in the same frame.
+  - `CrosshairTargetPlugin<V>`, opt-in and not part of `UiPlugin`: publishes
+    `CrosshairTarget` from a `Camera3d` raycast with `crosshair_target_system`.
+    A voxel counts when it is within `CrosshairReach::max_distance` (default
+    `6.0`) and `ToolStats::tool_level` satisfies its `mining_level`.
+- Camera response to movement for `PlayerPlugin<V>` (#32): the
+  `CameraResponseConfig` resource with `enabled` (default `true`),
+  `fov_boost_degrees`, `lean_degrees`, `smoothing_seconds` (all default `0.0`)
+  and `reference_speed` (default `None`, meaning `Player::speed`). The field
+  of view widens with speed and the camera leans toward sideways movement. The
+  default is neutral: the camera's `Transform` and `Projection` are not
+  touched until a game sets an amount.
+  - The boost composes with the field of view held by the `Projection`; a
+    value written by something else (the settings menu) becomes the new base.
+  - The lean is removed before `player_look` and applied after collision, so
+    the player's own orientation, movement axes, collision capsule and snap
+    roll are unaffected.
+  - While the pause menu is open, or with `enabled: false`, the camera is back
+    at its base field of view and orientation.
+  - `CameraResponse` component (inserted on the player when the response is
+    first active) with `fov_boost_radians()`, `lean_radians()` and
+    `base_fov_radians()`.
+  - Systems `camera_response_restore` and `camera_response_apply`, in
+    `PlayerSystems`, public for games that register the player systems by
+    hand.
+- `SkyboxMode::Static(StaticSkyConfig)`: an author-defined static sky made of
+  a background color and layers of unlit figures. The default mode is still
+  the starfield, and the `Starfield` and `Color` modes are unchanged.
+  - `StaticSkyConfig`: `background`, `radius` (default `900.0`), `seed`,
+    `follow_viewer` (default `true`: the sky stays centered on
+    `ViewerPosition`) and `layers`; `StaticSkyConfig::color` and
+    `StaticSkyConfig::from_starfield`.
+  - `SkyLayer`: `shape` (`SkyShape::Cube`, `Quad`, `Diamond` or a game
+    `Mesh` handle), `count`, `size` (`SkyRange`), weighted `colors`,
+    `placement` (`SkyPlacement::Even` or `Scattered`), `region` (`SkyRegion`:
+    full sphere, band or cap), `orientation` (`SkyOrientation`) and optional
+    `animation` (`SkyTwinkle`: amplitude, period range, groups).
+  - Pure, deterministic layout functions seeded with `noise::hash3`:
+    `generate_sky_layer`, `generate_sky_layout`, `pick_weighted_index`,
+    `sky_twinkle_timing`, `sky_brightness`, and `sky_diamond_mesh`.
+  - `SkyFollowViewer` marker for a `SkyboxRoot` that follows the viewer.
+- `AmbientParticlesPlugin` (Default Implementation, module `particles`, not
+  part of any bundle): a pool of small unlit particles kept in a sphere around
+  `ViewerPosition`. They have no gravity and no lifetime; a particle that
+  leaves the volume is recycled on the opposite side, so the field streams
+  past a moving viewer.
+  - `AmbientParticlesConfig`: `enabled` (true), `count` (96), `volume_radius`
+    (24), `size_range` ((0.03, 0.08)), `color` (white), `shape`
+    (`AmbientParticleShape`: `Cube`, `Sphere` or `Custom(Handle<Mesh>)`),
+    `edge_fade` (0.25), `drift_speed` (0) and `seed` (0). Runtime changes are
+    applied on the next frame.
+  - `AmbientParticle` marker component, `AmbientParticleAssets` (the shared
+    mesh and material handles) and the `AmbientParticleSystems` set in
+    `PostUpdate`.
+  - `ambient_particle_state` and `ambient_particle_size`: the placement rule
+    as pure, deterministic functions, with `AmbientParticleState` as result.
+- `lighting` module with three explicit Default Implementation plugins. No
+  bundle adds them and each one does nothing until the game configures it.
+  - `SceneLightingPlugin` with the `SceneLightingConfig` resource: an optional
+    fixed `sun` (`SunConfig`: `color`, `illuminance`, `direction`,
+    `shadows_enabled`), an optional shadowless `fill` light (`FillLightConfig`:
+    `color`, `illuminance`, optional `direction`, which defaults to opposing
+    the sun) and optional `ambient` values (`AmbientConfig`: `color`,
+    `brightness`) written to `GlobalAmbientLight`. The default is all `None`.
+    The lights are tagged `SceneSunLight` and `SceneFillLight` and follow the
+    resource when it changes. `light_rotation` converts a direction into a
+    light rotation.
+  - `HeadlampPlugin` with the `Headlamp` component: a spot light child (tagged
+    `HeadlampLight`) for the entity the game marks, with `enabled`, `color`,
+    `intensity`, `range`, `radius`, `inner_angle`, `outer_angle`,
+    `shadows_enabled` and `offset`, and `Headlamp::toggle()`.
+  - `PlacedLightsPlugin` with the `PlacedLights` resource (`PlacedLight`
+    records keyed by voxel position) and `PlacedLightBudget` (`max_active`,
+    default `16`; `max_distance`, default unlimited). Only the nearest records
+    in loaded chunks have a point light entity (tagged `PlacedLightSource`).
+    A record survives its chunk being unloaded and its light returns when the
+    chunk loads again. Helpers: `placed_light_voxel`, `placed_light_chunk`,
+    `select_active_lights`.
+  - `LightingSystems` system sets (`Scene`, `Headlamp`, `Placed`) in `Update`.
+- Custom material sets and per-asteroid composition for `AsteroidGenerator`
+  (#42). The generator is now `AsteroidGenerator<V = DefaultVoxel>` and
+  implements `ChunkGenerator<V>` for any `V: VoxelType`.
+  `AsteroidGenerator::new(config)` is unchanged and, for a given
+  configuration, generates the same chunks as before.
+  - `AsteroidGenerator::with_materials(config, materials)`: builds the field
+    from an `AsteroidMaterials<V>` set.
+  - `AsteroidClass<V>`: a kind of asteroid with `weight`, `base`, `minerals`
+    and optional `radius_range`. Each asteroid gets one class, chosen from the
+    seed in proportion to the weights.
+  - `AsteroidMineral<V>`: one ordered rule with `voxel`, `threshold`,
+    `seed_offset`, `noise_frequency` (default
+    `DEFAULT_MINERAL_NOISE_FREQUENCY`) and `placement`.
+  - `MineralPlacement`: `Anywhere` (default) or `RadialBand { min, max }` in
+    fractions of the asteroid radius.
+  - `AsteroidMaterials<V>`: `classes` and optional `origin_class` to force the
+    class of the asteroid at the origin. The `DefaultVoxel` defaults of
+    `AsteroidMaterials` and `AsteroidClass` are the built-in distribution.
+  - `AsteroidGenerator::materials()` and `asteroid_class(index)` accessors,
+    and `WorldConfig::asteroid_config()` to reuse the `world.toml` asteroid
+    settings with a custom material set.
+- `MiningOverlayPlugin` (Default Implementation, opt-in, not part of the
+  bundles): draws a staged progress overlay on the voxel being mined, as its
+  own entity with its own mesh and material. It only reads `MiningState`;
+  `tick_mining` and `stop_mining` are unchanged, and so are the chunk mesh and
+  the chunk material.
+  - `MiningOverlayConfig`: `visible` (default `true`), `stages` (default
+    empty, so nothing is drawn until the game supplies materials), `mesh`
+    (default `None`: a cube one voxel wide) and `scale` (default `1.002`).
+  - `MiningOverlayStage`: a `StandardMaterial` handle and an optional mesh
+    per stage.
+  - `MiningOverlay` component on the overlay entity (`chunk_coord`, `local`,
+    `stage`) and the `MiningOverlaySystems` set (`PostUpdate`).
+  - `mining_overlay_stage(progress, stage_count)` and
+    `mining_overlay_transform(chunk_coord, local, scale)` pure functions, and
+    the `update_mining_overlay` system.
+- `UiFonts { display, text }` resource: the fonts of the text drawn by
+  `LoadingScreenPlugin` (title: `display`), `VoxelHudPlugin`,
+  `HotbarContentPlugin<I>` and `PickupNotificationPlugin<I>` (`text`). Each of
+  those plugins initializes it with two default handles, so with no font
+  configured every text keeps the engine default font. A change to the
+  resource at runtime is applied to the text already on screen. The struct is
+  `#[non_exhaustive]`; build it with `UiFonts::new(display, text)` or
+  `UiFonts::uniform(font)`. It is a separate resource so existing
+  `LoadingScreenConfig`, `PickupNotificationConfig`, `HotbarUiConfig`,
+  `HudTheme` and `HudStyleOverride` literals keep compiling. The pause menu
+  keeps its fonts in `PauseMenuConfig`.
+- `HudElementDefinition::font(handle)` and `font_override()`: a font for one
+  retained HUD element, which takes precedence over `UiFonts::text`. The
+  handle is not serialized and is not part of `HudElementSnapshot`.
+
+### Changed
+
+- `SkyboxMode` has a new variant; an exhaustive `match` on it in a game needs
+  an arm for `Static`.
+- `DefaultAudioPlugin` initializes `SfxFilter` and registers the
+  `PitchedSfxRequest` message. With the filter off and no pitched requests,
+  playback is the same as before.
+- `AsteroidGenerator` is now `AsteroidGenerator<V: VoxelType = DefaultVoxel>`.
+  `AsteroidGenerator::new(config)` and the bare type name keep meaning the
+  `DefaultVoxel` generator, and its output for a given config is unchanged.
+- `loading_progress_system` reads the `ViewerPosition` resource, which
+  `WorldPlugin` provides. `LoadingProgress::total` and
+  `WorldLoadingState::expected` are recomputed every frame until the world is
+  ready.
+
+### Fixed
+
+- The default crosshair is drawn at the center of the screen. Its four arms
+  were positioned from the edges of the full-screen root and appeared at the
+  screen corners. The cross has the measures `CrosshairConfig` documents:
+  `2 * (gap + size)` wide, with `gap` clear pixels on each side of the center.
+- The loading counter could show more chunks loaded than the total (for
+  example "4180/4169 chunks"), and `WorldReady` could fire while chunks in the
+  load range were still missing. `LoadingProgress::total` was an estimate that
+  did not match the chunks the streaming system requests. Both now come from
+  one definition of the load range: `total` is the number of chunks whose
+  center is within `load_distance` of the viewer, and `loaded` counts only
+  those chunks, so it never exceeds `total`. `total` follows the viewer if it
+  moves while the world loads. An empty load range is ready at once.
 
 ## [0.12.4] - 2026-11-30
 
