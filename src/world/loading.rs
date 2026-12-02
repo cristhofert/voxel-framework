@@ -177,7 +177,7 @@ pub(crate) fn compute_progress(loaded: u32, expected: u32) -> f32 {
 /// is computed.
 ///
 /// Each frame it counts the chunks in the load range around the
-/// [`ViewerPosition`] (the same chunks [`streaming_system`](super::streaming_system)
+/// [`ViewerPosition`] (the same chunks [`streaming_system`](super::systems::streaming_system)
 /// requests) and how many of them are loaded, and stores the first count in
 /// [`WorldLoadingState::expected`].
 ///
