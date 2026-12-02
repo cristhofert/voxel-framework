@@ -149,6 +149,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `CrosshairTarget` from a `Camera3d` raycast with `crosshair_target_system`.
     A voxel counts when it is within `CrosshairReach::max_distance` (default
     `6.0`) and `ToolStats::tool_level` satisfies its `mining_level`.
+- `UiFonts { display, text }` resource: the fonts of the text drawn by
+  `LoadingScreenPlugin` (title: `display`), `VoxelHudPlugin`,
+  `HotbarContentPlugin<I>` and `PickupNotificationPlugin<I>` (`text`). Each of
+  those plugins initializes it with two default handles, so with no font
+  configured every text keeps the engine default font. A change to the
+  resource at runtime is applied to the text already on screen. The struct is
+  `#[non_exhaustive]`; build it with `UiFonts::new(display, text)` or
+  `UiFonts::uniform(font)`. It is a separate resource so existing
+  `LoadingScreenConfig`, `PickupNotificationConfig`, `HotbarUiConfig`,
+  `HudTheme` and `HudStyleOverride` literals keep compiling. The pause menu
+  keeps its fonts in `PauseMenuConfig`.
+- `HudElementDefinition::font(handle)` and `font_override()`: a font for one
+  retained HUD element, which takes precedence over `UiFonts::text`. The
+  handle is not serialized and is not part of `HudElementSnapshot`.
 
 ### Fixed
 

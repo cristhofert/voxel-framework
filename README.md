@@ -1080,7 +1080,7 @@ fn progress_system(mut progress_events: MessageReader<LoadingProgress>) {
 
 ### Built-in overlay
 
-`LoadingScreenPlugin` (part of `UiPlugin`) draws a full-screen overlay with a title and a progress bar until the world is ready. Insert its resources before `Startup` to restyle it: `LoadingScreenConfig` for the background, text color, title and whether the bar is shown, and `LoadingScreenTheme` for the colors of the bar:
+`LoadingScreenPlugin` (part of `UiPlugin`) draws a full-screen overlay with a title and a progress bar until the world is ready. Insert its resources before `Startup` to restyle it: `LoadingScreenConfig` for the background, text color, title and whether the bar is shown, and `LoadingScreenTheme` for the colors of the bar. The font of the title is `UiFonts::display` (see [UI Fonts](#ui-fonts)):
 
 ```rust
 use voxel_framework::prelude::{LoadingScreenConfig, LoadingScreenTheme};
@@ -1490,7 +1490,54 @@ touch the seen record.
 
 Placement follows `PickupNotificationLayout` whenever it changes; decoration
 applies to notifications spawned afterwards. Both text lines use the same
-built-in font and size.
+font (`UiFonts::text`, see [UI Fonts](#ui-fonts)) and size.
+
+## UI Fonts
+
+The `UiFonts` resource holds the fonts of the text drawn by the built-in UI
+plugins. Its default is two default handles, which select the engine default
+font, so nothing changes until a game inserts its own:
+
+```rust
+use voxel_framework::prelude::UiFonts;
+
+fn load_fonts(mut commands: Commands, asset_server: Res<AssetServer>) {
+    commands.insert_resource(UiFonts::new(
+        asset_server.load("fonts/Display.ttf"),
+        asset_server.load("fonts/Text.ttf"),
+    ));
+}
+
+app.add_systems(Startup, load_fonts);
+```
+
+| `UiFonts` field | Used by |
+|---|---|
+| `display` | Loading screen title (`LoadingScreenPlugin`) |
+| `text` | Retained HUD text (`VoxelHudPlugin`), hotbar item name, symbols and counts (`HotbarContentPlugin<I>`), pickup notification lines (`PickupNotificationPlugin<I>`) |
+
+`UiFonts::uniform(font)` uses one font for both. The struct is
+`#[non_exhaustive]`, so build it with `new` or `uniform`, or change the fields
+of `UiFonts::default()`.
+
+A change to the resource at runtime is applied to the text that is already on
+screen, not only to text spawned later. The system that inserts it therefore
+needs no ordering against the plugins, and fonts can be swapped while the game
+runs.
+
+One retained HUD element can use another font, which takes precedence over
+`UiFonts::text`:
+
+```rust
+registry.register(
+    HudElementDefinition::new("title", HudPresentation::Text(HudText::new("title_value")))
+        .font(asset_server.load("fonts/Display.ttf")),
+)?;
+```
+
+The framework only stores the handles: the game loads the fonts. The pause menu
+keeps its own fonts in `PauseMenuConfig` (see [Pause Menu](#pause-menu)), and
+the debug overlay always uses the engine default font.
 
 ## Test Automation
 

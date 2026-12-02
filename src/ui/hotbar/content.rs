@@ -11,6 +11,8 @@ use crate::items::{
 use crate::voxel::VoxelType;
 
 use super::{HotbarSlot, HotbarUiRoot, SlotContent, spawn_hotbar_ui};
+use crate::ui::UiFonts;
+use crate::ui::fonts::{UiFontRole, register_ui_fonts};
 
 /// Explicit item-to-icon colors in linear RGBA. No byte-id or name inference is used.
 ///
@@ -137,6 +139,10 @@ impl HotbarPickupPulse {
 /// `empty_slot_alpha` in [`HotbarSlotStyle`](super::HotbarSlotStyle)) and
 /// drives the optional [`HotbarPickupPulse`].
 ///
+/// The selected name, the symbols and the counts use
+/// [`UiFonts::text`](crate::ui::UiFonts::text). A change to
+/// [`UiFonts`](crate::ui::UiFonts) at runtime is applied to the spawned text.
+///
 /// ```no_run
 /// use bevy::prelude::*;
 /// use voxel_framework::prelude::*;
@@ -170,9 +176,10 @@ impl<I: ItemType> Plugin for HotbarContentPlugin<I> {
     fn build(&self, app: &mut App) {
         app.init_resource::<ItemIconPalette<I>>()
             .init_resource::<HotbarPickupPulse>()
-            .insert_resource(ContentEnabled)
-            // Ensure the message is registered even if DropsPlugin<I> is not used.
-            .add_message::<ItemPickedUp<I>>()
+            .insert_resource(ContentEnabled);
+        register_ui_fonts(app);
+        // Ensure the message is registered even if DropsPlugin<I> is not used.
+        app.add_message::<ItemPickedUp<I>>()
             .add_systems(Startup, spawn_content.after(spawn_hotbar_ui))
             .add_systems(
                 PostUpdate,
@@ -207,13 +214,18 @@ fn spawn_content(
     mut commands: Commands,
     roots: Query<Entity, With<HotbarUiRoot>>,
     slots: Query<(Entity, &HotbarSlot)>,
+    fonts: Option<Res<UiFonts>>,
 ) {
+    let role = UiFontRole::Text;
+    let font = role.font(fonts.as_deref());
     for root in &roots {
         let name = commands
             .spawn((
                 SelectedName,
+                role,
                 Text::new("Empty hands"),
                 TextFont {
+                    font: font.clone(),
                     font_size: 18.0,
                     ..default()
                 },
@@ -246,8 +258,10 @@ fn spawn_content(
             ));
             parent.spawn((
                 SlotSymbol(slot.0),
+                role,
                 Text::new(""),
                 TextFont {
+                    font: font.clone(),
                     font_size: 22.0,
                     ..default()
                 },
@@ -255,8 +269,10 @@ fn spawn_content(
             ));
             parent.spawn((
                 SlotCount(slot.0),
+                role,
                 Text::new(""),
                 TextFont {
+                    font: font.clone(),
                     font_size: 14.0,
                     ..default()
                 },
@@ -401,7 +417,8 @@ fn pulse_picked_slots<I: ItemType>(
 }
 
 // Keep every decimal digit visible without changing the stored stack quantity.
-// Counts use Bevy's default font; one em per ASCII digit is a conservative bound.
+// One em per ASCII digit is a conservative bound for the engine default font
+// and for any `UiFonts::text` whose digits are not wider than one em.
 fn fit_content_text(
     slots: Query<&Node, With<HotbarSlot>>,
     mut texts: Query<
@@ -1117,5 +1134,76 @@ mod tests {
                 .count,
             u32::MAX
         );
+    }
+
+    /// Fonts of the selected name, the 14 symbols and the 14 counts.
+    fn text_fonts(app: &mut App) -> Vec<Handle<Font>> {
+        let world = app.world_mut();
+        let mut query = world.query_filtered::<&TextFont, Or<(
+            With<SelectedName>,
+            With<SlotSymbol>,
+            With<SlotCount>,
+        )>>();
+        query.iter(world).map(|font| font.font.clone()).collect()
+    }
+
+    #[test]
+    fn default_fonts_keep_the_engine_default_font() {
+        let mut app = app();
+        container(&mut app);
+        app.update();
+        assert_eq!(*app.world().resource::<UiFonts>(), UiFonts::default());
+        let fonts = text_fonts(&mut app);
+        assert_eq!(fonts.len(), 29);
+        assert!(fonts.iter().all(|font| *font == Handle::<Font>::default()));
+    }
+
+    #[test]
+    fn name_symbols_and_counts_use_the_text_font() {
+        use crate::ui::fonts::test_fonts;
+
+        let mut app = app();
+        app.insert_resource(UiFonts::new(test_fonts::display(), test_fonts::text()));
+        container(&mut app);
+        app.update();
+        let fonts = text_fonts(&mut app);
+        assert_eq!(fonts.len(), 29);
+        assert!(fonts.iter().all(|font| *font == test_fonts::text()));
+    }
+
+    #[test]
+    fn fonts_changed_at_runtime_update_the_spawned_text_and_keep_fitted_sizes() {
+        use crate::ui::fonts::test_fonts;
+
+        let mut app = app();
+        let entity = container(&mut app);
+        app.world_mut()
+            .get_mut::<ContainerComponent<DefaultItem>>(entity)
+            .unwrap()
+            .0
+            .slots[0]
+            .as_mut()
+            .unwrap()
+            .count = u32::MAX;
+        app.update();
+        let count_size = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query::<(&SlotCount, &TextFont)>()
+                .iter(world)
+                .find(|(slot, _)| slot.0 == 0)
+                .unwrap()
+                .1
+                .font_size
+        };
+        let fitted = count_size(&mut app);
+        assert!(fitted < 14.0);
+
+        app.insert_resource(UiFonts::uniform(test_fonts::other()));
+        app.update();
+        let fonts = text_fonts(&mut app);
+        assert_eq!(fonts.len(), 29);
+        assert!(fonts.iter().all(|font| *font == test_fonts::other()));
+        assert_eq!(count_size(&mut app), fitted);
     }
 }
