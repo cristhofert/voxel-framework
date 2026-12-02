@@ -269,6 +269,62 @@ impl MeshBuffers {
     }
 }
 
+/// Edge-chamfer settings of one mesh build.
+pub(crate) struct Chamfer<'a, V> {
+    /// Width of the cut on each face, in world units. Greater than zero.
+    pub width: f32,
+    /// The voxel at chunk-local coordinates, which may lie outside the chunk.
+    /// `None` when the voxel is not known (a chunk that is not a face
+    /// neighbor).
+    pub sample: &'a dyn Fn([i32; 3]) -> Option<V>,
+}
+
+/// Edge bits of a mask cell: the edge of the face on that side is convex and
+/// gets a chamfer.
+const EDGE_LOW_U: u8 = 1;
+const EDGE_HIGH_U: u8 = 2;
+const EDGE_LOW_V: u8 = 4;
+const EDGE_HIGH_V: u8 = 8;
+
+/// A cell of the slice mask: the voxel, its state byte and its edge bits.
+type MaskCell<V> = Option<(V, u8, u8)>;
+
+/// Whether the voxel at `coords` is known to draw nothing.
+#[inline]
+fn is_empty_at<V: VoxelType>(chamfer: &Chamfer<V>, coords: [i32; 3]) -> bool {
+    (chamfer.sample)(coords).is_some_and(|voxel| voxel.color()[3] <= 0.0)
+}
+
+/// Whether a voxel can have chamfered edges: only solid, opaque voxels.
+#[inline]
+fn is_chamferable<V: VoxelType>(voxel: V) -> bool {
+    voxel.is_solid() && voxel.color()[3] >= 1.0
+}
+
+/// `coords` moved by `amount` along `axis`.
+#[inline]
+fn offset(mut coords: [i32; 3], axis: usize, amount: i32) -> [i32; 3] {
+    coords[axis] += amount;
+    coords
+}
+
+/// Whether the edge between two faces of the voxel at `coords` is chamfered.
+/// The faces look along `axis_a` and `axis_b` with the given signs. The edge
+/// is convex when the voxel is chamferable and nothing is drawn in front of
+/// either face. The rule is the same seen from both faces, so the two halves
+/// of a chamfer always agree.
+#[inline]
+fn is_convex_edge<V: VoxelType>(
+    chamfer: &Chamfer<V>,
+    coords: [i32; 3],
+    (axis_a, sign_a): (usize, i32),
+    (axis_b, sign_b): (usize, i32),
+) -> bool {
+    (chamfer.sample)(coords).is_some_and(is_chamferable)
+        && is_empty_at(chamfer, offset(coords, axis_a, sign_a))
+        && is_empty_at(chamfer, offset(coords, axis_b, sign_b))
+}
+
 /// The face-visibility callback of the mesh builders: chunk, voxel
 /// coordinates, face direction and LOD step.
 pub(crate) type FaceVisible<'a, V> =
@@ -284,10 +340,12 @@ pub(crate) fn build_mesh<V: VoxelType>(
     step: usize,
     face_visible: FaceVisible<V>,
 ) -> Mesh {
-    build_material_meshes(chunk, step, face_visible, &|_| TerrainMaterialId::DEFAULT)
-        .pop()
-        .map(|(_, mesh)| mesh)
-        .unwrap_or_else(|| MeshBuffers::default().into_mesh())
+    build_material_meshes(chunk, step, face_visible, None, &|_| {
+        TerrainMaterialId::DEFAULT
+    })
+    .pop()
+    .map(|(_, mesh)| mesh)
+    .unwrap_or_else(|| MeshBuffers::default().into_mesh())
 }
 
 /// Greedy mesh builder that returns one mesh per group of voxel types.
@@ -300,24 +358,28 @@ pub(crate) fn build_material_meshes<V: VoxelType, K: Copy + Ord>(
     chunk: &Chunk<V>,
     step: usize,
     face_visible: FaceVisible<V>,
+    chamfer: Option<&Chamfer<V>>,
     material_of: &dyn Fn(V) -> K,
 ) -> Vec<(K, Mesh)> {
+    // Chamfers are full-detail geometry: coarse LOD meshes stay sharp.
+    let chamfer = chamfer.filter(|chamfer| step == 1 && chamfer.width > 0.0);
     let size = CHUNK_SIZE / step;
     // A chunk holds few materials, so a small vector beats a map.
     let mut sections: Vec<(K, MeshBuffers)> = Vec::new();
 
     // Temporary mask buffer, reused across slices.
-    // Each cell stores `Some((voxel, state))` when the face is visible, or
-    // `None` when it should be skipped.  Two cells are only merged when both
+    // Each cell stores `Some((voxel, state, edges))` when the face is visible,
+    // or `None` when it should be skipped.  Two cells are only merged when both
     // the voxel type AND the state byte match, ensuring that blocks placed
     // against different faces (which may use different textures) are never
-    // incorrectly merged into a single quad.
-    let mut mask: Vec<Option<(V, u8)>> = vec![None; size * size];
+    // incorrectly merged into a single quad.  The edge bits are all zero
+    // unless edges are chamfered.
+    let mut mask: Vec<MaskCell<V>> = vec![None; size * size];
 
     for (face_index, face) in FACE_DIRS.iter().enumerate() {
         for d in 0..size {
             // Build the 2D mask for this slice.
-            build_mask(chunk, face, d, step, size, &mut mask, face_visible);
+            build_mask(chunk, face, d, step, size, &mut mask, face_visible, chamfer);
 
             // Greedy merge the mask into quads.
             greedy_merge(
@@ -330,6 +392,7 @@ pub(crate) fn build_material_meshes<V: VoxelType, K: Copy + Ord>(
                 step,
                 &mut sections,
                 material_of,
+                chamfer,
             );
         }
     }
@@ -348,6 +411,7 @@ pub(crate) fn build_material_meshes<V: VoxelType, K: Copy + Ord>(
 /// current direction is visible (neighbor is air), or `None` otherwise.
 /// The state byte is used by the greedy merge step to prevent cells with
 /// different states from being merged into the same quad.
+#[allow(clippy::too_many_arguments)] // Slice description plus the callbacks.
 #[inline]
 fn build_mask<V: VoxelType>(
     chunk: &Chunk<V>,
@@ -355,8 +419,9 @@ fn build_mask<V: VoxelType>(
     d: usize,
     step: usize,
     size: usize,
-    mask: &mut [Option<(V, u8)>],
+    mask: &mut [MaskCell<V>],
     face_visible: FaceVisible<V>,
+    chamfer: Option<&Chamfer<V>>,
 ) {
     for v in 0..size {
         for u in 0..size {
@@ -369,12 +434,33 @@ fn build_mask<V: VoxelType>(
             let has_color = voxel.color()[3] > 0.0;
             if has_color && face_visible(chunk, x, y, z, face, step) {
                 let state = chunk.get_state(x, y, z);
-                mask[v * size + u] = Some((voxel, state));
+                let edges = chamfer.map_or(0, |chamfer| {
+                    convex_edges(chamfer, face, [x as i32, y as i32, z as i32])
+                });
+                mask[v * size + u] = Some((voxel, state, edges));
             } else {
                 mask[v * size + u] = None;
             }
         }
     }
+}
+
+/// The edge bits of the face `face` of the voxel at `coords`: which of its
+/// four edges are convex and get a chamfer.
+fn convex_edges<V: VoxelType>(chamfer: &Chamfer<V>, face: &FaceDir, coords: [i32; 3]) -> u8 {
+    let front = (face.axis, if face.positive { 1 } else { -1 });
+    let mut edges = 0;
+    for (bit, side) in [
+        (EDGE_LOW_U, (face.u_axis, -1)),
+        (EDGE_HIGH_U, (face.u_axis, 1)),
+        (EDGE_LOW_V, (face.v_axis, -1)),
+        (EDGE_HIGH_V, (face.v_axis, 1)),
+    ] {
+        if is_convex_edge(chamfer, coords, front, side) {
+            edges |= bit;
+        }
+    }
+    edges
 }
 
 /// Converts slice-space coordinates `(d, u, v)` to chunk-space `(x, y, z)`.
@@ -397,7 +483,7 @@ fn slice_to_chunk(face: &FaceDir, d: usize, u: usize, v: usize) -> (usize, usize
 #[allow(clippy::too_many_arguments)] // Slice description plus the output; a wrapper struct adds no clarity.
 fn greedy_merge<V: VoxelType, K: Copy + Ord>(
     chunk: &Chunk<V>,
-    mask: &mut [Option<(V, u8)>],
+    mask: &mut [MaskCell<V>],
     size: usize,
     face: &FaceDir,
     face_index: usize,
@@ -405,11 +491,21 @@ fn greedy_merge<V: VoxelType, K: Copy + Ord>(
     step: usize,
     sections: &mut Vec<(K, MeshBuffers)>,
     material_of: &dyn Fn(V) -> K,
+    chamfer: Option<&Chamfer<V>>,
 ) {
+    // A chamfered edge of a cell can only lie on the outline of a quad: a
+    // convex edge has nothing drawn beside it, so the cell beside it is not in
+    // the mask. A quad may therefore span cells with different edge bits, as
+    // long as each of its four sides is convex along its whole length or not
+    // at all. Without chamfers every edge bit is zero and the rules below
+    // reduce to "same voxel, same state".
+    const U_EDGES: u8 = EDGE_LOW_U | EDGE_HIGH_U;
+    const V_EDGES: u8 = EDGE_LOW_V | EDGE_HIGH_V;
+
     for v in 0..size {
         let mut u = 0;
         while u < size {
-            let (voxel, state) = match mask[v * size + u] {
+            let (voxel, state, first_edges) = match mask[v * size + u] {
                 Some(entry) => entry,
                 None => {
                     u += 1;
@@ -417,20 +513,55 @@ fn greedy_merge<V: VoxelType, K: Copy + Ord>(
                 }
             };
 
-            // Find width: extend in u while same voxel type AND same state.
+            // Find width: extend in u while same voxel type AND same state,
+            // and the sides along u (low v, high v) stay uniform.
             let mut width = 1;
-            while u + width < size && mask[v * size + u + width] == Some((voxel, state)) {
-                width += 1;
+            while u + width < size {
+                match mask[v * size + u + width] {
+                    Some((next_voxel, next_state, next_edges))
+                        if next_voxel == voxel
+                            && next_state == state
+                            && next_edges & V_EDGES == first_edges & V_EDGES =>
+                    {
+                        width += 1;
+                    }
+                    _ => break,
+                }
             }
+            let last_edges = mask[v * size + u + width - 1].map_or(0, |cell| cell.2);
+            let mut quad_edges =
+                (first_edges & (EDGE_LOW_U | V_EDGES)) | (last_edges & EDGE_HIGH_U);
 
-            // Find height: extend in v while entire row of width matches.
+            // Find height: extend in v while the entire row of width matches
+            // and keeps the low-u and high-u sides as they are. A row whose
+            // high-v side is convex only in part cannot join the quad.
             let mut height = 1;
             'outer: while v + height < size {
+                let row = (v + height) * size + u;
+                let mut row_high_v = None;
                 for du in 0..width {
-                    if mask[(v + height) * size + u + du] != Some((voxel, state)) {
+                    let Some((next_voxel, next_state, next_edges)) = mask[row + du] else {
+                        break 'outer;
+                    };
+                    if next_voxel != voxel || next_state != state {
+                        break 'outer;
+                    }
+                    let mut expected_u = 0;
+                    if du == 0 {
+                        expected_u |= quad_edges & EDGE_LOW_U;
+                    }
+                    if du == width - 1 {
+                        expected_u |= quad_edges & EDGE_HIGH_U;
+                    }
+                    if next_edges & U_EDGES != expected_u {
+                        break 'outer;
+                    }
+                    let high_v = next_edges & EDGE_HIGH_V;
+                    if *row_high_v.get_or_insert(high_v) != high_v {
                         break 'outer;
                     }
                 }
+                quad_edges = (quad_edges & !EDGE_HIGH_V) | row_high_v.unwrap_or(0);
                 height += 1;
             }
 
@@ -462,6 +593,8 @@ fn greedy_merge<V: VoxelType, K: Copy + Ord>(
                 step,
                 voxel,
                 state,
+                quad_edges,
+                chamfer,
                 &mut sections[section].1,
             );
 
@@ -579,6 +712,8 @@ fn emit_quad<V: VoxelType>(
     step: usize,
     voxel: V,
     state: u8,
+    edges: u8,
+    chamfer: Option<&Chamfer<V>>,
     out: &mut MeshBuffers,
 ) {
     let MeshBuffers {
@@ -628,13 +763,19 @@ fn emit_quad<V: VoxelType>(
     let ao_v2 = vertex_ao(chunk, face, ao_depth, u1, v1, true, true);
     let ao_v3 = vertex_ao(chunk, face, ao_depth, u0, v1, false, true);
 
+    // With chamfered edges the face ends short of each convex side.
+    let cut = chamfer.map_or(0.0, |chamfer| chamfer.width);
+    let inset = |bit: u8| if edges & bit != 0 { cut } else { 0.0 };
+    let face_u = [u_start + inset(EDGE_LOW_U), u_end - inset(EDGE_HIGH_U)];
+    let face_v = [v_start + inset(EDGE_LOW_V), v_end - inset(EDGE_HIGH_V)];
+
     // Build the 4 corner positions in chunk-local space.
-    // Corners in (u, v) order: (u_start, v_start), (u_end, v_start), (u_end, v_end), (u_start, v_end)
+    // Corners in (u, v) order: (low, low), (high, low), (high, high), (low, high)
     let corners = [
-        (u_start, v_start, ao_v0),
-        (u_end, v_start, ao_v1),
-        (u_end, v_end, ao_v2),
-        (u_start, v_end, ao_v3),
+        (face_u[0], face_v[0], ao_v0),
+        (face_u[1], face_v[0], ao_v1),
+        (face_u[1], face_v[1], ao_v2),
+        (face_u[0], face_v[1], ao_v3),
     ];
 
     let base_idx = positions.len() as u32;
@@ -687,10 +828,16 @@ fn emit_quad<V: VoxelType>(
     // UVs fixed to 0→1 per quad so the texture is displayed once per face
     // regardless of the merged quad size.  Tiling is intentionally disabled —
     // the texture array layers already contain the correct per-voxel texture.
-    uvs.push([0.0, 0.0]);
-    uvs.push([1.0, 0.0]);
-    uvs.push([1.0, 1.0]);
-    uvs.push([0.0, 1.0]);
+    // A face cut by a chamfer keeps the part of the texture it still covers.
+    let uv_of = |cu: f32, cv: f32| {
+        [
+            (cu - u_start) / (u_end - u_start),
+            (cv - v_start) / (v_end - v_start),
+        ]
+    };
+    for &(cu, cv, _) in &corners {
+        uvs.push(uv_of(cu, cv));
+    }
 
     // Two triangles with CCW winding when viewed from the normal direction.
     // Bevy uses a right-hand coordinate system with CCW front faces.
@@ -763,6 +910,256 @@ fn emit_quad<V: VoxelType>(
             indices.push(base_idx + 1);
             indices.push(base_idx + 2);
             indices.push(base_idx + 3);
+        }
+    }
+
+    let Some(chamfer) = chamfer.filter(|_| edges != 0) else {
+        return;
+    };
+
+    // ── Chamfers ─────────────────────────────────────────────────────────
+    //
+    // Each face draws its own half of every chamfer on its convex sides: a
+    // strip from the cut edge of the face to the middle of the chamfer, a
+    // piece of the triangle where three chamfers meet at a corner, and half
+    // of the cap that closes a chamfer ending against another voxel. The
+    // neighboring face draws the other halves by the same rules.
+    let sign = if face.positive { 1.0 } else { -1.0 };
+    let face_sign = if face.positive { 1 } else { -1 };
+    // A point at tangent coordinates (cu, cv), `depth` below the face plane.
+    let point = |cu: f32, cv: f32, depth: f32| {
+        let mut pos = [0.0f32; 3];
+        pos[face.axis] = d_pos - sign * depth;
+        pos[face.u_axis] = cu;
+        pos[face.v_axis] = cv;
+        pos
+    };
+    // A direction: `along_u` and `along_v` in the tangent plane, `out` along
+    // the face normal.
+    let direction = |along_u: f32, along_v: f32, out: f32| {
+        let mut dir = [0.0f32; 3];
+        dir[face.axis] = sign * out;
+        dir[face.u_axis] = along_u;
+        dir[face.v_axis] = along_v;
+        dir
+    };
+    let ao_at = |high_u: bool, high_v: bool| match (high_u, high_v) {
+        (false, false) => ao_v0,
+        (true, false) => ao_v1,
+        (true, true) => ao_v2,
+        (false, true) => ao_v3,
+    };
+    let color_at = |high_u: bool, high_v: bool| {
+        let ao = ao_at(high_u, high_v);
+        [
+            base_color[0] * ao,
+            base_color[1] * ao,
+            base_color[2] * ao,
+            base_color[3],
+        ]
+    };
+    let half = cut * 0.5;
+    let third = cut * 2.0 / 3.0;
+    // Voxel coordinates of the cell at a corner of the quad.
+    let cell_at = |high_u: bool, high_v: bool| {
+        let mut coords = [0i32; 3];
+        coords[face.axis] = d as i32;
+        coords[face.u_axis] = if high_u { u + width - 1 } else { u } as i32;
+        coords[face.v_axis] = if high_v { v + height - 1 } else { v } as i32;
+        coords
+    };
+    let mut push = |points: &[[f32; 3]], normal: [f32; 3], vertices: &[([f32; 2], [f32; 4])]| {
+        push_polygon(
+            positions,
+            normals,
+            uvs,
+            colors,
+            texture_layers,
+            indices,
+            points,
+            normal,
+            vertices,
+            layer,
+        );
+    };
+
+    // The two sides along v (low u, high u).
+    for (high_u, bit) in [(false, EDGE_LOW_U), (true, EDGE_HIGH_U)] {
+        if edges & bit == 0 {
+            continue;
+        }
+        let (edge_u, inward) = if high_u {
+            (u_end, -1.0)
+        } else {
+            (u_start, 1.0)
+        };
+        let cut_u = edge_u + inward * cut;
+        let mid_u = edge_u + inward * half;
+        let low = (uv_of(cut_u, face_v[0]), color_at(high_u, false));
+        let high = (uv_of(cut_u, face_v[1]), color_at(high_u, true));
+        push(
+            &[
+                point(cut_u, face_v[0], 0.0),
+                point(cut_u, face_v[1], 0.0),
+                point(mid_u, face_v[1], half),
+                point(mid_u, face_v[0], half),
+            ],
+            direction(-inward, 0.0, 1.0),
+            &[low, high, high, low],
+        );
+        // Ends of the strip: a corner piece where the other side is convex
+        // too, otherwise a cap unless the chamfer goes on in the next voxel.
+        for (high_v, end_bit) in [(false, EDGE_LOW_V), (true, EDGE_HIGH_V)] {
+            let (edge_v, inward_v) = if high_v {
+                (v_end, -1.0)
+            } else {
+                (v_start, 1.0)
+            };
+            let vertex = (
+                uv_of(cut_u, if high_v { face_v[1] } else { face_v[0] }),
+                color_at(high_u, high_v),
+            );
+            if edges & end_bit != 0 {
+                // Drawn once per corner, by the low-u/high-u loop.
+                push(
+                    &[
+                        point(cut_u, edge_v + inward_v * cut, 0.0),
+                        point(mid_u, edge_v + inward_v * cut, half),
+                        point(edge_u + inward * third, edge_v + inward_v * third, third),
+                        point(cut_u, edge_v + inward_v * half, half),
+                    ],
+                    direction(-inward, -inward_v, 1.0),
+                    &[vertex; 4],
+                );
+            } else {
+                let beyond = offset(
+                    cell_at(high_u, high_v),
+                    face.v_axis,
+                    if high_v { 1 } else { -1 },
+                );
+                let continues = is_convex_edge(
+                    chamfer,
+                    beyond,
+                    (face.axis, face_sign),
+                    (face.u_axis, if high_u { 1 } else { -1 }),
+                );
+                if !continues {
+                    push(
+                        &[
+                            point(edge_u, edge_v, 0.0),
+                            point(cut_u, edge_v, 0.0),
+                            point(mid_u, edge_v, half),
+                        ],
+                        // The cap faces the open end of the chamfer.
+                        direction(0.0, inward_v, 0.0),
+                        &[vertex; 3],
+                    );
+                }
+            }
+        }
+    }
+
+    // The two sides along u (low v, high v).
+    for (high_v, bit) in [(false, EDGE_LOW_V), (true, EDGE_HIGH_V)] {
+        if edges & bit == 0 {
+            continue;
+        }
+        let (edge_v, inward) = if high_v {
+            (v_end, -1.0)
+        } else {
+            (v_start, 1.0)
+        };
+        let cut_v = edge_v + inward * cut;
+        let mid_v = edge_v + inward * half;
+        let low = (uv_of(face_u[0], cut_v), color_at(false, high_v));
+        let high = (uv_of(face_u[1], cut_v), color_at(true, high_v));
+        push(
+            &[
+                point(face_u[0], cut_v, 0.0),
+                point(face_u[1], cut_v, 0.0),
+                point(face_u[1], mid_v, half),
+                point(face_u[0], mid_v, half),
+            ],
+            direction(0.0, -inward, 1.0),
+            &[low, high, high, low],
+        );
+        for (high_u, end_bit) in [(false, EDGE_LOW_U), (true, EDGE_HIGH_U)] {
+            if edges & end_bit != 0 {
+                continue; // The corner piece is already drawn.
+            }
+            let (edge_u, inward_u) = if high_u {
+                (u_end, -1.0)
+            } else {
+                (u_start, 1.0)
+            };
+            let beyond = offset(
+                cell_at(high_u, high_v),
+                face.u_axis,
+                if high_u { 1 } else { -1 },
+            );
+            let continues = is_convex_edge(
+                chamfer,
+                beyond,
+                (face.axis, face_sign),
+                (face.v_axis, if high_v { 1 } else { -1 }),
+            );
+            if !continues {
+                let vertex = (uv_of(edge_u, cut_v), color_at(high_u, high_v));
+                push(
+                    &[
+                        point(edge_u, edge_v, 0.0),
+                        point(edge_u, cut_v, 0.0),
+                        point(edge_u, mid_v, half),
+                    ],
+                    direction(inward_u, 0.0, 0.0),
+                    &[vertex; 3],
+                );
+            }
+        }
+    }
+}
+
+/// Appends a flat triangle or quad with the given facet normal. The winding
+/// is chosen so the front of the polygon faces along `normal`. `vertices`
+/// holds the UV and color of each point.
+#[allow(clippy::too_many_arguments)] // The output buffers of one mesh.
+fn push_polygon(
+    positions: &mut Vec<[f32; 3]>,
+    normals: &mut Vec<[f32; 3]>,
+    uvs: &mut Vec<[f32; 2]>,
+    colors: &mut Vec<[f32; 4]>,
+    texture_layers: &mut Vec<u32>,
+    indices: &mut Vec<u32>,
+    points: &[[f32; 3]],
+    normal: [f32; 3],
+    vertices: &[([f32; 2], [f32; 4])],
+    layer: u32,
+) {
+    let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let ab = sub(points[1], points[0]);
+    let ac = sub(points[2], points[0]);
+    let cross = [
+        ab[1] * ac[2] - ab[2] * ac[1],
+        ab[2] * ac[0] - ab[0] * ac[2],
+        ab[0] * ac[1] - ab[1] * ac[0],
+    ];
+    let facing = cross[0] * normal[0] + cross[1] * normal[1] + cross[2] * normal[2];
+    let length = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+    let unit = [normal[0] / length, normal[1] / length, normal[2] / length];
+
+    let base = positions.len() as u32;
+    for (point, (uv, color)) in points.iter().zip(vertices) {
+        positions.push(*point);
+        normals.push(unit);
+        uvs.push(*uv);
+        colors.push(*color);
+        texture_layers.push(layer);
+    }
+    for i in 1..points.len() as u32 - 1 {
+        if facing >= 0.0 {
+            indices.extend([base, base + i, base + i + 1]);
+        } else {
+            indices.extend([base, base + i + 1, base + i]);
         }
     }
 }
