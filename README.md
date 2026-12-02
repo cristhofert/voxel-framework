@@ -282,6 +282,7 @@ cargo run --example basic_world
 | `stats_definitions` | Headless (`MinimalPlugins`) | Author-defined global/entity stats, mutation helpers, and messages |
 | `effect_definitions` | Headless (`MinimalPlugins`) | Author-defined global/entity effects, ticking, and lifecycle messages |
 | `hud` | Headless (`MinimalPlugins`); feature-independent | Neutral text, bar, icon, and segment definitions with same-frame publication and retained updates |
+| `terrain_materials` | Graphical; display required; feature-independent | A custom palette where one voxel type is drawn with a game-registered material |
 | `basic_world` | Graphical; display required; requires `items` (enabled by default) | Small playable asteroid world; see [`examples/basic_world.md`](examples/basic_world.md) |
 | `minetest` | Graphical; display required; requires `items`, `crafting`, and `mobs` (enabled by default) | Larger integration example, including day/night mob spawn rules |
 
@@ -1819,6 +1820,69 @@ app.add_plugins(GeneratorPlugin::<MyVoxel>::new())
 Asteroid positions depend only on `AsteroidConfig`; a class's `radius_range` changes sizes, not positions. `WorldConfig::asteroid_config()` gives the `AsteroidConfig` built from `world.toml` for use with `with_materials`. The material set is owned data inside the generator, so it follows the generator rule: nothing is read from the Bevy `World` on the worker threads.
 
 Chunks that were never modified are generated again on load, so changing the materials of an existing world changes those chunks. Keep a world's materials stable, or start a new world.
+
+## Terrain Materials
+
+"Material" here means the rendering material, how a surface responds to
+light, not the kind of voxel. By default every chunk is one mesh drawn with
+the shared chunk material. A game can give a voxel type a material of its own:
+
+```rust
+use bevy::prelude::*;
+use voxel_framework::prelude::*;
+
+const ICE: TerrainMaterialId = TerrainMaterialId(1);
+
+// 1. The voxel type names its material (default: TerrainMaterialId::DEFAULT).
+//    impl VoxelType for MyVoxel {
+//        fn material(&self) -> TerrainMaterialId {
+//            match self { MyVoxel::Ice => ICE, _ => TerrainMaterialId::DEFAULT }
+//        }
+//    }
+
+// 2. The game registers what is drawn for that id.
+fn register_terrain_materials(
+    mut terrain: ResMut<TerrainMaterials>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    terrain.register(
+        ICE,
+        materials.add(StandardMaterial {
+            perceptual_roughness: 0.1,
+            ..default()
+        }),
+    );
+}
+```
+
+- **Any Bevy `Material`.** `register` takes a `Handle<M>` for any
+  `M: Material`: a `StandardMaterial` or a type the game defines. The game adds
+  the `MaterialPlugin` of its own types. The framework does not read the
+  material; it only routes faces to it, so a new surface property needs no
+  framework change.
+- **Ids are the game's.** `TerrainMaterialId(u16)` has no meaning to the
+  framework. An id with nothing registered is drawn with the shared chunk
+  material, so a game that registers nothing renders as before. Registering
+  `TerrainMaterialId::DEFAULT` replaces the shared material for every voxel
+  type that names no other.
+- **How it is drawn.** For each registered material present in a chunk, the
+  mesh system keeps a child entity of the chunk marked with
+  `ChunkMaterialSection { material }`, with its own mesh. Sections are
+  despawned and hidden with their chunk, follow its LOD, and greedy merging
+  stays within a material.
+- **Cost.** One more mesh and one more draw call per registered material
+  present in a chunk.
+- **Vertex data.** Every terrain mesh has position, normal, UV (0 to 1 across
+  each merged quad), vertex color (the voxel color in linear RGB, darkened by
+  baked ambient occlusion) and `ATTRIBUTE_TEXTURE_LAYER`. `StandardMaterial`
+  multiplies its base color by the vertex color.
+- **Changing the registry at runtime** rebuilds the meshes of the loaded
+  chunks.
+- `generate_chunk_material_meshes(chunk, neighbors, step)` is the pure
+  function behind it: one `(TerrainMaterialId, Mesh)` per material with
+  visible faces.
+
+See [`examples/terrain_materials.rs`](examples/terrain_materials.rs).
 
 ## Implementing a Custom Voxel Type
 

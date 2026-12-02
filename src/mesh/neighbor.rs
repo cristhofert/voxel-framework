@@ -24,10 +24,10 @@
 use bevy::mesh::Mesh;
 
 use crate::chunk::{CHUNK_SIZE, Chunk};
-use crate::voxel::VoxelType;
+use crate::voxel::{TerrainMaterialId, VoxelType};
 
 use super::ChunkNeighbors;
-use super::greedy::{FaceDir, build_mesh, super_voxel};
+use super::greedy::{FaceDir, build_material_meshes, build_mesh, super_voxel};
 
 /// Generates a seam-free [`Mesh`] for a chunk by culling border faces against
 /// adjacent chunk data supplied in `neighbors`.
@@ -77,6 +77,55 @@ pub fn generate_chunk_mesh_with_neighbors<V: VoxelType>(
             is_face_visible(chunk, neighbors, x, y, z, face, step)
         };
     build_mesh(chunk, step, &face_visible)
+}
+
+/// Generates one mesh per terrain material for a chunk, with neighbor-aware
+/// border culling.
+///
+/// Works like [`generate_chunk_mesh_with_neighbors`], but the faces of each
+/// [`VoxelType::material`] go into a mesh of their own. Only materials with at
+/// least one visible face are returned, sorted by id. Together the meshes hold
+/// exactly the quads of the single mesh.
+///
+/// # Example
+///
+/// ```
+/// use voxel_framework::{
+///     chunk::Chunk,
+///     mesh::{ChunkNeighbors, generate_chunk_material_meshes},
+///     voxel::{DefaultVoxel, TerrainMaterialId},
+/// };
+///
+/// let mut chunk = Chunk::<DefaultVoxel>::new();
+/// chunk.set(1, 1, 1, DefaultVoxel::Rock);
+/// let neighbors = ChunkNeighbors::<DefaultVoxel>::default();
+/// let meshes = generate_chunk_material_meshes(&chunk, &neighbors, 1);
+/// // `DefaultVoxel` keeps every voxel on the default material.
+/// assert_eq!(meshes.len(), 1);
+/// assert_eq!(meshes[0].0, TerrainMaterialId::DEFAULT);
+/// ```
+pub fn generate_chunk_material_meshes<V: VoxelType>(
+    chunk: &Chunk<V>,
+    neighbors: &ChunkNeighbors<V>,
+    step: usize,
+) -> Vec<(TerrainMaterialId, Mesh)> {
+    generate_chunk_material_meshes_with(chunk, neighbors, step, &|voxel: V| voxel.material())
+}
+
+/// [`generate_chunk_material_meshes`] with the routing of voxels to materials
+/// chosen by the caller.
+pub(crate) fn generate_chunk_material_meshes_with<V: VoxelType, K: Copy + Ord>(
+    chunk: &Chunk<V>,
+    neighbors: &ChunkNeighbors<V>,
+    step: usize,
+    material_of: &dyn Fn(V) -> K,
+) -> Vec<(K, Mesh)> {
+    crate::profile_span!("voxel::mesh::neighbor");
+    let face_visible =
+        |chunk: &Chunk<V>, x: usize, y: usize, z: usize, face: &FaceDir, step: usize| -> bool {
+            is_face_visible(chunk, neighbors, x, y, z, face, step)
+        };
+    build_material_meshes(chunk, step, &face_visible, material_of)
 }
 
 /// Determines whether a face is visible, checking neighbor data at borders.
@@ -267,5 +316,84 @@ mod tests {
 
         let empty = Chunk::<DefaultVoxel>::new();
         assert_eq!(mesh_vertices(&chunk, 3, &empty, 2), 24);
+    }
+
+    use crate::mesh::test_voxel::{GLASS, TwoMaterialVoxel};
+
+    fn quad_count(mesh: &Mesh) -> usize {
+        mesh.count_vertices() / 4
+    }
+
+    #[test]
+    fn faces_are_split_into_one_mesh_per_material() {
+        let mut chunk = Chunk::<TwoMaterialVoxel>::new();
+        chunk.set(2, 2, 2, TwoMaterialVoxel::Stone);
+        chunk.set(8, 8, 8, TwoMaterialVoxel::Glass);
+        chunk.set(12, 8, 8, TwoMaterialVoxel::Glass);
+        let neighbors = ChunkNeighbors::default();
+
+        let meshes = generate_chunk_material_meshes(&chunk, &neighbors, 1);
+
+        let ids: Vec<_> = meshes.iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, vec![TerrainMaterialId::DEFAULT, GLASS]);
+        assert_eq!(quad_count(&meshes[0].1), 6);
+        assert_eq!(quad_count(&meshes[1].1), 12);
+    }
+
+    #[test]
+    fn material_meshes_hold_the_same_quads_as_the_single_mesh() {
+        let mut chunk = Chunk::<TwoMaterialVoxel>::new();
+        for x in 0..6 {
+            for z in 0..6 {
+                let voxel = if (x + z) % 3 == 0 {
+                    TwoMaterialVoxel::Glass
+                } else {
+                    TwoMaterialVoxel::Stone
+                };
+                chunk.set(x, 4, z, voxel);
+            }
+        }
+        let neighbors = ChunkNeighbors::default();
+
+        for step in [1, 2] {
+            let single = generate_chunk_mesh_with_neighbors(&chunk, &neighbors, step);
+            let split = generate_chunk_material_meshes(&chunk, &neighbors, step);
+            let total: usize = split.iter().map(|(_, mesh)| quad_count(mesh)).sum();
+            assert_eq!(total, quad_count(&single), "step {step}");
+        }
+    }
+
+    #[test]
+    fn a_material_without_visible_faces_has_no_mesh() {
+        let mut chunk = Chunk::<TwoMaterialVoxel>::new();
+        chunk.set(3, 3, 3, TwoMaterialVoxel::Glass);
+        let neighbors = ChunkNeighbors::default();
+
+        let meshes = generate_chunk_material_meshes(&chunk, &neighbors, 1);
+
+        assert_eq!(meshes.len(), 1);
+        assert_eq!(meshes[0].0, GLASS);
+    }
+
+    #[test]
+    fn empty_chunk_has_no_material_meshes() {
+        let chunk = Chunk::<TwoMaterialVoxel>::new();
+        let neighbors = ChunkNeighbors::default();
+        assert!(generate_chunk_material_meshes(&chunk, &neighbors, 1).is_empty());
+    }
+
+    #[test]
+    fn caller_routing_can_send_every_voxel_to_one_material() {
+        let mut chunk = Chunk::<TwoMaterialVoxel>::new();
+        chunk.set(2, 2, 2, TwoMaterialVoxel::Stone);
+        chunk.set(8, 8, 8, TwoMaterialVoxel::Glass);
+        let neighbors = ChunkNeighbors::default();
+
+        let meshes = generate_chunk_material_meshes_with(&chunk, &neighbors, 1, &|_| {
+            TerrainMaterialId::DEFAULT
+        });
+
+        assert_eq!(meshes.len(), 1);
+        assert_eq!(quad_count(&meshes[0].1), 12);
     }
 }

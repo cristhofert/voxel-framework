@@ -32,6 +32,28 @@ use std::hash::Hash;
 
 use bevy::prelude::Resource;
 
+/// Identifies a terrain rendering material: how a surface responds to light,
+/// as opposed to the kind of voxel.
+///
+/// The framework gives the number no meaning. A voxel type names its material
+/// with [`VoxelType::material`] and the game registers what is drawn for each
+/// id in [`TerrainMaterials`](crate::render::TerrainMaterials).
+///
+/// ```
+/// use voxel_framework::voxel::TerrainMaterialId;
+///
+/// const ICE: TerrainMaterialId = TerrainMaterialId(1);
+/// assert_ne!(ICE, TerrainMaterialId::DEFAULT);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub struct TerrainMaterialId(pub u16);
+
+impl TerrainMaterialId {
+    /// The shared chunk material every voxel type uses unless it says
+    /// otherwise.
+    pub const DEFAULT: Self = Self(0);
+}
+
 /// The interface every voxel material type must satisfy.
 ///
 /// `VoxelType` is the central abstraction of the framework. It is the `V`
@@ -202,6 +224,24 @@ pub trait VoxelType:
     #[inline]
     fn texture_layer_for_state(&self, face_index: usize, _state: u8) -> u32 {
         self.texture_layer(face_index)
+    }
+
+    /// The terrain material this voxel type is drawn with.
+    ///
+    /// The mesher puts the faces of each material in a mesh of its own and
+    /// the mesh system draws that mesh with the material the game registered
+    /// under this id in
+    /// [`TerrainMaterials`](crate::render::TerrainMaterials). An id with no
+    /// registered material is drawn with the shared chunk material, so a game
+    /// that registers nothing renders as before.
+    ///
+    /// Each material present in a chunk costs one more mesh and one more draw
+    /// call for that chunk.
+    ///
+    /// Default: [`TerrainMaterialId::DEFAULT`].
+    #[inline]
+    fn material(&self) -> TerrainMaterialId {
+        TerrainMaterialId::DEFAULT
     }
 
     /// Returns the empty/air voxel for this type.
