@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `SfxPlugin` registers the `VoxelBroken` and `VoxelPlaced` messages its
+  systems read (#62). An app that added `SfxPlugin` without `MiningPlugin` or
+  `PlacementPlugin` panicked on the first update with "Message not
+  initialized". Apps that add those plugins are not affected.
+
 ## [0.13.1] - 2026-12-03
 
 ### Added

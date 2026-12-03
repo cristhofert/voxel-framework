@@ -477,6 +477,8 @@ pub fn placement_sfx_system(
 /// * The [`SfxRequest`] message channel so framework systems can emit requests
 ///   and game systems can read them.
 /// * The [`PitchedSfxRequest`] message channel, which only the game writes.
+/// * The `VoxelBroken` and `VoxelPlaced` message channels its systems read,
+///   so the plugin works in an app without the mining or placement plugins.
 /// * [`mining_sfx_system`] and [`placement_sfx_system`] in the [`Update`]
 ///   schedule.
 ///
@@ -494,6 +496,10 @@ impl Plugin for SfxPlugin {
         app.init_resource::<SfxConfig>();
         app.add_message::<SfxRequest>();
         app.add_message::<PitchedSfxRequest>();
+        // The two systems below read these. The mining and placement plugins
+        // register them too, but this plugin must also run without them.
+        app.add_message::<VoxelBroken>();
+        app.add_message::<VoxelPlaced>();
         app.add_systems(Update, (mining_sfx_system, placement_sfx_system));
     }
 }
@@ -880,6 +886,37 @@ mod tests {
         let first = cfg.pick_path(&SfxEvent::BlockPlace, 0);
         let second = cfg.pick_path(&SfxEvent::BlockPlace, 0);
         assert_eq!(first, second, "same seed must always produce the same path");
+    }
+
+    #[test]
+    fn sfx_plugin_runs_without_the_mining_and_placement_plugins() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins).add_plugins(SfxPlugin);
+
+        // Its systems read `VoxelBroken` and `VoxelPlaced`; an unregistered
+        // message makes the first update panic.
+        app.update();
+    }
+
+    #[test]
+    fn sfx_plugin_turns_world_messages_into_requests_on_its_own() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins).add_plugins(SfxPlugin);
+
+        app.world_mut().write_message(VoxelPlaced {
+            chunk_coord: IVec3::ZERO,
+            local: (0, 0, 0),
+            world_pos: Vec3::new(1.0, 2.0, 3.0),
+            face_normal: IVec3::Y,
+        });
+        app.update();
+
+        let requests = app.world().resource::<Messages<SfxRequest>>();
+        let mut cursor = requests.get_cursor();
+        let read: Vec<_> = cursor.read(requests).collect();
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].event, SfxEvent::BlockPlace);
+        assert_eq!(read[0].position, Some(Vec3::new(1.0, 2.0, 3.0)));
     }
 
     #[test]
