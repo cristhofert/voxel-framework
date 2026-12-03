@@ -19,7 +19,8 @@
 //! `poll_once` — a non-blocking single-frame check.  When a task resolves:
 //!
 //! - The [`ChunkTask<V>`] component is removed.
-//! - The loaded [`Chunk<V>`] and [`ChunkCoordComp`] are inserted.
+//! - The loaded [`Chunk<V>`], [`ChunkCoordComp`] and the chunk's `Transform` are
+//!   inserted.
 //! - [`ChunkManager::register`] is called to make the chunk queryable.
 //! - [`ChunkModified`] is emitted so [`crate::mesh::systems::chunk_mesh_system`]
 //!   builds geometry on the same frame.
@@ -31,7 +32,7 @@
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 
-use crate::chunk::{Chunk, ChunkCoord, ChunkCoordComp};
+use crate::chunk::{Chunk, ChunkCoord, ChunkCoordComp, chunk_origin};
 use crate::voxel::VoxelType;
 use crate::world::{
     ChunkLoadRequest, ChunkManager, ChunkModified, PersistenceConfig, try_load_chunk,
@@ -101,7 +102,13 @@ pub fn chunk_request_system<V: VoxelType>(
             if let Some(save_dir) = save_dir
                 && let Some(chunk) = try_load_chunk::<V>(coord, &save_dir)
             {
-                let entity = commands.spawn((chunk, ChunkCoordComp(coord))).id();
+                let entity = commands
+                    .spawn((
+                        chunk,
+                        ChunkCoordComp(coord),
+                        Transform::from_translation(chunk_origin(coord)),
+                    ))
+                    .id();
                 manager.register(coord, entity);
                 modified_writer.write(ChunkModified(coord));
             }
@@ -137,7 +144,8 @@ pub fn chunk_request_system<V: VoxelType>(
 ///
 /// When a task is ready this system:
 /// 1. Removes the [`ChunkTask`] component from the entity.
-/// 2. Inserts the loaded [`Chunk<V>`] and a [`ChunkCoordComp`] component.
+/// 2. Inserts the loaded [`Chunk<V>`], a [`ChunkCoordComp`] component and
+///    the chunk's [`Transform`] (its minimum corner, [`chunk_origin`]).
 /// 3. Calls [`ChunkManager::register`] so the streaming system knows the chunk
 ///    is fully loaded.
 /// 4. Emits a [`ChunkModified`] message to trigger mesh generation.
@@ -156,7 +164,10 @@ pub fn chunk_task_poll_system<V: VoxelType>(
                 .entity(entity)
                 .remove::<ChunkTask<V>>()
                 .insert(chunk)
-                .insert(ChunkCoordComp(coord));
+                .insert(ChunkCoordComp(coord))
+                // The position follows from the coordinate. Collision reads
+                // it, so it must not wait for the mesher.
+                .insert(Transform::from_translation(chunk_origin(coord)));
 
             // Register in the manager and notify the mesh system.
             manager.register(coord, entity);
@@ -264,6 +275,34 @@ mod tests {
         assert_eq!(chunk.get(1, 2, 3), DefaultVoxel::RareMineral);
         assert!(!chunk.is_dirty());
         assert_eq!(calls.load(Ordering::SeqCst), 0, "the saved chunk wins");
+    }
+
+    #[test]
+    fn a_generated_chunk_has_its_position_before_it_is_meshed() {
+        let coord = IVec3::new(4, -1, 2);
+        let mut world = request_world(None);
+        with_generator(&mut world);
+
+        request(&mut world, coord);
+        let entity = wait_loaded(&mut world, coord);
+
+        // Nothing here runs the mesher, which used to be the only writer.
+        let transform = world.get::<Transform>(entity).expect("no Transform");
+        assert_eq!(transform.translation, chunk_origin(coord));
+    }
+
+    #[test]
+    fn a_chunk_restored_without_a_generator_has_its_position() {
+        let dir = tempfile::tempdir().unwrap();
+        let coord = IVec3::new(-3, 0, 5);
+        save_marker(dir.path(), coord);
+        let mut world = request_world(Some(dir.path()));
+
+        request(&mut world, coord);
+
+        let entity = world.resource::<ChunkManager>().get_entity(coord).unwrap();
+        let transform = world.get::<Transform>(entity).expect("no Transform");
+        assert_eq!(transform.translation, chunk_origin(coord));
     }
 
     #[test]
