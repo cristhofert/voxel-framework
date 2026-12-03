@@ -37,6 +37,15 @@ jobs:
       - name: Install native development dependencies
         run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libwayland-dev libudev-dev
 
+      - name: Compile dependencies with opt-level 1
+        # Cargo.toml builds dependencies at opt-level 3 so the examples run
+        # smoothly. CI only needs them to compile fast. This step runs before
+        # the cache step so the cache key changes with it.
+        shell: bash
+        run: |
+          mkdir -p .cargo
+          printf '[profile.dev.package."*"]\nopt-level = 1\n' >> .cargo/config.toml
+
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
@@ -109,20 +118,36 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # `cache` names the cache each mode restores and saves. Modes that
+          # enable different features compile different artifacts, so one
+          # shared cache only ever fit the mode that saved it last.
           - mode: default
             command: cargo test
+            cache: default
           - mode: no default features
             command: cargo test --no-default-features
+            cache: no-default-features
           - mode: all features
             command: cargo test --all-features
+            cache: all-features
           - mode: examples
             command: cargo test --examples
+            cache: default
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Compile dependencies with opt-level 1
+        # Cargo.toml builds dependencies at opt-level 3 so the examples run
+        # smoothly. CI only needs them to compile fast. This step runs before
+        # the cache step so the cache key changes with it.
+        shell: bash
+        run: |
+          mkdir -p .cargo
+          printf '[profile.dev.package."*"]\nopt-level = 1\n' >> .cargo/config.toml
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
@@ -131,6 +156,7 @@ jobs:
           # branches restore them but do not add their own copies, which used to
           # fill the repository's 10 GB cache limit and evict the useful ones.
           save-if: ${{ github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' }}
+          key: ${{ matrix.cache }}
 
       - name: Install native development dependencies
         run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libwayland-dev libudev-dev
@@ -157,6 +183,15 @@ jobs:
 
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
+
+      - name: Compile dependencies with opt-level 1
+        # Cargo.toml builds dependencies at opt-level 3 so the examples run
+        # smoothly. CI only needs them to compile fast. This step runs before
+        # the cache step so the cache key changes with it.
+        shell: bash
+        run: |
+          mkdir -p .cargo
+          printf '[profile.dev.package."*"]\nopt-level = 1\n' >> .cargo/config.toml
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
@@ -205,6 +240,15 @@ jobs:
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Compile dependencies with opt-level 1
+        # Cargo.toml builds dependencies at opt-level 3 so the examples run
+        # smoothly. CI only needs them to compile fast. This step runs before
+        # the cache step so the cache key changes with it.
+        shell: bash
+        run: |
+          mkdir -p .cargo
+          printf '[profile.dev.package."*"]\nopt-level = 1\n' >> .cargo/config.toml
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
