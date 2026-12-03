@@ -55,6 +55,7 @@ use bevy::prelude::*;
 
 use crate::audio::{SfxConfig, SfxEvent, SfxRequest};
 use crate::player::{Player, PlayerConfig};
+use crate::settings::{RENDER_DISTANCE_STEP, RENDER_DISTANCE_UNLOAD_MARGIN};
 use crate::world::{ChunkManager, WorldConfig};
 
 /// Asset path of the NotoSans font embedded into the framework binary.
@@ -365,8 +366,9 @@ impl ThemedButton for SettingsButton {
 
 /// Emitted when the player clicks Back in the Settings submenu.
 ///
-/// The host game should listen for this message and persist the current
-/// settings (FOV, volume, render distance, sensitivity) to disk using
+/// [`crate::settings::SettingsPlugin`] writes the current settings (FOV,
+/// volume, render distance, sensitivity) to disk when it arrives. Without
+/// that plugin the host game listens for this message and persists them with
 /// [`crate::settings::PersistedSettings`].
 #[derive(Message, Debug, Clone)]
 pub struct SaveSettingsRequest;
@@ -851,7 +853,7 @@ fn spawn_settings_menu(
     let volume_pct = sfx_config.volume * 100.0;
     let render_dist_chunks = world_config
         .as_ref()
-        .map(|wc| ((wc.load_distance / 16.0).round() as i32).clamp(4, 32) as i32)
+        .map(|wc| ((wc.load_distance / RENDER_DISTANCE_STEP).round() as i32).clamp(4, 32))
         .unwrap_or(10);
     // Round to nearest even
     let render_dist_chunks = if render_dist_chunks % 2 == 0 {
@@ -1019,7 +1021,8 @@ fn despawn_settings_menu(mut commands: Commands, q: Query<Entity, With<SettingsM
 /// Runs every frame in [`PauseMenuState::Settings`]. Updates button background
 /// colors from [`PauseMenuTheme`] and adjusts values on press:
 /// - `FovInc` / `FovDec`: changes FOV by ±5° (clamped `50°`–`120°`) and updates
-///   [`FovLabel`] text and the [`Camera3d`] perspective projection.
+///   [`FovLabel`] text, the [`Camera3d`] perspective projection and
+///   [`PlayerConfig::fov_degrees`].
 /// - `VolumeInc` / `VolumeDec`: changes [`SfxConfig::volume`] by ±0.1 (clamped
 ///   `0.0`–`1.0`) and updates [`VolumeLabel`] text.
 /// - `RenderDistInc` / `RenderDistDec`: changes [`WorldConfig::load_distance`] by
@@ -1097,6 +1100,11 @@ fn handle_settings_buttons(
                             matches!(action, SettingsButton::FovInc),
                         );
                         pp.fov = new_fov.to_radians();
+                        // Keep the configured value in step with the camera,
+                        // so it is the one place to read the field of view.
+                        if let Some(ref mut pc) = player_config {
+                            pc.fov_degrees = new_fov;
+                        }
                         if let Ok(mut t) = fov_label.single_mut() {
                             **t = format!("{new_fov:.0}°");
                         }
@@ -1119,8 +1127,8 @@ fn handle_settings_buttons(
                         wc.load_distance,
                         matches!(action, SettingsButton::RenderDistInc),
                     );
-                    wc.load_distance = new_chunks as f32 * 16.0;
-                    wc.unload_distance = wc.load_distance + 32.0;
+                    wc.load_distance = new_chunks as f32 * RENDER_DISTANCE_STEP;
+                    wc.unload_distance = wc.load_distance + RENDER_DISTANCE_UNLOAD_MARGIN;
                     if let Some(ref mut cm) = chunk_manager {
                         cm.load_distance = wc.load_distance;
                         cm.unload_distance = wc.unload_distance;
@@ -1177,7 +1185,7 @@ fn step_volume(current: f32, increase: bool) -> f32 {
 /// whole chunks, clamped to `4`–`32` and bumped to even, then moved ±2 chunks
 /// and clamped again.
 fn step_render_distance_chunks(load_distance: f32, increase: bool) -> i32 {
-    let current = ((load_distance / 16.0).round() as i32).clamp(4, 32);
+    let current = ((load_distance / RENDER_DISTANCE_STEP).round() as i32).clamp(4, 32);
     let current = if current % 2 == 0 {
         current
     } else {
@@ -1427,6 +1435,32 @@ mod tests {
             (world.get::<Player>(player).unwrap().sensitivity - 0.99).abs() < 1e-6,
             "the live player must pick up the new sensitivity without a restart"
         );
+    }
+
+    #[test]
+    fn fov_button_updates_the_camera_and_the_player_config() {
+        let mut world = settings_world(SettingsButton::FovInc);
+        world.insert_resource(PlayerConfig {
+            fov_degrees: 70.0,
+            ..default()
+        });
+        let camera = world
+            .spawn((
+                Camera3d::default(),
+                Projection::Perspective(PerspectiveProjection {
+                    fov: 70.0_f32.to_radians(),
+                    ..default()
+                }),
+            ))
+            .id();
+
+        press(&mut world);
+
+        let Projection::Perspective(perspective) = world.get::<Projection>(camera).unwrap() else {
+            panic!("perspective camera");
+        };
+        assert!((perspective.fov.to_degrees() - 75.0).abs() < 1e-3);
+        assert!((world.resource::<PlayerConfig>().fov_degrees - 75.0).abs() < 1e-3);
     }
 
     #[test]
