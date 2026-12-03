@@ -414,7 +414,7 @@ impl WorldConfig {
 /// If the game already inserted a `WorldConfig` resource (e.g. via
 /// `app.insert_resource(my_config)`), this system respects it and only
 /// syncs the distances to `ChunkManager` without overwriting.
-fn load_world_config(
+pub(crate) fn load_world_config(
     mut commands: Commands,
     mut chunk_manager: ResMut<ChunkManager>,
     existing: Option<Res<WorldConfig>>,

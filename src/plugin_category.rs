@@ -38,6 +38,7 @@ use crate::particles::AmbientParticlesPlugin;
 use crate::player::PlayerPlugin;
 use crate::player::effects::{StatusEffect, StatusEffectsPlugin};
 use crate::render::RenderPlugin;
+use crate::settings::SettingsPlugin;
 use crate::skybox::SkyboxPlugin;
 use crate::stats::VoxelStatsPlugin;
 use crate::ui::{
@@ -228,6 +229,9 @@ impl DefaultImplementationPlugin for HeadlampPlugin {}
 
 impl VoxelFrameworkPlugin for PlacedLightsPlugin {}
 impl DefaultImplementationPlugin for PlacedLightsPlugin {}
+
+impl VoxelFrameworkPlugin for SettingsPlugin {}
+impl DefaultImplementationPlugin for SettingsPlugin {}
 
 impl<V: VoxelType> VoxelFrameworkPlugin for crate::VoxelCorePlugin<V> {}
 impl<V: VoxelType> ConveniencePlugin for crate::VoxelCorePlugin<V> {}

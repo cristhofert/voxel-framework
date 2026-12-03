@@ -231,7 +231,10 @@ pub use crate::mobs::{
 pub use crate::world::manifest::{VoxelPaletteEntry, WorldManifest, WorldManifestPlugin};
 
 // Settings persistence
-pub use crate::settings::PersistedSettings;
+pub use crate::settings::{
+    PersistedSettings, RENDER_DISTANCE_STEP, RENDER_DISTANCE_UNLOAD_MARGIN, SettingsFile,
+    SettingsPlugin, SettingsSystems, load_settings_system, save_settings_system,
+};
 
 // Plugin catalog category marker traits
 pub use crate::plugin_category::{

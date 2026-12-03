@@ -316,6 +316,7 @@ framework features.
 | `player` | 6DOF jetpack player (`PlayerPlugin`, `PlayerConfig`, capsule collision) |
 | `lighting` | Optional `SceneLightingPlugin` (fixed sun, fill light, ambient), `HeadlampPlugin` and `PlacedLightsPlugin` |
 | `ui/pause_menu` | Optional `PauseMenuPlugin` with `PauseMenuState`, `PauseMenuConfig` and `PauseMenuTheme` |
+| `settings` | `PersistedSettings` and the optional `SettingsPlugin`, which loads and saves the pause menu settings of a world |
 | `audio` | `SfxPlugin` request layer (`SfxRequest`, `PitchedSfxRequest`, `SfxConfig`), `DefaultAudioPlugin` playback, `SfxFilter` |
 | `prelude` | Convenience re-export of all public types |
 
@@ -1585,7 +1586,25 @@ If you register the player systems by hand instead of using `PlayerPlugin`, add 
 | `PauseMenuState::Paused` | Pause overlay visible (Resume / Settings / Quit) |
 | `PauseMenuState::Settings` | Settings submenu (FOV, SFX volume) |
 
-The Settings submenu writes directly to the camera's `Projection` (FOV) and to `SfxConfig::volume` (SFX volume).
+The Settings submenu edits four values: field of view (the camera's `Projection` and `PlayerConfig::fov_degrees`), SFX volume (`SfxConfig::volume`), render distance (`WorldConfig` and `ChunkManager`) and mouse sensitivity (`PlayerConfig::sensitivity` and every live `Player`). Leaving it writes `SaveSettingsRequest`.
+
+### Saving the settings
+
+`SettingsPlugin` keeps those four values for one world. It is opt-in and no bundle adds it:
+
+```rust
+App::new()
+    .add_plugins(PauseMenuPlugin)
+    .add_plugins(SettingsPlugin::with_world("my_world"));
+```
+
+- **At startup** it reads `worlds/my_world/settings.json` and writes the values to `PlayerConfig`, `WorldConfig`, `ChunkManager` and `SfxConfig`, each only if the resource exists. It runs in `SettingsSystems::Load`, after `world.toml` is loaded and before `spawn_player`, so the player spawns with the saved field of view and sensitivity.
+- **On `SaveSettingsRequest`** it writes the current values to the file. Any system may write that message.
+- A missing or unreadable file changes nothing. Values outside the menu ranges are limited to them (50–120°, 0–1, 4–32 chunks, 10–100 %).
+- A saved render distance equal to the configured load distance leaves your unload distance as it is. A different one sets the unload distance to the load distance plus `RENDER_DISTANCE_UNLOAD_MARGIN` (32 world units), which is what the menu does.
+- Replace the `SettingsFile` resource to keep the file somewhere else.
+
+For different rules, skip the plugin and use `PersistedSettings::load`, `apply`, `capture` and `save` from your own systems.
 
 ### Customizing the font
 

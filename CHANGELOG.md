@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `SettingsPlugin`: loads and saves the pause menu settings of a world (#65).
+  - `SettingsPlugin::with_world(name)` applies
+    `worlds/{name}/settings.json` to `PlayerConfig`, `WorldConfig`,
+    `ChunkManager` and `SfxConfig` in `Startup`, after `world.toml` is loaded
+    and before `spawn_player`, and writes the file on `SaveSettingsRequest`.
+    Opt-in; no bundle adds it. It works without `PauseMenuPlugin`.
+  - `SettingsSystems::{Load, Save}`, `SettingsFile` (the path, replaceable),
+    `load_settings_system` and `save_settings_system`.
+  - `PersistedSettings::apply`, `capture`, `load_distance`, `save_to` and
+    `load_from`; `RENDER_DISTANCE_STEP` and `RENDER_DISTANCE_UNLOAD_MARGIN`,
+    the conversions the menu uses.
+  - A missing or unreadable file changes nothing. Saved values are limited to
+    the menu ranges. A saved render distance equal to the configured load
+    distance leaves the configured unload distance as it is.
+
 - Optional rule that keeps the player out of chunks that are not loaded yet
   (#66).
   - `PlayerMovementConfig::wait_for_chunks`, default `false`. When set,
@@ -44,6 +59,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Changed
+
+- The field of view buttons of the settings menu also write
+  `PlayerConfig::fov_degrees`, not only the camera projection (#65), so the
+  configured value is the one place to read the current field of view.
 
 - A chunk entity has its `Transform` from the moment the generator or the
   persistence restore creates it, not from its first mesh (#64). The value is

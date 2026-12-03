@@ -64,7 +64,7 @@ matures:
 | Engine | Streamable/renderable voxel-world foundation | `WorldPlugin`, `WorldConfigPlugin`, `RenderPlugin<V>`, `MeshPlugin<V>`, `OcclusionPlugin<V>`, `LoadingPlugin` |
 | World Data | Chunk sources, generation, persistence, lifecycle data | `GeneratorPlugin<V>`, `MultiGeneratorPlugin<V>`, `PersistencePlugin<V>` |
 | Gameplay | Reusable rules and author-defined horizontal data | `VoxelContentPlugin<V>`, `VoxelStatsPlugin`, `VoxelEffectsPlugin`, `MiningPlugin`, `PlacementPlugin`, `PlayerPlugin<V>` |
-| Default Implementation | Replaceable presentation defaults | `UiPlugin`, `VoxelHudPlugin`, `SkyboxPlugin`, `FragmentPlugin`, `DefaultAudioPlugin` |
+| Default Implementation | Replaceable presentation defaults | `UiPlugin`, `VoxelHudPlugin`, `SkyboxPlugin`, `FragmentPlugin`, `DefaultAudioPlugin`, `SettingsPlugin` |
 | Convenience | Compatibility bundles and adapters | `VoxelCorePlugin<V>`, `VoxelPlugin<V>`, `MiningInputPlugin<V, I>`, `PlacementInputPlugin<V>` |
 
 `VoxelCorePlugin<V>` and `VoxelPlugin<V>` remain useful starting points, but
@@ -175,6 +175,15 @@ limits how many are spawned near the `ViewerPosition`. Records outlive their
 chunk: the light entity is despawned while the chunk is unloaded and returns
 when it loads. Records are not saved and are not removed when a voxel is
 broken; the game does both. See the README "Lighting" section.
+
+## Optional saved settings
+
+`SettingsPlugin::with_world(name)` is an explicit Default Implementation
+plugin; no bundle adds it. It applies `worlds/{name}/settings.json` (field of
+view, SFX volume, render distance, mouse sensitivity) to the configuration
+resources at startup, before the player spawns, and writes the file when a
+`SaveSettingsRequest` arrives, which the pause menu sends when the player
+leaves its settings screen. See the README "Saving the settings" section.
 
 ## Runtime contracts & gotchas (the things that bite)
 
