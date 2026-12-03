@@ -2026,6 +2026,9 @@ impl<V: VoxelType> Plugin for PlayerPlugin<V> {
         app.add_message::<PlayerDied>();
         app.init_resource::<PlayerMovementConfig>();
         app.add_message::<PlayerImpact>();
+        // `player_footstep_system` writes it. `SfxPlugin` registers it too,
+        // but this plugin must also run in an app without audio.
+        app.add_message::<SfxRequest>();
         app.init_resource::<CameraResponseConfig>();
         app.add_systems(Startup, (load_spawn_on_startup, spawn_player).chain());
         app.add_systems(
@@ -2933,6 +2936,20 @@ mod tests {
             CursorGrabMode::None,
             "a disabled PlayerSystems set must stop the cursor system"
         );
+    }
+
+    #[test]
+    fn player_plugin_runs_without_the_audio_and_ui_plugins() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(bevy::input::InputPlugin)
+            .add_plugins(crate::world::WorldPlugin)
+            .add_plugins(PlayerPlugin::<crate::voxel::DefaultVoxel>::new());
+
+        // `player_footstep_system` writes `SfxRequest`; an unregistered
+        // message makes the schedule panic. Only `Update`: the plugin's
+        // `Startup` systems touch the disk.
+        app.world_mut().run_schedule(Update);
     }
 
     #[test]

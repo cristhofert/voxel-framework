@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `PlayerPlugin` registers the `SfxRequest` message that
+  `player_footstep_system` writes (#70). An app that added `PlayerPlugin`
+  without `SfxPlugin` or `PauseMenuPlugin` panicked on the first update with
+  "Message not initialized", also when the player never walked.
+
 - `SfxPlugin` registers the `VoxelBroken` and `VoxelPlaced` messages its
   systems read (#62). An app that added `SfxPlugin` without `MiningPlugin` or
   `PlacementPlugin` panicked on the first update with "Message not
