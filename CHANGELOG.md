@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A chunk entity has its `Transform` from the moment the generator or the
+  persistence restore creates it, not from its first mesh (#64). The value is
+  the one the mesher already wrote: `chunk_origin(coord)`.
+  `player_resolve_collision` reads that component, so the player now collides
+  with a chunk before it is meshed, in apps without `MeshPlugin`, and in
+  chunks whose mesh is empty because neighbors hide every face. A system that
+  used `Without<Transform>` to find unmeshed chunks should use
+  `Without<ChunkRendered>`.
+
 ### Fixed
 
 - `PlayerPlugin` registers the `SfxRequest` message that
