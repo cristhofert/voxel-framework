@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Optional rule that keeps the player out of chunks that are not loaded yet
+  (#66).
+  - `PlayerMovementConfig::wait_for_chunks`, default `false`. When set,
+    `player_move` drops the translation of a frame that would put the player
+    where a chunk is missing; the player moves again once the chunks arrive.
+    It applies to free flight and to grounded mode, where it also keeps
+    gravity from building up while the player waits.
+  - `player_chunks_loaded(position, &ChunkManager) -> bool`: whether every
+    chunk the player capsule can touch at a position is loaded.
+  - `ViewerPosition` stays on the player while it waits, so the missing
+    chunks are requested. The option needs a chunk source that loads every
+    requested chunk, like `GeneratorPlugin`.
+  - Source compatibility: `PlayerMovementConfig` has one more public field. A
+    struct literal that lists every field without `..default()` needs the
+    new one.
 - The player keeps `ViewerPosition` on itself from the spawn on (#63).
   - `spawn_player` writes the spawn position to `ViewerPosition` when the
     resource exists.
@@ -23,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A game that points `ViewerPosition` somewhere else while a `Player`
     exists (a spectator camera, for example) must write it after
     `PlayerSystems`, or not add `player_sync_viewer`.
+
+
 
 
 
@@ -43,6 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `player_footstep_system` writes (#70). An app that added `PlayerPlugin`
   without `SfxPlugin` or `PauseMenuPlugin` panicked on the first update with
   "Message not initialized", also when the player never walked.
+
+
 
 
 

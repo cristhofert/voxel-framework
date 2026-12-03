@@ -124,7 +124,7 @@ use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use crate::audio::{SfxEvent, SfxRequest};
-use crate::chunk::{CHUNK_SIZE, Chunk, VOXEL_SIZE};
+use crate::chunk::{CHUNK_SIZE, Chunk, VOXEL_SIZE, world_to_chunk_coord};
 use crate::voxel::VoxelType;
 use crate::world::{ChunkManager, ViewerPosition, WorldDataDir, get_voxel_at};
 
@@ -336,6 +336,16 @@ pub struct PlayerMovementConfig {
     /// collision emits [`PlayerImpact`]. `f32::INFINITY` disables the message.
     /// Default [`PlayerMovementConfig::DEFAULT_IMPACT_SPEED_THRESHOLD`].
     pub impact_speed_threshold: f32,
+    /// When `true`, [`player_move`] does not move the player into a volume
+    /// where a chunk is not loaded yet (see [`player_chunks_loaded`]). The
+    /// player stays in place for that frame and moves again once the chunks
+    /// arrive. Default `false`: a chunk that is not loaded is empty space.
+    ///
+    /// Turn it on for a player that can outrun chunk loading, such as free
+    /// flight over terrain generated in the background. It needs a chunk
+    /// source that loads every requested chunk, like `GeneratorPlugin`; a
+    /// chunk that never loads would hold the player forever.
+    pub wait_for_chunks: bool,
 }
 
 impl PlayerMovementConfig {
@@ -373,6 +383,7 @@ impl Default for PlayerMovementConfig {
             acceleration: Self::DEFAULT_ACCELERATION,
             deceleration: Self::DEFAULT_DECELERATION,
             impact_speed_threshold: Self::DEFAULT_IMPACT_SPEED_THRESHOLD,
+            wait_for_chunks: false,
         }
     }
 }
@@ -1233,6 +1244,9 @@ pub fn player_look(
 /// This is frame-rate-independent for reasonable frame times and produces a
 /// snappy start with a natural coast-to-stop deceleration.
 ///
+/// With [`PlayerMovementConfig::wait_for_chunks`] the translation of a frame
+/// is dropped when it would put the player where a chunk is not loaded yet.
+///
 /// After translating the entity, the system writes the new world position to
 /// [`ViewerPosition`] so the chunk streaming system can load/unload chunks
 /// around the player without querying the player transform directly.
@@ -1259,6 +1273,8 @@ pub fn player_move<V: VoxelType>(
     let dt = time.delta_secs();
     let accel = PlayerMovementConfig::acceleration_rate(movement.as_deref());
     let decel = PlayerMovementConfig::deceleration_rate(movement.as_deref());
+    let wait_for_chunks = movement.as_deref().is_some_and(|m| m.wait_for_chunks);
+    let start = transform.translation;
 
     match player.mode.clone() {
         PlayerMode::FreeFlightSixDof { .. } | PlayerMode::FreeFlightAnchored => {
@@ -1374,6 +1390,9 @@ pub fn player_move<V: VoxelType>(
             if !player.world_loaded {
                 player.vertical_velocity = 0.0;
                 transform.translation += player.velocity * dt;
+                if wait_for_chunks && !player_chunks_loaded(transform.translation, &manager) {
+                    transform.translation = start;
+                }
                 viewer.position = transform.translation;
                 return;
             }
@@ -1400,6 +1419,14 @@ pub fn player_move<V: VoxelType>(
             transform.translation += player.velocity * dt;
             transform.translation.y += player.vertical_velocity * dt;
         }
+    }
+
+    // Missing chunks are unknown, not empty: stay in place until they load.
+    // The viewer stays on the player, which is what requests them.
+    if wait_for_chunks && !player_chunks_loaded(transform.translation, &manager) {
+        transform.translation = start;
+        // Gravity must not pile up into one big fall while waiting.
+        player.vertical_velocity = 0.0;
     }
 
     // Keep the streaming origin at the player position.
@@ -1903,6 +1930,25 @@ fn save_spawn_on_exit(
 }
 
 // ─── Run condition ────────────────────────────────────────────────────────────
+
+/// Returns `true` when every chunk the player's capsule can touch at
+/// `position` is loaded.
+///
+/// The volume is a cube around `position` with half side
+/// [`PLAYER_HALF_HEIGHT`]` + `[`PLAYER_RADIUS`], which encloses the capsule in
+/// any orientation. A chunk counts as loaded once it is registered in the
+/// [`ChunkManager`], also when it is all air.
+///
+/// [`player_move`] uses it for [`PlayerMovementConfig::wait_for_chunks`]. A
+/// game can call it for its own rules, for example to delay a teleport.
+pub fn player_chunks_loaded(position: Vec3, manager: &ChunkManager) -> bool {
+    let extent = Vec3::splat(PLAYER_HALF_HEIGHT + PLAYER_RADIUS);
+    let min = world_to_chunk_coord(position - extent);
+    let max = world_to_chunk_coord(position + extent);
+    (min.x..=max.x).all(|x| {
+        (min.y..=max.y).all(|y| (min.z..=max.z).all(|z| manager.is_loaded(IVec3::new(x, y, z))))
+    })
+}
 
 /// Copies the player's position to [`ViewerPosition`].
 ///
@@ -3253,6 +3299,115 @@ mod tests {
         }
         app.update();
         app.world().get::<Player>(player).unwrap().velocity.length()
+    }
+
+    /// Advances 0.1 s and returns how far the player moved.
+    fn distance_after_step(app: &mut App, player: Entity) -> f32 {
+        let before = app.world().get::<Transform>(player).unwrap().translation;
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(100));
+        app.update();
+        let after = app.world().get::<Transform>(player).unwrap().translation;
+        after.distance(before)
+    }
+
+    fn waiting_for_chunks() -> Option<PlayerMovementConfig> {
+        Some(PlayerMovementConfig {
+            wait_for_chunks: true,
+            ..default()
+        })
+    }
+
+    /// Registers every chunk in a 3×3×3 block around the origin as loaded.
+    fn load_chunks_around_origin(app: &mut App) {
+        for x in -1..=1 {
+            for y in -1..=1 {
+                for z in -1..=1 {
+                    let entity = app.world_mut().spawn_empty().id();
+                    app.world_mut()
+                        .resource_mut::<ChunkManager>()
+                        .register(IVec3::new(x, y, z), entity);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn by_default_the_player_moves_into_chunks_that_are_not_loaded() {
+        let (mut app, player) = movement_app(None, Vec3::X * 10.0);
+        assert!(!PlayerMovementConfig::default().wait_for_chunks);
+
+        assert!(distance_after_step(&mut app, player) > 0.0);
+    }
+
+    #[test]
+    fn a_waiting_player_does_not_move_into_chunks_that_are_not_loaded() {
+        let (mut app, player) = movement_app(waiting_for_chunks(), Vec3::X * 10.0);
+
+        assert_eq!(distance_after_step(&mut app, player), 0.0);
+        // The streaming origin stays on the player, so the chunks get loaded.
+        assert_eq!(
+            app.world().resource::<ViewerPosition>().position,
+            app.world().get::<Transform>(player).unwrap().translation
+        );
+    }
+
+    #[test]
+    fn a_waiting_player_moves_once_the_chunks_around_it_are_loaded() {
+        let (mut app, player) = movement_app(waiting_for_chunks(), Vec3::X * 10.0);
+        assert_eq!(distance_after_step(&mut app, player), 0.0);
+
+        load_chunks_around_origin(&mut app);
+
+        assert!(distance_after_step(&mut app, player) > 0.0);
+    }
+
+    #[test]
+    fn a_waiting_player_needs_every_chunk_its_capsule_touches() {
+        let (mut app, player) = movement_app(waiting_for_chunks(), Vec3::X * 10.0);
+        load_chunks_around_origin(&mut app);
+        // At a chunk corner the capsule reaches into the neighbors.
+        let near_edge = Vec3::new(31.9, 8.0, 8.0);
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .unwrap()
+            .translation = near_edge;
+
+        // Chunk (2, 0, 0) is not loaded and the capsule would reach into it.
+        assert_eq!(distance_after_step(&mut app, player), 0.0);
+    }
+
+    #[test]
+    fn a_waiting_grounded_player_does_not_build_up_fall_speed() {
+        let (mut app, player) = movement_app(waiting_for_chunks(), Vec3::ZERO);
+        {
+            let mut p = app.world_mut().get_mut::<Player>(player).unwrap();
+            p.mode = PlayerMode::Grounded {
+                gravity: 20.0,
+                jump_speed: 8.0,
+            };
+            p.world_loaded = true;
+        }
+
+        for _ in 0..5 {
+            assert_eq!(distance_after_step(&mut app, player), 0.0);
+        }
+
+        let p = app.world().get::<Player>(player).unwrap();
+        assert_eq!(p.vertical_velocity, 0.0);
+    }
+
+    #[test]
+    fn player_chunks_loaded_checks_the_volume_of_the_capsule() {
+        let mut manager = ChunkManager::default();
+        let middle = Vec3::splat(8.0);
+        assert!(!player_chunks_loaded(middle, &manager));
+
+        manager.register(IVec3::ZERO, Entity::PLACEHOLDER);
+        assert!(player_chunks_loaded(middle, &manager));
+        // Closer to the face than the capsule is long: the neighbor counts.
+        assert!(!player_chunks_loaded(Vec3::new(15.5, 8.0, 8.0), &manager));
     }
 
     #[test]
