@@ -53,9 +53,10 @@ pub use crate::noise::{fbm, hash3, value_noise};
 
 // Mesh generation
 pub use crate::mesh::{
-    ATTRIBUTE_TEXTURE_LAYER, ChunkMeshBudget, ChunkNeighbors, MeshConfig, MeshSystems,
-    PendingChunkMeshes, generate_chunk_material_meshes, generate_chunk_material_meshes_with_config,
-    generate_chunk_mesh, generate_chunk_mesh_with_neighbors,
+    ATTRIBUTE_FACE_EXPOSED, ATTRIBUTE_TEXTURE_LAYER, ChunkMeshBudget, ChunkNeighbors, MeshConfig,
+    MeshSystems, PendingChunkMeshes, generate_chunk_material_meshes,
+    generate_chunk_material_meshes_with_config, generate_chunk_mesh,
+    generate_chunk_mesh_with_neighbors,
 };
 
 // Generator
@@ -82,7 +83,7 @@ pub use crate::world::{
 
 // World interaction API
 pub use crate::world::{
-    RaycastHit, capsule_overlaps_voxels, get_state_at, get_voxel_at, raycast,
+    RaycastHit, capsule_overlaps_voxels, get_state_at, get_voxel_at, raycast, record_voxel_edit,
     resolve_capsule_collision, resolve_sphere_collision, set_state_at, set_voxel_at,
     sphere_overlaps_voxels,
 };

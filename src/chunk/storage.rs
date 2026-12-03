@@ -76,6 +76,9 @@ pub struct Chunk<V: VoxelType> {
     /// Prefer [`Chunk::set_state`]: direct writes to this array do not mark
     /// the chunk as modified (see [`Chunk::mark_dirty`]).
     pub states: Box<[u8; CHUNK_VOLUME]>,
+    /// Per-voxel record of faces uncovered by edits, one bit per face.
+    /// Allocated on the first recorded face.
+    exposed: Option<Box<[u8; CHUNK_VOLUME]>>,
     /// `true` when the data differs from what was generated, loaded or last
     /// saved.
     dirty: bool,
@@ -116,6 +119,7 @@ impl<V: VoxelType> Chunk<V> {
         Self {
             voxels: Box::new([V::air(); CHUNK_VOLUME]),
             states: Box::new([0u8; CHUNK_VOLUME]),
+            exposed: None,
             dirty: false,
         }
     }
@@ -235,6 +239,56 @@ impl<V: VoxelType> Chunk<V> {
             *slot = state;
             self.dirty = true;
         }
+    }
+
+    /// The faces of the voxel at `(x, y, z)` that were uncovered by an edit
+    /// since the chunk was generated: one bit per face, bit `i` for face
+    /// index `i` (`0` = +Y, `1` = -Y, `2` = +X, `3` = -X, `4` = +Z, `5` = -Z,
+    /// as in [`VoxelType::texture_layer`]).
+    ///
+    /// A generated chunk has no exposed faces. The record is filled by the
+    /// edit functions of [`crate::world`] (mining, placement, `set_voxel_at`)
+    /// through [`crate::world::record_voxel_edit`]; [`Chunk::set`] alone does
+    /// not touch it, which is what keeps generation out of the record. The
+    /// mesher reports it per face in
+    /// [`ATTRIBUTE_FACE_EXPOSED`](crate::mesh::ATTRIBUTE_FACE_EXPOSED), and it
+    /// is saved with the chunk.
+    #[inline]
+    pub fn exposed_faces(&self, x: usize, y: usize, z: usize) -> u8 {
+        match &self.exposed {
+            Some(exposed) => exposed[Self::get_index(x, y, z)],
+            None => 0,
+        }
+    }
+
+    /// Overwrites the exposed-face bits of the voxel at `(x, y, z)`. Bits
+    /// above the six faces are ignored. Marks the chunk dirty when the value
+    /// changes.
+    pub fn set_exposed_faces(&mut self, x: usize, y: usize, z: usize, faces: u8) {
+        let faces = faces & 0b11_1111;
+        if self.exposed_faces(x, y, z) == faces {
+            return;
+        }
+        let exposed = self
+            .exposed
+            .get_or_insert_with(|| Box::new([0; CHUNK_VOLUME]));
+        exposed[Self::get_index(x, y, z)] = faces;
+        self.dirty = true;
+    }
+
+    /// Whether any face of the chunk is recorded as uncovered by an edit.
+    pub fn has_exposed_faces(&self) -> bool {
+        self.exposed
+            .as_ref()
+            .is_some_and(|exposed| exposed.iter().any(|faces| *faces != 0))
+    }
+
+    /// Forgets every exposed face. Marks the chunk dirty when there was one.
+    pub fn clear_exposed_faces(&mut self) {
+        if self.has_exposed_faces() {
+            self.dirty = true;
+        }
+        self.exposed = None;
     }
 
     /// Returns `true` if the voxel at local coordinate `(x, y, z)` is solid.

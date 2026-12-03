@@ -86,6 +86,7 @@
 pub mod collision;
 pub mod config;
 pub mod daycycle;
+pub mod exposed_faces;
 pub mod loading;
 #[cfg(feature = "crafting")]
 pub mod manifest;
@@ -104,6 +105,7 @@ pub use collision::{
 };
 pub use config::{WorldConfig, WorldConfigPlugin};
 pub use daycycle::{DayCycleConfig, DayCyclePlugin, SunLight};
+pub use exposed_faces::record_voxel_edit;
 pub use loading::{LoadingPlugin, LoadingProgress, WorldLoadingState, WorldReady};
 #[cfg(feature = "items")]
 pub use mining::MiningInputPlugin;
