@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The player keeps `ViewerPosition` on itself from the spawn on (#63).
+  - `spawn_player` writes the spawn position to `ViewerPosition` when the
+    resource exists.
+  - `player_sync_viewer` copies the player's position to `ViewerPosition`.
+    `PlayerPlugin` runs it every frame in `PlayerSystems`, after
+    `player_resolve_collision` and before the streaming system, also while
+    the cursor is free or a menu is open.
+  - Before, only `player_move` wrote it, and only on frames where the cursor
+    was captured and no menu was open: with a spawn farther from the origin
+    than the load distance, the terrain around the player did not load until
+    the first click.
+  - A game that points `ViewerPosition` somewhere else while a `Player`
+    exists (a spectator camera, for example) must write it after
+    `PlayerSystems`, or not add `player_sync_viewer`.
+
 
 
 ### Changed

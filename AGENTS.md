@@ -183,7 +183,8 @@ does nothing:
 
 1. **`ViewerPosition` must be updated every frame.** Streaming loads/unloads
    chunks around it. If your game never writes it, no chunks stream in. Keep it
-   in sync with your camera in an `Update` system.
+   in sync with your camera in an `Update` system. `PlayerPlugin` does it for
+   its own player (`player_sync_viewer`), from the spawn on.
 2. **Generators run on background threads — never touch the Bevy `World`.**
    `ChunkGenerator::generate` runs off the main thread. Everything it needs must
    be owned/`Send + Sync` (that's why generators are wrapped in `Arc`). No

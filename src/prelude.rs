@@ -214,7 +214,7 @@ pub use crate::player::{
     PlayerDied, PlayerHealth, PlayerImpact, PlayerMode, PlayerMovementConfig, PlayerPlugin,
     PlayerSystems, RollMode, SPRINT_MULTIPLIER, SnapRollEasing, health_system,
     player_cursor_system, player_input_active, player_look, player_move, player_resolve_collision,
-    respawn_system, spawn_player,
+    player_sync_viewer, respawn_system, spawn_player,
 };
 
 // Mobs
