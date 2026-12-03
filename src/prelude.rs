@@ -53,8 +53,9 @@ pub use crate::noise::{fbm, hash3, value_noise};
 
 // Mesh generation
 pub use crate::mesh::{
-    ATTRIBUTE_TEXTURE_LAYER, ChunkMeshBudget, ChunkNeighbors, MeshSystems, PendingChunkMeshes,
-    generate_chunk_material_meshes, generate_chunk_mesh, generate_chunk_mesh_with_neighbors,
+    ATTRIBUTE_TEXTURE_LAYER, ChunkMeshBudget, ChunkNeighbors, MeshConfig, MeshSystems,
+    PendingChunkMeshes, generate_chunk_material_meshes, generate_chunk_material_meshes_with_config,
+    generate_chunk_mesh, generate_chunk_mesh_with_neighbors,
 };
 
 // Generator

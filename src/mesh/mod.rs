@@ -73,10 +73,13 @@ mod neighbor;
 pub mod systems;
 
 pub use greedy::{ATTRIBUTE_TEXTURE_LAYER, generate_chunk_mesh};
-pub use neighbor::{generate_chunk_material_meshes, generate_chunk_mesh_with_neighbors};
+pub use neighbor::{
+    generate_chunk_material_meshes, generate_chunk_material_meshes_with_config,
+    generate_chunk_mesh_with_neighbors,
+};
 pub use systems::{
     ChunkMeshBudget, PendingChunkMeshes, PendingNeighborRemesh, chunk_despawn_system,
-    chunk_mesh_system, flush_neighbor_remesh_system, lod_update_system,
+    chunk_mesh_system, flush_neighbor_remesh_system, lod_update_system, mesh_config_changed_system,
     terrain_materials_changed_system,
 };
 
@@ -150,11 +153,13 @@ impl<V: VoxelType> Plugin for MeshPlugin<V> {
         app.init_resource::<systems::PendingNeighborRemesh>();
         app.init_resource::<systems::PendingChunkMeshes>();
         app.init_resource::<systems::ChunkMeshBudget>();
+        app.init_resource::<MeshConfig>();
         app.add_systems(
             Update,
             (
                 systems::lod_update_system::<V>,
                 systems::terrain_materials_changed_system.before(systems::chunk_mesh_system::<V>),
+                systems::mesh_config_changed_system.before(systems::chunk_mesh_system::<V>),
                 systems::chunk_mesh_system::<V>
                     .after(GeneratorSystems)
                     .in_set(MeshSystems),
@@ -164,6 +169,53 @@ impl<V: VoxelType> Plugin for MeshPlugin<V> {
                 systems::chunk_despawn_system::<V>,
             ),
         );
+    }
+}
+
+/// Options of the chunk mesher.
+///
+/// [`MeshPlugin`] initializes it with the defaults, which draw sharp cubes as
+/// before. Changing it while the game runs rebuilds the meshes of the loaded
+/// chunks.
+///
+/// # Edge chamfer
+///
+/// `edge_chamfer: Some(width)` cuts every convex edge between two exposed
+/// faces with a flat facet. `width` is the part of each face that is cut, as a
+/// fraction of the voxel; it is clamped to `0.5` and a value that is zero,
+/// negative or not finite turns the chamfer off.
+///
+/// - It is a visual effect of the mesh only. Collision, raycasts, mining and
+///   saved chunks do not change.
+/// - Only solid, opaque voxels are chamfered, and only where nothing is drawn
+///   in front of either face. Voxels surrounded by others and flat seams
+///   between neighbors stay untouched and still merge into large quads.
+/// - A chamfer facet has its own normal, halfway between the two faces, so it
+///   shades as a facet. Its vertices take the color, baked ambient occlusion
+///   and texture layer of the face they border.
+/// - Only LOD 0 (step 1) is chamfered; LOD 1 meshes stay sharp.
+/// - Cost: each chamfered side of a quad adds 4 vertices, each convex corner
+///   4 more and each chamfer that ends against another voxel 3 more. A lone
+///   voxel goes from 24 to 216 vertices; a large flat surface gains only its
+///   outline. A quad can also merge a little less, because each of its sides
+///   has to be chamfered along its whole length or not at all.
+/// - Across a chunk border the chamfer needs the neighbor's voxels. Where the
+///   mesher cannot know them (chunks that only share an edge or a corner) it
+///   closes the chamfer with a small cap, which may be hidden inside the
+///   terrain.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Default)]
+pub struct MeshConfig {
+    /// Width of the chamfer on convex edges, as a fraction of the voxel.
+    /// `None` (the default) keeps sharp edges.
+    pub edge_chamfer: Option<f32>,
+}
+
+impl MeshConfig {
+    /// The chamfer width in world units, or `None` when chamfers are off.
+    pub(crate) fn chamfer_width(&self) -> Option<f32> {
+        self.edge_chamfer
+            .filter(|width| width.is_finite() && *width > 0.0)
+            .map(|width| width.min(0.5) * crate::chunk::VOXEL_SIZE)
     }
 }
 

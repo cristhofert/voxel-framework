@@ -20,9 +20,9 @@ use crate::voxel::{TerrainMaterialId, VoxelType};
 use crate::world::persistence::{PersistenceConfig, save_chunk_to_dir};
 use crate::world::{ChunkManager, ChunkModified, ChunkUnloadRequest, ViewerPosition};
 
-use super::ChunkNeighbors;
 use super::lod::{compute_lod, compute_lod_with_hysteresis, lod_to_step};
 use super::neighbor::generate_chunk_material_meshes_with;
+use super::{ChunkNeighbors, MeshConfig};
 
 // ─── EmptyMesh ────────────────────────────────────────────────────────────────
 
@@ -244,6 +244,7 @@ pub fn chunk_mesh_system<V: VoxelType>(
         Has<ChunkRendered>,
     )>,
     terrain: Option<Res<TerrainMaterials>>,
+    mesh_config: Option<Res<MeshConfig>>,
     children: Query<&Children>,
     sections: Query<(&ChunkMaterialSection, &Mesh3d)>,
     budget: Option<Res<ChunkMeshBudget>>,
@@ -276,6 +277,7 @@ pub fn chunk_mesh_system<V: VoxelType>(
     }
 
     let chunk_size_f = CHUNK_SIZE as f32;
+    let config = mesh_config.as_deref().copied().unwrap_or_default();
 
     // Face direction offsets: index matches ChunkNeighbors.faces convention.
     // [+Y, -Y, +X, -X, +Z, -Z]
@@ -423,14 +425,19 @@ pub fn chunk_mesh_system<V: VoxelType>(
         // Faces of a registered terrain material go to a mesh of their own
         // (`Some(id)`); every other face goes to the chunk's own mesh (`None`).
         meshed += 1;
-        let material_meshes =
-            generate_chunk_material_meshes_with(chunk, &neighbors, effective_step, &|voxel: V| {
+        let material_meshes = generate_chunk_material_meshes_with(
+            chunk,
+            &neighbors,
+            effective_step,
+            &config,
+            &|voxel: V| {
                 let id = voxel.material();
                 terrain
                     .as_deref()
                     .is_some_and(|terrain| terrain.contains(id))
                     .then_some(id)
-            });
+            },
+        );
 
         if material_meshes.is_empty() {
             // Mesher produced no geometry (e.g. all faces are hidden by neighbors).
@@ -593,6 +600,23 @@ pub fn terrain_materials_changed_system(
     pending
         .0
         .extend(manager.iter_loaded().map(|(coord, _entity)| coord));
+}
+
+// ─── mesh_config_changed_system ──────────────────────────────────────────────
+
+/// Stages every loaded chunk for a remesh when [`MeshConfig`] changes, so a
+/// new setting applies to the terrain already on screen.
+pub fn mesh_config_changed_system(
+    config: Option<Res<MeshConfig>>,
+    manager: Res<ChunkManager>,
+    mut pending: ResMut<PendingNeighborRemesh>,
+) {
+    // A config that was just created has nothing to rebuild.
+    if config.is_some_and(|config| config.is_changed() && !config.is_added()) {
+        pending
+            .0
+            .extend(manager.iter_loaded().map(|(coord, _entity)| coord));
+    }
 }
 
 // ─── flush_neighbor_remesh_system ────────────────────────────────────────────
@@ -1450,6 +1474,7 @@ mod terrain_material_tests {
             Update,
             (
                 terrain_materials_changed_system,
+                mesh_config_changed_system,
                 chunk_mesh_system::<V>,
                 flush_neighbor_remesh_system,
             )
@@ -1687,5 +1712,47 @@ mod terrain_material_tests {
         app.world_mut().entity_mut(chunk).despawn();
 
         assert!(app.world().get_entity(section).is_err());
+    }
+
+    #[test]
+    fn mesh_config_is_applied_to_new_meshes() {
+        let (mut app, chunk) = app_with_chunk(&[(2, V::Stone)]);
+        app.insert_resource(MeshConfig {
+            edge_chamfer: Some(0.2),
+        });
+        remesh(&mut app);
+
+        assert_eq!(own_vertices(&app, chunk), Some(216));
+    }
+
+    #[test]
+    fn changing_the_mesh_config_rebuilds_loaded_chunks() {
+        let (mut app, chunk) = app_with_chunk(&[(2, V::Stone)]);
+        app.init_resource::<MeshConfig>();
+        remesh(&mut app);
+        assert_eq!(own_vertices(&app, chunk), Some(24));
+
+        app.world_mut().resource_mut::<MeshConfig>().edge_chamfer = Some(0.2);
+        // One frame to notice the change and stage the chunk, one to mesh it.
+        app.update();
+        app.update();
+        assert_eq!(own_vertices(&app, chunk), Some(216));
+
+        app.world_mut().resource_mut::<MeshConfig>().edge_chamfer = None;
+        app.update();
+        app.update();
+        assert_eq!(own_vertices(&app, chunk), Some(24));
+    }
+
+    #[test]
+    fn chamfer_applies_to_material_sections_too() {
+        let (mut app, chunk) = app_with_chunk(&[(8, V::Glass)]);
+        register_glass(&mut app);
+        app.insert_resource(MeshConfig {
+            edge_chamfer: Some(0.2),
+        });
+        remesh(&mut app);
+
+        assert_eq!(sections(&mut app, chunk)[0].2, 216);
     }
 }

@@ -1884,6 +1884,46 @@ fn register_terrain_materials(
 
 See [`examples/terrain_materials.rs`](examples/terrain_materials.rs).
 
+## Edge Chamfer
+
+The mesher can cut the outward edges of the terrain with a flat facet, for a
+faceted look on cubic voxels. It is off by default.
+
+```rust
+use bevy::prelude::*;
+use voxel_framework::prelude::*;
+
+fn main() {
+    let mut app = App::new();
+    app.insert_resource(MeshConfig {
+        // Part of each face that is cut, as a fraction of the voxel (max 0.5).
+        edge_chamfer: Some(0.15),
+    });
+}
+```
+
+- **Visual only.** It changes the chunk mesh and nothing else: collision,
+  raycasts, mining, placement and saved chunks are the same.
+- **Which edges.** Only convex edges of solid, opaque voxels, where nothing is
+  drawn in front of either face. Voxels surrounded by others are untouched and
+  flat seams between neighbors still merge into large quads.
+- **Shading.** A chamfer facet has its own normal, halfway between the two
+  faces. Its vertices take the color, baked ambient occlusion and texture
+  layer of the face they border.
+- **LOD.** Only LOD 0 is chamfered. LOD 1 meshes stay sharp.
+- **Cost.** Each chamfered side of a quad adds 4 vertices, each convex corner
+  4 and each chamfer that ends against another voxel 3. A lone voxel goes from
+  24 to 216 vertices; a large flat surface gains only its outline. Rough,
+  noisy terrain pays the most.
+- **Chunk borders.** Chamfers continue across loaded neighbor chunks. Where
+  the mesher cannot know the voxels (chunks that only share an edge or a
+  corner) it closes the chamfer with a small cap that may be hidden inside
+  the terrain.
+- **Runtime changes** to `MeshConfig` rebuild the meshes of the loaded chunks.
+- It works together with terrain materials: each material's mesh is chamfered.
+
+Try it with `cargo run --example terrain_materials -- --chamfer 0.2`.
+
 ## Implementing a Custom Voxel Type
 
 ```rust

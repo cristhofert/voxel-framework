@@ -8,6 +8,9 @@
 //! Run with:
 //!   cargo run --example terrain_materials
 //!
+//! `--chamfer <width>` also cuts the outward edges of the voxels, for example
+//! `--chamfer 0.2`.
+//!
 //! Built with `--features automation`, `--automation <script.json>` runs the
 //! steps in the file and exits.
 
@@ -119,6 +122,16 @@ fn main() -> AppExit {
         })
         .add_systems(Startup, (setup, register_terrain_materials));
 
+    if let Some(width) = flag_value("--chamfer") {
+        let width = width.parse().unwrap_or_else(|_| {
+            eprintln!("--chamfer needs a number, got '{width}'");
+            std::process::exit(2);
+        });
+        app.insert_resource(MeshConfig {
+            edge_chamfer: Some(width),
+        });
+    }
+
     #[cfg(feature = "automation")]
     app.add_plugins(match flag_value("--automation") {
         Some(path) => AutomationPlugin::enabled(
@@ -152,7 +165,7 @@ fn register_terrain_materials(
 }
 
 fn setup(mut commands: Commands, mut viewer: ResMut<ViewerPosition>) {
-    let eye = Vec3::new(30.0, 25.0, 55.0);
+    let eye = Vec3::new(18.0, 16.0, 30.0);
     // The camera does not move, so writing the viewer once is enough here.
     viewer.position = eye;
     commands.spawn((

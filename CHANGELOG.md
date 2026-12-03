@@ -28,9 +28,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Cost: one more mesh and draw call per registered material present in a
     chunk.
 
+- Optional chamfer on the convex exposed edges of the terrain (#28).
+  - `MeshConfig { edge_chamfer: Option<f32> }` resource, initialized by
+    `MeshPlugin<V>` with `None` (sharp edges, as before). The width is a
+    fraction of the voxel, clamped to `0.5`.
+  - Visual only: collision, raycasts, mining and saved chunks do not change.
+    Only solid, opaque voxels are chamfered; flat seams stay merged. Chamfer
+    facets have their own normal. Only LOD 0 is chamfered.
+  - `generate_chunk_material_meshes_with_config(chunk, neighbors, step,
+    &config)` and `mesh_config_changed_system`, which rebuilds the loaded
+    chunks when the config changes.
+  - `examples/terrain_materials.rs` accepts `--chamfer <width>`.
+  - Cost: 4 vertices per chamfered side of a quad, 4 per convex corner and 3
+    per chamfer that ends against another voxel.
+
 ### Changed
 
-- `chunk_mesh_system` has three more system parameters. A chunk whose faces
+- `chunk_mesh_system` has four more system parameters. A chunk whose faces
   all belong to registered terrain materials has `ChunkRendered`, `Transform`
   and `Visibility` but no `Mesh3d` of its own; code that looks for chunk
   meshes should also read `ChunkMaterialSection` entities. Nothing changes

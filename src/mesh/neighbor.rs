@@ -26,8 +26,8 @@ use bevy::mesh::Mesh;
 use crate::chunk::{CHUNK_SIZE, Chunk};
 use crate::voxel::{TerrainMaterialId, VoxelType};
 
-use super::ChunkNeighbors;
-use super::greedy::{FaceDir, build_material_meshes, build_mesh, super_voxel};
+use super::greedy::{Chamfer, FaceDir, build_material_meshes, build_mesh, super_voxel};
+use super::{ChunkNeighbors, MeshConfig};
 
 /// Generates a seam-free [`Mesh`] for a chunk by culling border faces against
 /// adjacent chunk data supplied in `neighbors`.
@@ -109,7 +109,40 @@ pub fn generate_chunk_material_meshes<V: VoxelType>(
     neighbors: &ChunkNeighbors<V>,
     step: usize,
 ) -> Vec<(TerrainMaterialId, Mesh)> {
-    generate_chunk_material_meshes_with(chunk, neighbors, step, &|voxel: V| voxel.material())
+    generate_chunk_material_meshes_with_config(chunk, neighbors, step, &MeshConfig::default())
+}
+
+/// [`generate_chunk_material_meshes`] with a [`MeshConfig`], which can turn on
+/// chamfered edges.
+///
+/// # Example
+///
+/// ```
+/// use voxel_framework::{
+///     chunk::Chunk,
+///     mesh::{ChunkNeighbors, MeshConfig, generate_chunk_material_meshes_with_config},
+///     voxel::DefaultVoxel,
+/// };
+///
+/// let mut chunk = Chunk::<DefaultVoxel>::new();
+/// chunk.set(1, 1, 1, DefaultVoxel::Rock);
+/// let neighbors = ChunkNeighbors::<DefaultVoxel>::default();
+/// let config = MeshConfig {
+///     edge_chamfer: Some(0.15),
+/// };
+/// let meshes = generate_chunk_material_meshes_with_config(&chunk, &neighbors, 1, &config);
+/// // A lone voxel has twelve chamfered edges, so more than six quads.
+/// assert!(meshes[0].1.count_vertices() > 24);
+/// ```
+pub fn generate_chunk_material_meshes_with_config<V: VoxelType>(
+    chunk: &Chunk<V>,
+    neighbors: &ChunkNeighbors<V>,
+    step: usize,
+    config: &MeshConfig,
+) -> Vec<(TerrainMaterialId, Mesh)> {
+    generate_chunk_material_meshes_with(chunk, neighbors, step, config, &|voxel: V| {
+        voxel.material()
+    })
 }
 
 /// [`generate_chunk_material_meshes`] with the routing of voxels to materials
@@ -118,6 +151,7 @@ pub(crate) fn generate_chunk_material_meshes_with<V: VoxelType, K: Copy + Ord>(
     chunk: &Chunk<V>,
     neighbors: &ChunkNeighbors<V>,
     step: usize,
+    config: &MeshConfig,
     material_of: &dyn Fn(V) -> K,
 ) -> Vec<(K, Mesh)> {
     crate::profile_span!("voxel::mesh::neighbor");
@@ -125,7 +159,47 @@ pub(crate) fn generate_chunk_material_meshes_with<V: VoxelType, K: Copy + Ord>(
         |chunk: &Chunk<V>, x: usize, y: usize, z: usize, face: &FaceDir, step: usize| -> bool {
             is_face_visible(chunk, neighbors, x, y, z, face, step)
         };
-    build_material_meshes(chunk, step, &face_visible, material_of)
+    let sample = |coords: [i32; 3]| sample_voxel(chunk, neighbors, coords);
+    let chamfer = config.chamfer_width().map(|width| Chamfer {
+        width,
+        sample: &sample,
+    });
+    build_material_meshes(chunk, step, &face_visible, chamfer.as_ref(), material_of)
+}
+
+/// The voxel at chunk-local `coords`, which may lie one voxel outside the
+/// chunk on one axis (then it is read from the neighbor's border, or is air
+/// when that neighbor is not loaded). `None` for any other position: the
+/// mesher has no data for chunks that only share an edge or a corner.
+fn sample_voxel<V: VoxelType>(
+    chunk: &Chunk<V>,
+    neighbors: &ChunkNeighbors<V>,
+    coords: [i32; 3],
+) -> Option<V> {
+    let size = CHUNK_SIZE as i32;
+    let mut outside = None;
+    for (axis, &coord) in coords.iter().enumerate() {
+        if coord < 0 || coord >= size {
+            if outside.is_some() || coord < -1 || coord > size {
+                return None;
+            }
+            outside = Some((axis, coord >= size));
+        }
+    }
+    let [x, y, z] = coords.map(|coord| coord.clamp(0, size - 1) as usize);
+    let Some((axis, positive)) = outside else {
+        return Some(chunk.get(x, y, z));
+    };
+    // Face indices and border packing as in `Chunk::border_slice`.
+    let (face_index, slice_index) = match axis {
+        1 => (if positive { 0 } else { 1 }, x * CHUNK_SIZE + z),
+        0 => (if positive { 2 } else { 3 }, y * CHUNK_SIZE + z),
+        _ => (if positive { 4 } else { 5 }, x * CHUNK_SIZE + y),
+    };
+    Some(match &neighbors.faces[face_index] {
+        Some(slice) => slice[slice_index],
+        None => V::air(),
+    })
 }
 
 /// Determines whether a face is visible, checking neighbor data at borders.
@@ -389,11 +463,261 @@ mod tests {
         chunk.set(8, 8, 8, TwoMaterialVoxel::Glass);
         let neighbors = ChunkNeighbors::default();
 
-        let meshes = generate_chunk_material_meshes_with(&chunk, &neighbors, 1, &|_| {
-            TerrainMaterialId::DEFAULT
-        });
+        let meshes = generate_chunk_material_meshes_with(
+            &chunk,
+            &neighbors,
+            1,
+            &MeshConfig::default(),
+            &|_| TerrainMaterialId::DEFAULT,
+        );
 
         assert_eq!(meshes.len(), 1);
         assert_eq!(quad_count(&meshes[0].1), 12);
+    }
+
+    // ── Edge chamfer ─────────────────────────────────────────────────────
+
+    use bevy::mesh::{Indices, VertexAttributeValues};
+    use bevy::prelude::Vec3;
+
+    const CHAMFER: MeshConfig = MeshConfig {
+        edge_chamfer: Some(0.2),
+    };
+
+    fn chamfered(chunk: &Chunk<DefaultVoxel>, neighbors: &ChunkNeighbors<DefaultVoxel>) -> Mesh {
+        let mut meshes = generate_chunk_material_meshes_with_config(chunk, neighbors, 1, &CHAMFER);
+        assert_eq!(meshes.len(), 1);
+        meshes.remove(0).1
+    }
+
+    /// The triangles of a mesh as corner positions plus the vertex normal of
+    /// the first corner.
+    fn triangles(mesh: &Mesh) -> Vec<([Vec3; 3], Vec3)> {
+        let Some(VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("positions");
+        };
+        let Some(VertexAttributeValues::Float32x3(normals)) =
+            mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+        else {
+            panic!("normals");
+        };
+        let Some(Indices::U32(indices)) = mesh.indices() else {
+            panic!("indices");
+        };
+        indices
+            .chunks(3)
+            .map(|tri| {
+                let corner = |i: u32| Vec3::from_array(positions[i as usize]);
+                (
+                    [corner(tri[0]), corner(tri[1]), corner(tri[2])],
+                    Vec3::from_array(normals[tri[0] as usize]),
+                )
+            })
+            .collect()
+    }
+
+    /// Checks that the mesh is a closed surface seen from outside: every
+    /// triangle faces along its vertex normal, and the area vectors add up to
+    /// zero, which a missing or flipped triangle would break. Returns the
+    /// enclosed volume.
+    fn assert_closed(mesh: &Mesh) -> f32 {
+        // Summed in f64: a large mesh adds thousands of terms, and the
+        // smallest real defect (half a cap) is only 0.01.
+        let mut area = bevy::math::DVec3::ZERO;
+        let mut volume = 0.0f64;
+        for ([a, b, c], normal) in triangles(mesh) {
+            let cross = (b - a).cross(c - a);
+            assert!(
+                cross.length() == 0.0 || cross.normalize().dot(normal) > 0.99,
+                "triangle {a} {b} {c} does not face along its normal {normal}"
+            );
+            assert!((normal.length() - 1.0).abs() < 1e-4, "unit normal");
+            let (a, b, c) = (a.as_dvec3(), b.as_dvec3(), c.as_dvec3());
+            area += (b - a).cross(c - a) * 0.5;
+            volume += a.dot(b.cross(c)) / 6.0;
+        }
+        assert!(area.length() < 1e-3, "open surface: area vector sum {area}");
+        volume as f32
+    }
+
+    #[test]
+    fn no_chamfer_by_default() {
+        let mut chunk = Chunk::<DefaultVoxel>::new();
+        chunk.set(5, 5, 5, DefaultVoxel::Rock);
+        let neighbors = ChunkNeighbors::default();
+
+        let off = generate_chunk_material_meshes_with_config(
+            &chunk,
+            &neighbors,
+            1,
+            &MeshConfig::default(),
+        );
+        assert_eq!(off[0].1.count_vertices(), 24);
+        for width in [0.0, -0.3, f32::NAN] {
+            let config = MeshConfig {
+                edge_chamfer: Some(width),
+            };
+            let mesh = generate_chunk_material_meshes_with_config(&chunk, &neighbors, 1, &config);
+            assert_eq!(mesh[0].1.count_vertices(), 24, "width {width}");
+        }
+    }
+
+    #[test]
+    fn lone_voxel_is_chamfered_on_every_edge_and_stays_closed() {
+        let mut chunk = Chunk::<DefaultVoxel>::new();
+        chunk.set(5, 5, 5, DefaultVoxel::Rock);
+        let mesh = chamfered(&chunk, &ChunkNeighbors::default());
+
+        // Per face: the face, four strips and four corner pieces.
+        assert_eq!(mesh.count_vertices(), 6 * (4 + 4 * 4 + 4 * 4));
+        let volume = assert_closed(&mesh);
+        // Twelve edges lose a wedge of at most 0.2 * 0.2 / 2 each.
+        assert!(
+            volume < 1.0 && volume > 1.0 - 12.0 * 0.02,
+            "volume {volume}"
+        );
+        // Nothing sticks out of the voxel.
+        for ([a, b, c], _) in triangles(&mesh) {
+            for p in [a, b, c] {
+                assert!(p.min_element() >= 5.0 - 1e-5 && p.max_element() <= 6.0 + 1e-5);
+            }
+        }
+    }
+
+    #[test]
+    fn flat_seams_between_voxels_stay_merged() {
+        let mut chunk = Chunk::<DefaultVoxel>::new();
+        for x in 2..10 {
+            for z in 2..10 {
+                chunk.set(x, 4, z, DefaultVoxel::Rock);
+            }
+        }
+        let mesh = chamfered(&chunk, &ChunkNeighbors::default());
+
+        // An 8x1x8 slab is still six faces with chamfers on the outline only.
+        assert_eq!(mesh.count_vertices(), 6 * (4 + 4 * 4 + 4 * 4));
+        let volume = assert_closed(&mesh);
+        // The outline loses 2 * 4 * 8 wedges of 0.02 per unit and a little more.
+        assert!(
+            volume < 64.0 - 1.2 && volume > 64.0 - 1.5,
+            "volume {volume}"
+        );
+    }
+
+    #[test]
+    fn chamfer_ending_against_another_voxel_is_capped() {
+        // Stairs: the top edges of the low step end against the high step.
+        let mut chunk = Chunk::<DefaultVoxel>::new();
+        chunk.set(4, 4, 4, DefaultVoxel::Rock);
+        chunk.set(5, 4, 4, DefaultVoxel::Rock);
+        chunk.set(5, 5, 4, DefaultVoxel::Rock);
+        let mesh = chamfered(&chunk, &ChunkNeighbors::default());
+
+        let volume = assert_closed(&mesh);
+        assert!(volume < 3.0 && volume > 2.5, "volume {volume}");
+    }
+
+    #[test]
+    fn irregular_shapes_stay_closed() {
+        // A deterministic blob with overhangs, holes and diagonal contacts.
+        let mut chunk = Chunk::<DefaultVoxel>::new();
+        let mut count = 0;
+        for x in 1..15usize {
+            for y in 1..15usize {
+                for z in 1..15usize {
+                    let hash = (x * 73_856_093) ^ (y * 19_349_663) ^ (z * 83_492_791);
+                    if hash % 5 < 2 {
+                        let voxel = if hash % 7 == 0 {
+                            DefaultVoxel::IronOre
+                        } else {
+                            DefaultVoxel::Rock
+                        };
+                        chunk.set(x, y, z, voxel);
+                        count += 1;
+                    }
+                }
+            }
+        }
+        let mesh = chamfered(&chunk, &ChunkNeighbors::default());
+
+        let volume = assert_closed(&mesh);
+        assert!(volume < count as f32 && volume > count as f32 * 0.7);
+    }
+
+    #[test]
+    fn chamfer_reaches_the_chunk_border_and_stays_closed() {
+        // A full chunk: every edge of the cube lies on the chunk border.
+        let mut chunk = Chunk::<DefaultVoxel>::new();
+        for x in 0..CHUNK_SIZE {
+            for y in 0..CHUNK_SIZE {
+                for z in 0..CHUNK_SIZE {
+                    chunk.set(x, y, z, DefaultVoxel::Rock);
+                }
+            }
+        }
+        let mesh = chamfered(&chunk, &ChunkNeighbors::default());
+
+        assert_eq!(mesh.count_vertices(), 6 * (4 + 4 * 4 + 4 * 4));
+        assert_closed(&mesh);
+    }
+
+    #[test]
+    fn edge_against_a_solid_neighbor_chunk_is_not_chamfered() {
+        // A slab on the chunk floor, continued by a solid chunk below: its
+        // bottom edges are not convex.
+        let mut chunk = Chunk::<DefaultVoxel>::new();
+        chunk.set(5, 0, 5, DefaultVoxel::Rock);
+        let mut neighbors = ChunkNeighbors::default();
+        neighbors.faces[1] = Some([DefaultVoxel::Rock; CHUNK_SIZE * CHUNK_SIZE]);
+        let mesh = chamfered(&chunk, &neighbors);
+
+        // Five faces. The top has four chamfered sides and four corners; each
+        // side has three chamfered sides and two corners, and its two vertical
+        // chamfers end on the floor, where each face caps its half.
+        assert_eq!(
+            mesh.count_vertices(),
+            (4 + 4 * 4 + 4 * 4) + 4 * (4 + 3 * 4 + 2 * 4 + 2 * 3)
+        );
+        // No vertex below the top of the neighbor chunk, and none cut there.
+        for ([a, b, c], _) in triangles(&mesh) {
+            for p in [a, b, c] {
+                assert!(p.y >= 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn coarse_lod_is_not_chamfered() {
+        let mut chunk = Chunk::<DefaultVoxel>::new();
+        chunk.set(4, 4, 4, DefaultVoxel::Rock);
+        let neighbors = ChunkNeighbors::default();
+
+        let sharp = generate_chunk_mesh_with_neighbors(&chunk, &neighbors, 2);
+        let with_config =
+            generate_chunk_material_meshes_with_config(&chunk, &neighbors, 2, &CHAMFER);
+
+        assert_eq!(with_config[0].1.count_vertices(), sharp.count_vertices());
+    }
+
+    #[test]
+    fn chamfer_keeps_material_meshes_separate_and_closed_together() {
+        let mut chunk = Chunk::<TwoMaterialVoxel>::new();
+        chunk.set(4, 4, 4, TwoMaterialVoxel::Stone);
+        chunk.set(5, 4, 4, TwoMaterialVoxel::Glass);
+        let neighbors = ChunkNeighbors::default();
+
+        let meshes = generate_chunk_material_meshes_with_config(&chunk, &neighbors, 1, &CHAMFER);
+
+        assert_eq!(meshes.len(), 2);
+        // Each half is open where it touches the other; together they close.
+        let mut area = Vec3::ZERO;
+        for (_, mesh) in &meshes {
+            for ([a, b, c], _) in triangles(mesh) {
+                area += (b - a).cross(c - a) * 0.5;
+            }
+        }
+        assert!(area.length() < 1e-3, "area vector sum {area}");
     }
 }
