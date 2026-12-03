@@ -54,6 +54,7 @@
 //! | `ATTRIBUTE_UV_0`        | `Float32x2`   | 0 to 1 across each merged quad (no tiling) |
 //! | `ATTRIBUTE_COLOR`       | `Float32x4`   | [`VoxelType::color`] in linear RGB, darkened by baked ambient occlusion |
 //! | [`ATTRIBUTE_TEXTURE_LAYER`] | `Uint32`  | [`VoxelType::texture_layer_for_state`] of the face |
+//! | [`ATTRIBUTE_FACE_EXPOSED`] | `Float32`  | `1.0` on faces uncovered by an edit ([`crate::chunk::Chunk::exposed_faces`]), else `0.0` |
 //! | Indices                 | `U32`         | Triangle list with CCW winding      |
 //!
 //! # Terrain materials
@@ -72,7 +73,7 @@ pub mod lod;
 mod neighbor;
 pub mod systems;
 
-pub use greedy::{ATTRIBUTE_TEXTURE_LAYER, generate_chunk_mesh};
+pub use greedy::{ATTRIBUTE_FACE_EXPOSED, ATTRIBUTE_TEXTURE_LAYER, generate_chunk_mesh};
 pub use neighbor::{
     generate_chunk_material_meshes, generate_chunk_material_meshes_with_config,
     generate_chunk_mesh_with_neighbors,

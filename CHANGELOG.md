@@ -42,8 +42,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Cost: 4 vertices per chamfered side of a quad, 4 per convex corner and 3
     per chamfer that ends against another voxel.
 
+- Record of the voxel faces uncovered by edits since generation (#29).
+  - `Chunk::exposed_faces`, `set_exposed_faces`, `has_exposed_faces` and
+    `clear_exposed_faces`: one bit per face of each voxel.
+  - `record_voxel_edit`, called by `set_voxel_at`, `tick_mining`, the mining
+    input adapter and `try_place_voxel`: removing a voxel marks the faces of
+    its neighbors that looked at it, across chunk borders too; filling a cell
+    covers them again.
+  - `ATTRIBUTE_FACE_EXPOSED` vertex attribute (`Float32`, `1.0` on exposed
+    faces) on every terrain mesh, for a game material to read. Built-in
+    materials ignore it.
+  - The record is saved with the chunk in an optional `XFAC` section at the
+    end of the chunk file. Chunks without exposed faces are written as
+    before and older saves load unchanged.
+
 ### Changed
 
+- Terrain meshes have one more vertex attribute (`ATTRIBUTE_FACE_EXPOSED`,
+  4 bytes per vertex), and a face exposed by an edit does not merge with an
+  original face.
+- `set_voxel_at` also writes `ChunkModified` for a neighbor chunk when the
+  edit changes that chunk's exposed-face record.
+- Chunk files of chunks with exposed faces are 4 100 bytes longer. A 0.13
+  reader ignores the extra section.
 - `chunk_mesh_system` has four more system parameters. A chunk whose faces
   all belong to registered terrain materials has `ChunkRendered`, `Transform`
   and `Visibility` but no `Mesh3d` of its own; code that looks for chunk

@@ -42,6 +42,16 @@ use crate::voxel::{TerrainMaterialId, VoxelType};
 pub const ATTRIBUTE_TEXTURE_LAYER: MeshVertexAttribute =
     MeshVertexAttribute::new("Vertex_TextureLayer", 988540919, VertexFormat::Uint32);
 
+/// Custom mesh vertex attribute that tells a face uncovered by an edit from a
+/// face of the generated surface.
+///
+/// `1.0` on every vertex of a face recorded in
+/// [`Chunk::exposed_faces`](crate::chunk::Chunk::exposed_faces), `0.0` on
+/// every other vertex. The framework only reports it: a terrain material
+/// reads it to draw fresh faces differently. Built-in materials ignore it.
+pub const ATTRIBUTE_FACE_EXPOSED: MeshVertexAttribute =
+    MeshVertexAttribute::new("Vertex_FaceExposed", 988540920, VertexFormat::Float32);
+
 /// Face direction descriptor used by the greedy mesher.
 ///
 /// Each of the 6 faces has a primary axis, a sign (positive or negative),
@@ -251,6 +261,8 @@ pub(crate) struct MeshBuffers {
     uvs: Vec<[f32; 2]>,
     colors: Vec<[f32; 4]>,
     texture_layers: Vec<u32>,
+    /// One value per vertex; filled after each quad, see `greedy_merge`.
+    exposed: Vec<f32>,
     indices: Vec<u32>,
 }
 
@@ -265,6 +277,7 @@ impl MeshBuffers {
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
         .with_inserted_attribute(ATTRIBUTE_TEXTURE_LAYER, self.texture_layers)
+        .with_inserted_attribute(ATTRIBUTE_FACE_EXPOSED, self.exposed)
         .with_inserted_indices(Indices::U32(self.indices))
     }
 }
@@ -285,8 +298,12 @@ const EDGE_LOW_U: u8 = 1;
 const EDGE_HIGH_U: u8 = 2;
 const EDGE_LOW_V: u8 = 4;
 const EDGE_HIGH_V: u8 = 8;
+/// Bit of a mask cell, next to the edge bits: the face was uncovered by an
+/// edit. Cells only merge when it is equal.
+const FACE_EXPOSED: u8 = 16;
 
-/// A cell of the slice mask: the voxel, its state byte and its edge bits.
+/// A cell of the slice mask: the voxel, its state byte and its edge bits
+/// (plus [`FACE_EXPOSED`]).
 type MaskCell<V> = Option<(V, u8, u8)>;
 
 /// Whether the voxel at `coords` is known to draw nothing.
@@ -379,7 +396,17 @@ pub(crate) fn build_material_meshes<V: VoxelType, K: Copy + Ord>(
     for (face_index, face) in FACE_DIRS.iter().enumerate() {
         for d in 0..size {
             // Build the 2D mask for this slice.
-            build_mask(chunk, face, d, step, size, &mut mask, face_visible, chamfer);
+            build_mask(
+                chunk,
+                face,
+                face_index,
+                d,
+                step,
+                size,
+                &mut mask,
+                face_visible,
+                chamfer,
+            );
 
             // Greedy merge the mask into quads.
             greedy_merge(
@@ -416,6 +443,7 @@ pub(crate) fn build_material_meshes<V: VoxelType, K: Copy + Ord>(
 fn build_mask<V: VoxelType>(
     chunk: &Chunk<V>,
     face: &FaceDir,
+    face_index: usize,
     d: usize,
     step: usize,
     size: usize,
@@ -434,9 +462,12 @@ fn build_mask<V: VoxelType>(
             let has_color = voxel.color()[3] > 0.0;
             if has_color && face_visible(chunk, x, y, z, face, step) {
                 let state = chunk.get_state(x, y, z);
-                let edges = chamfer.map_or(0, |chamfer| {
+                let mut edges = chamfer.map_or(0, |chamfer| {
                     convex_edges(chamfer, face, [x as i32, y as i32, z as i32])
                 });
+                if chunk.exposed_faces(x, y, z) & (1 << face_index) != 0 {
+                    edges |= FACE_EXPOSED;
+                }
                 mask[v * size + u] = Some((voxel, state, edges));
             } else {
                 mask[v * size + u] = None;
@@ -521,7 +552,8 @@ fn greedy_merge<V: VoxelType, K: Copy + Ord>(
                     Some((next_voxel, next_state, next_edges))
                         if next_voxel == voxel
                             && next_state == state
-                            && next_edges & V_EDGES == first_edges & V_EDGES =>
+                            && next_edges & (V_EDGES | FACE_EXPOSED)
+                                == first_edges & (V_EDGES | FACE_EXPOSED) =>
                     {
                         width += 1;
                     }
@@ -543,7 +575,10 @@ fn greedy_merge<V: VoxelType, K: Copy + Ord>(
                     let Some((next_voxel, next_state, next_edges)) = mask[row + du] else {
                         break 'outer;
                     };
-                    if next_voxel != voxel || next_state != state {
+                    if next_voxel != voxel
+                        || next_state != state
+                        || next_edges & FACE_EXPOSED != first_edges & FACE_EXPOSED
+                    {
                         break 'outer;
                     }
                     let mut expected_u = 0;
@@ -597,6 +632,14 @@ fn greedy_merge<V: VoxelType, K: Copy + Ord>(
                 chamfer,
                 &mut sections[section].1,
             );
+            // Every vertex of the quad, chamfer included, carries the flag.
+            let buffers = &mut sections[section].1;
+            let exposed = if first_edges & FACE_EXPOSED != 0 {
+                1.0
+            } else {
+                0.0
+            };
+            buffers.exposed.resize(buffers.positions.len(), exposed);
 
             u += width;
         }
@@ -723,6 +766,7 @@ fn emit_quad<V: VoxelType>(
         colors,
         texture_layers,
         indices,
+        ..
     } = out;
     let s = step as f32 * VOXEL_SIZE;
 

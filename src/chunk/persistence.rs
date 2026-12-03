@@ -30,6 +30,12 @@ use crate::voxel::VoxelType;
 /// voxel via [`VoxelType::to_byte`]), then the state bytes in the same flat
 /// array order.
 ///
+/// A chunk with exposed faces ([`Chunk::has_exposed_faces`]) gets one more
+/// section after those: the marker `XFAC` and `CHUNK_VOLUME` bytes, one per
+/// voxel, from [`Chunk::exposed_faces`]. Chunks without exposed faces are
+/// written exactly as before, and a reader that does not know the section
+/// ignores it.
+///
 /// # Errors
 ///
 /// Returns an [`io::Error`] if the file cannot be written (e.g., invalid path,
@@ -50,8 +56,22 @@ pub fn save_chunk<V: VoxelType>(chunk: &Chunk<V>, path: impl AsRef<Path>) -> io:
             }
         }
     }
+    if chunk.has_exposed_faces() {
+        bytes.extend_from_slice(&EXPOSED_FACES_MARKER);
+        for x in 0..CHUNK_SIZE {
+            for y in 0..CHUNK_SIZE {
+                for z in 0..CHUNK_SIZE {
+                    bytes.push(chunk.exposed_faces(x, y, z));
+                }
+            }
+        }
+    }
     fs::write(path, &bytes)
 }
+
+/// Marks the optional section of a chunk file that holds the exposed-face
+/// record: these four bytes, then one byte per voxel.
+const EXPOSED_FACES_MARKER: [u8; 4] = *b"XFAC";
 
 /// Loads a chunk from a binary file.
 ///
@@ -94,6 +114,24 @@ pub fn load_chunk<V: VoxelType>(path: impl AsRef<Path>) -> io::Result<Chunk<V>> 
             for y in 0..CHUNK_SIZE {
                 for z in 0..CHUNK_SIZE {
                     chunk.set_state(x, y, z, bytes[i]);
+                    i += 1;
+                }
+            }
+        }
+    }
+
+    // Load the exposed-face record if the file has the whole section. A
+    // missing, truncated or unrecognized section means no exposed faces.
+    let section = &bytes[i.min(bytes.len())..];
+    if bytes.len() >= CHUNK_VOLUME * 2
+        && section.len() >= EXPOSED_FACES_MARKER.len() + CHUNK_VOLUME
+        && section[..EXPOSED_FACES_MARKER.len()] == EXPOSED_FACES_MARKER
+    {
+        let mut i = EXPOSED_FACES_MARKER.len();
+        for x in 0..CHUNK_SIZE {
+            for y in 0..CHUNK_SIZE {
+                for z in 0..CHUNK_SIZE {
+                    chunk.set_exposed_faces(x, y, z, section[i]);
                     i += 1;
                 }
             }
@@ -271,5 +309,74 @@ mod tests {
         let loaded = load_chunk::<DefaultVoxel>(&path).unwrap();
         assert!(loaded.is_fully_solid());
         assert_eq!(loaded.get_state(0, 0, 0), 0);
+    }
+
+    #[test]
+    fn exposed_faces_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("exposed.bin");
+        let mut chunk = Chunk::<DefaultVoxel>::new();
+        chunk.set(1, 2, 3, DefaultVoxel::Rock);
+        chunk.set_exposed_faces(1, 2, 3, 0b10_0101);
+        chunk.set_exposed_faces(15, 15, 15, 0b1);
+
+        save_chunk(&chunk, &path).unwrap();
+        let loaded: Chunk<DefaultVoxel> = load_chunk(&path).unwrap();
+
+        assert_eq!(loaded.exposed_faces(1, 2, 3), 0b10_0101);
+        assert_eq!(loaded.exposed_faces(15, 15, 15), 0b1);
+        assert_eq!(loaded.exposed_faces(0, 0, 0), 0);
+        assert_eq!(loaded.get(1, 2, 3), DefaultVoxel::Rock);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().len() as usize,
+            CHUNK_VOLUME * 3 + 4
+        );
+    }
+
+    #[test]
+    fn chunk_without_exposed_faces_is_written_without_the_section() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("plain.bin");
+        let mut chunk = Chunk::<DefaultVoxel>::new();
+        chunk.set(1, 2, 3, DefaultVoxel::Rock);
+        // A record that was set and cleared again leaves nothing to write.
+        chunk.set_exposed_faces(1, 2, 3, 0b1);
+        chunk.set_exposed_faces(1, 2, 3, 0);
+
+        save_chunk(&chunk, &path).unwrap();
+
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().len() as usize,
+            CHUNK_VOLUME * 2
+        );
+        let loaded: Chunk<DefaultVoxel> = load_chunk(&path).unwrap();
+        assert!(!loaded.has_exposed_faces());
+    }
+
+    #[test]
+    fn truncated_or_unknown_exposed_section_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("exposed.bin");
+        let mut chunk = Chunk::<DefaultVoxel>::new();
+        chunk.set(1, 2, 3, DefaultVoxel::Rock);
+        chunk.set_state(1, 2, 3, 5);
+        chunk.set_exposed_faces(1, 2, 3, 0b11);
+        save_chunk(&chunk, &path).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+
+        // Cut in the middle of the section.
+        std::fs::write(&path, &bytes[..bytes.len() - 100]).unwrap();
+        let loaded: Chunk<DefaultVoxel> = load_chunk(&path).unwrap();
+        assert!(!loaded.has_exposed_faces());
+        assert_eq!(loaded.get(1, 2, 3), DefaultVoxel::Rock);
+        assert_eq!(loaded.get_state(1, 2, 3), 5);
+
+        // A section with another marker.
+        let mut other = bytes.clone();
+        other[CHUNK_VOLUME * 2] = b'?';
+        std::fs::write(&path, &other).unwrap();
+        let loaded: Chunk<DefaultVoxel> = load_chunk(&path).unwrap();
+        assert!(!loaded.has_exposed_faces());
+        assert_eq!(loaded.get_state(1, 2, 3), 5);
     }
 }

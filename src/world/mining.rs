@@ -56,7 +56,7 @@ use crate::items::{HotbarState, ItemType};
 use crate::player::effects::AppliedEffectModifiers;
 use crate::voxel::VoxelType;
 
-use super::{ChunkManager, ChunkModified};
+use super::{ChunkManager, ChunkModified, record_voxel_edit};
 
 // ─── Resources ───────────────────────────────────────────────────────────────
 
@@ -234,6 +234,15 @@ fn break_voxel<V: VoxelType>(
     let voxel_byte = voxel.to_byte();
     chunk.set(local.0, local.1, local.2, V::air());
     drop(chunk);
+    record_voxel_edit(
+        chunk_coord,
+        local,
+        voxel,
+        V::air(),
+        manager,
+        chunks,
+        modified,
+    );
 
     let wp = voxel_world_pos(chunk_coord, local);
     broken.write(VoxelBroken {
@@ -424,8 +433,19 @@ pub fn tick_mining<V: VoxelType>(
         if let Some(entity) = manager.get_entity(target_chunk) {
             if let Ok(mut chunk) = chunks.get_mut(entity) {
                 let (x, y, z) = target_local;
-                voxel_byte = chunk.get(x, y, z).to_byte();
+                let voxel = chunk.get(x, y, z);
+                voxel_byte = voxel.to_byte();
                 chunk.set(x, y, z, V::air());
+                drop(chunk);
+                record_voxel_edit(
+                    target_chunk,
+                    target_local,
+                    voxel,
+                    V::air(),
+                    manager,
+                    chunks,
+                    modified,
+                );
             }
         }
 

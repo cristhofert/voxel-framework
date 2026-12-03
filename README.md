@@ -1924,6 +1924,38 @@ fn main() {
 
 Try it with `cargo run --example terrain_materials -- --chamfer 0.2`.
 
+## Faces Exposed by Mining
+
+The framework records which voxel faces were uncovered by edits since the
+chunk was generated, so a terrain material can give mined surfaces a fresh
+look and leave the original surface weathered. The framework only reports it;
+how the two look is the game's material.
+
+- **The record.** `Chunk::exposed_faces(x, y, z)` returns one bit per face
+  (bit `i` = face index `i`: `0` +Y, `1` -Y, `2` +X, `3` -X, `4` +Z, `5` -Z).
+  A generated chunk has none.
+- **What fills it.** `set_voxel_at`, `tick_mining`, the mining input adapter
+  and `try_place_voxel` call `record_voxel_edit`. Removing a voxel marks the
+  faces of its drawn neighbors that looked at it, also across chunk borders.
+  Filling a cell covers those faces again and they leave the record. The
+  faces of a placed voxel are not exposed faces. `Chunk::set` alone does not
+  touch the record (that is what keeps generation out of it); a game that
+  edits chunks directly calls `record_voxel_edit` itself.
+- **What the material sees.** Every terrain mesh has the vertex attribute
+  `ATTRIBUTE_FACE_EXPOSED` (`Float32`): `1.0` on the vertices of an exposed
+  face, `0.0` elsewhere. A fresh face and an original face never merge into
+  one quad. `StandardMaterial` and the built-in `ChunkMaterial` ignore the
+  attribute; a game material registered in `TerrainMaterials` declares it in
+  its `specialize` and reads it in its shader.
+- **Saved with the chunk.** A chunk file with exposed faces has one more
+  section after the voxel and state bytes: the marker `XFAC` and one byte per
+  voxel (4 100 bytes). Chunks without exposed faces are written exactly as
+  before, older saves load unchanged, and an older framework version ignores
+  the section.
+- **Limits.** A neighbor in a chunk that is not loaded when the edit happens
+  is not marked. The record does not expire; `Chunk::clear_exposed_faces`
+  and `set_exposed_faces` let the game manage it.
+
 ## Implementing a Custom Voxel Type
 
 ```rust

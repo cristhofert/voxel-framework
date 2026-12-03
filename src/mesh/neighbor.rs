@@ -720,4 +720,91 @@ mod tests {
         }
         assert!(area.length() < 1e-3, "area vector sum {area}");
     }
+
+    // ── Exposed faces ────────────────────────────────────────────────────
+
+    use crate::mesh::ATTRIBUTE_FACE_EXPOSED;
+
+    /// (normal, exposed flag) of every vertex.
+    fn exposed_by_vertex(mesh: &Mesh) -> Vec<([f32; 3], f32)> {
+        let Some(VertexAttributeValues::Float32x3(normals)) =
+            mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+        else {
+            panic!("normals");
+        };
+        let Some(VertexAttributeValues::Float32(exposed)) = mesh.attribute(ATTRIBUTE_FACE_EXPOSED)
+        else {
+            panic!("exposed attribute");
+        };
+        assert_eq!(normals.len(), exposed.len());
+        normals
+            .iter()
+            .copied()
+            .zip(exposed.iter().copied())
+            .collect()
+    }
+
+    #[test]
+    fn every_vertex_reports_no_exposed_face_by_default() {
+        let mut chunk = Chunk::<DefaultVoxel>::new();
+        chunk.set(5, 5, 5, DefaultVoxel::Rock);
+        let mesh = generate_chunk_mesh_with_neighbors(&chunk, &ChunkNeighbors::default(), 1);
+
+        let vertices = exposed_by_vertex(&mesh);
+        assert_eq!(vertices.len(), 24);
+        assert!(vertices.iter().all(|(_, exposed)| *exposed == 0.0));
+    }
+
+    #[test]
+    fn only_the_recorded_face_is_reported_as_exposed() {
+        let mut chunk = Chunk::<DefaultVoxel>::new();
+        chunk.set(5, 5, 5, DefaultVoxel::Rock);
+        // Face 2 is +X.
+        chunk.set_exposed_faces(5, 5, 5, 1 << 2);
+        let mesh = generate_chunk_mesh_with_neighbors(&chunk, &ChunkNeighbors::default(), 1);
+
+        for (normal, exposed) in exposed_by_vertex(&mesh) {
+            let expected = if normal == [1.0, 0.0, 0.0] { 1.0 } else { 0.0 };
+            assert_eq!(exposed, expected, "normal {normal:?}");
+        }
+    }
+
+    #[test]
+    fn exposed_and_original_faces_do_not_merge() {
+        let mut chunk = Chunk::<DefaultVoxel>::new();
+        for x in 2..6 {
+            chunk.set(x, 5, 5, DefaultVoxel::Rock);
+        }
+        let neighbors = ChunkNeighbors::default();
+        let merged = generate_chunk_mesh_with_neighbors(&chunk, &neighbors, 1);
+        assert_eq!(merged.count_vertices(), 24);
+
+        // The top (+Y, face 0) of one voxel in the middle is fresh.
+        chunk.set_exposed_faces(3, 5, 5, 1 << 0);
+        let split = generate_chunk_mesh_with_neighbors(&chunk, &neighbors, 1);
+
+        // The top is now three quads: before, the fresh voxel, after.
+        assert_eq!(split.count_vertices(), 24 + 8);
+        let fresh = exposed_by_vertex(&split)
+            .iter()
+            .filter(|(_, exposed)| *exposed == 1.0)
+            .count();
+        assert_eq!(fresh, 4);
+    }
+
+    #[test]
+    fn chamfer_vertices_carry_the_flag_of_their_face() {
+        let mut chunk = Chunk::<DefaultVoxel>::new();
+        chunk.set(5, 5, 5, DefaultVoxel::Rock);
+        chunk.set_exposed_faces(5, 5, 5, 1 << 0);
+        let mesh = chamfered(&chunk, &ChunkNeighbors::default());
+
+        // The top face, its four strips and its four corner pieces.
+        let fresh = exposed_by_vertex(&mesh)
+            .iter()
+            .filter(|(_, exposed)| *exposed == 1.0)
+            .count();
+        assert_eq!(fresh, 4 + 4 * 4 + 4 * 4);
+        assert_closed(&mesh);
+    }
 }

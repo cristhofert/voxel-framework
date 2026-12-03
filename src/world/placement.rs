@@ -51,7 +51,7 @@ use bevy::prelude::*;
 use crate::chunk::Chunk;
 use crate::voxel::VoxelType;
 
-use super::{ChunkManager, ChunkModified};
+use super::{ChunkManager, ChunkModified, record_voxel_edit};
 
 // ─── Resources ───────────────────────────────────────────────────────────────
 
@@ -253,8 +253,19 @@ pub fn try_place_voxel<V: VoxelType>(
         return false;
     }
 
+    let replaced = chunk.get(x, y, z);
     chunk.set(x, y, z, voxel);
     chunk.set_state(x, y, z, crate::chunk::face_to_state(face_normal));
+    drop(chunk);
+    record_voxel_edit(
+        target_chunk,
+        target_local,
+        replaced,
+        voxel,
+        manager,
+        chunks,
+        modified,
+    );
     state.cooldown_elapsed = 0.0;
 
     let world_pos = voxel_world_pos(target_chunk, target_local);
