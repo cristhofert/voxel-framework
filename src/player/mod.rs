@@ -721,14 +721,24 @@ impl Default for PlayerConfig {
 ///
 /// Leaves the cursor free. A focused left click through [`player_cursor_system`]
 /// activates native player input; pointer capture never grants keyboard focus.
+///
+/// Writes the spawn position to [`ViewerPosition`] when that resource exists,
+/// so the world streams around the player before the first input.
 pub fn spawn_player(
     mut commands: Commands,
     config: Res<PlayerConfig>,
     existing: Query<(), With<Player>>,
     mut health: ResMut<PlayerHealth>,
+    viewer: Option<ResMut<ViewerPosition>>,
 ) {
     if !existing.is_empty() {
         return;
+    }
+
+    // Stream the world around the spawn from the first frame, before any
+    // input makes the player move.
+    if let Some(mut viewer) = viewer {
+        viewer.position = config.spawn_position;
     }
 
     // Sync spawn_position with the configured spawn so respawn lands in the right place.
@@ -1894,6 +1904,31 @@ fn save_spawn_on_exit(
 
 // ─── Run condition ────────────────────────────────────────────────────────────
 
+/// Copies the player's position to [`ViewerPosition`].
+///
+/// [`player_move`] writes the viewer position only on the frames where it
+/// moves the player: not while the cursor is free and not while a menu is
+/// open. This system covers every frame, so the world streams around the
+/// player from the spawn on, and also after collision resolution or a game
+/// system moved the player.
+///
+/// [`PlayerPlugin`] runs it in [`PlayerSystems`] after
+/// [`player_resolve_collision`] and before the streaming system, without the
+/// pause condition. It does nothing without exactly one [`Player`] or without
+/// a [`ViewerPosition`] resource.
+pub fn player_sync_viewer(
+    player: Query<&Transform, With<Player>>,
+    viewer: Option<ResMut<ViewerPosition>>,
+) {
+    let (Ok(transform), Some(mut viewer)) = (player.single(), viewer) else {
+        return;
+    };
+    // Avoid marking the resource as changed on every frame.
+    if viewer.position != transform.translation {
+        viewer.position = transform.translation;
+    }
+}
+
 /// Returns `true` when gameplay should be active.
 ///
 /// If [`crate::ui::PauseMenuState`] is registered, returns `true`
@@ -2065,6 +2100,15 @@ impl<V: VoxelType> Plugin for PlayerPlugin<V> {
             // settings screen reads and edits the base value.
             camera_response_apply
                 .after(player_footstep_system::<V>)
+                .in_set(PlayerSystems),
+        );
+        app.add_systems(
+            Update,
+            // Not gated by pause or by input: the viewer is where the player
+            // is, whether or not the player moved this frame.
+            player_sync_viewer
+                .after(player_resolve_collision::<V>)
+                .before(crate::world::systems::streaming_system)
                 .in_set(PlayerSystems),
         );
         app.add_systems(PostUpdate, save_spawn_on_exit);
@@ -3094,6 +3138,81 @@ mod tests {
         let cursor = app.world().get::<CursorOptions>(window).unwrap();
         assert_eq!(cursor.grab_mode, CursorGrabMode::None);
         assert!(cursor.visible);
+    }
+
+    #[test]
+    fn spawn_player_puts_the_viewer_at_the_spawn_position() {
+        let spawn = Vec3::new(500.0, 20.0, -300.0);
+        let mut app = App::new();
+        app.insert_resource(PlayerConfig {
+            spawn_position: spawn,
+            ..default()
+        })
+        .init_resource::<PlayerHealth>()
+        .init_resource::<ViewerPosition>()
+        .add_systems(Startup, spawn_player);
+
+        app.update();
+
+        assert_eq!(app.world().resource::<ViewerPosition>().position, spawn);
+    }
+
+    #[test]
+    fn spawn_player_works_without_a_viewer_position() {
+        let mut app = App::new();
+        app.init_resource::<PlayerConfig>()
+            .init_resource::<PlayerHealth>()
+            .add_systems(Startup, spawn_player);
+
+        app.update();
+
+        let mut players = app.world_mut().query::<&Player>();
+        assert_eq!(players.iter(app.world()).count(), 1);
+    }
+
+    /// App with the whole [`PlayerPlugin`] and one player placed by hand.
+    /// Runs only `Update`: the plugin's `Startup` systems touch the disk.
+    fn plugin_app_with_player(position: Vec3) -> (App, Entity) {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(bevy::input::InputPlugin)
+            .add_plugins(crate::world::WorldPlugin)
+            .add_plugins(PlayerPlugin::<crate::voxel::DefaultVoxel>::new());
+        let player = app
+            .world_mut()
+            .spawn((Player::default(), Transform::from_translation(position)))
+            .id();
+        (app, player)
+    }
+
+    #[test]
+    fn the_viewer_follows_a_player_whose_input_is_not_active() {
+        use bevy::window::PrimaryWindow;
+        let position = Vec3::new(500.0, 20.0, -300.0);
+        let (mut app, _) = plugin_app_with_player(position);
+        // A window with a free cursor: `player_move` returns before its own
+        // write to `ViewerPosition`.
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+
+        app.world_mut().run_schedule(Update);
+
+        assert_eq!(app.world().resource::<ViewerPosition>().position, position);
+    }
+
+    #[test]
+    fn the_viewer_follows_the_player_while_gameplay_is_paused() {
+        let position = Vec3::new(-64.0, 8.0, 128.0);
+        let (mut app, player) = plugin_app_with_player(Vec3::ZERO);
+        // What a pause menu does: the movement chain stops running.
+        app.insert_resource(State::new(crate::ui::PauseMenuState::Paused));
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .unwrap()
+            .translation = position;
+
+        app.world_mut().run_schedule(Update);
+
+        assert_eq!(app.world().resource::<ViewerPosition>().position, position);
     }
 
     /// App running only [`player_move`] with one free-flight player and no
