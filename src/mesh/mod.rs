@@ -51,9 +51,18 @@
 //! |-------------------------|---------------|------------------------------------|
 //! | `ATTRIBUTE_POSITION`    | `Float32x3`   | Vertex positions in chunk-local space |
 //! | `ATTRIBUTE_NORMAL`      | `Float32x3`   | Face normals (one of six unit axes) |
-//! | `ATTRIBUTE_UV_0`        | `Float32x2`   | UVs scaled by voxel count for tiling |
-//! | `ATTRIBUTE_COLOR`       | `Float32x4`   | Per-vertex color from [`VoxelType::color`] |
+//! | `ATTRIBUTE_UV_0`        | `Float32x2`   | 0 to 1 across each merged quad (no tiling) |
+//! | `ATTRIBUTE_COLOR`       | `Float32x4`   | [`VoxelType::color`] in linear RGB, darkened by baked ambient occlusion |
+//! | [`ATTRIBUTE_TEXTURE_LAYER`] | `Uint32`  | [`VoxelType::texture_layer_for_state`] of the face |
 //! | Indices                 | `U32`         | Triangle list with CCW winding      |
+//!
+//! # Terrain materials
+//!
+//! [`generate_chunk_material_meshes`] returns one mesh per
+//! [`VoxelType::material`]. [`chunk_mesh_system`] uses it to draw the faces of
+//! every material registered in
+//! [`TerrainMaterials`](crate::render::TerrainMaterials) with a child entity of
+//! the chunk; all other faces stay in the chunk's own mesh.
 //!
 //! [`MeshPlugin<V>`] wires the mesh generation, LOD update, and chunk despawn
 //! systems into a Bevy app.
@@ -64,10 +73,11 @@ mod neighbor;
 pub mod systems;
 
 pub use greedy::{ATTRIBUTE_TEXTURE_LAYER, generate_chunk_mesh};
-pub use neighbor::generate_chunk_mesh_with_neighbors;
+pub use neighbor::{generate_chunk_material_meshes, generate_chunk_mesh_with_neighbors};
 pub use systems::{
     ChunkMeshBudget, PendingChunkMeshes, PendingNeighborRemesh, chunk_despawn_system,
     chunk_mesh_system, flush_neighbor_remesh_system, lod_update_system,
+    terrain_materials_changed_system,
 };
 
 use bevy::prelude::*;
@@ -144,6 +154,7 @@ impl<V: VoxelType> Plugin for MeshPlugin<V> {
             Update,
             (
                 systems::lod_update_system::<V>,
+                systems::terrain_materials_changed_system.before(systems::chunk_mesh_system::<V>),
                 systems::chunk_mesh_system::<V>
                     .after(GeneratorSystems)
                     .in_set(MeshSystems),
@@ -188,6 +199,64 @@ impl<V: VoxelType> Default for ChunkNeighbors<V> {
     fn default() -> Self {
         Self {
             faces: [None, None, None, None, None, None],
+        }
+    }
+}
+
+/// A voxel palette with two terrain materials, for the mesh tests.
+#[cfg(test)]
+pub(crate) mod test_voxel {
+    use crate::voxel::{TerrainMaterialId, VoxelType};
+
+    /// The material of [`TwoMaterialVoxel::Glass`].
+    pub(crate) const GLASS: TerrainMaterialId = TerrainMaterialId(7);
+
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub(crate) enum TwoMaterialVoxel {
+        #[default]
+        Air,
+        Stone,
+        Glass,
+    }
+
+    impl VoxelType for TwoMaterialVoxel {
+        fn name(&self) -> &'static str {
+            match self {
+                Self::Air => "air",
+                Self::Stone => "stone",
+                Self::Glass => "glass",
+            }
+        }
+
+        fn is_solid(&self) -> bool {
+            !matches!(self, Self::Air)
+        }
+
+        fn color(&self) -> [f32; 4] {
+            match self {
+                Self::Air => [0.0; 4],
+                Self::Stone => [0.5, 0.5, 0.5, 1.0],
+                Self::Glass => [0.6, 0.8, 1.0, 1.0],
+            }
+        }
+
+        fn to_byte(&self) -> u8 {
+            *self as u8
+        }
+
+        fn from_byte(byte: u8) -> Self {
+            match byte {
+                1 => Self::Stone,
+                2 => Self::Glass,
+                _ => Self::Air,
+            }
+        }
+
+        fn material(&self) -> TerrainMaterialId {
+            match self {
+                Self::Glass => GLASS,
+                _ => TerrainMaterialId::DEFAULT,
+            }
         }
     }
 }

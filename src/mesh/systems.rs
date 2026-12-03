@@ -15,12 +15,14 @@ use bevy::prelude::*;
 
 use crate::chunk::{CHUNK_SIZE, Chunk, ChunkCoord, ChunkCoordComp, ChunkLod};
 use crate::render::material::{ChunkMaterial, ChunkMaterialHandle, ChunkRendered};
-use crate::voxel::VoxelType;
+use crate::render::terrain::{ChunkMaterialSection, TerrainMaterials};
+use crate::voxel::{TerrainMaterialId, VoxelType};
 use crate::world::persistence::{PersistenceConfig, save_chunk_to_dir};
 use crate::world::{ChunkManager, ChunkModified, ChunkUnloadRequest, ViewerPosition};
 
+use super::ChunkNeighbors;
 use super::lod::{compute_lod, compute_lod_with_hysteresis, lod_to_step};
-use super::{ChunkNeighbors, generate_chunk_mesh_with_neighbors};
+use super::neighbor::generate_chunk_material_meshes_with;
 
 // ─── EmptyMesh ────────────────────────────────────────────────────────────────
 
@@ -215,7 +217,8 @@ impl PendingChunkMeshes {
 /// 2. Fetches its [`Chunk<V>`] component.
 /// 3. Computes the LOD level from the viewer distance using [`compute_lod`].
 /// 4. Builds a [`ChunkNeighbors`] struct from the six adjacent chunks.
-/// 5. Runs [`generate_chunk_mesh_with_neighbors`] at the step size for that LOD level.
+/// 5. Runs the neighbor-aware greedy mesher
+///    ([`generate_chunk_material_meshes`](super::generate_chunk_material_meshes)) at the step size for that LOD level.
 /// 6. **Update path** — if the entity already has a `Mesh3d` handle, replaces
 ///    the mesh asset data in-place and updates the [`ChunkLod`] component.
 /// 7. **First-time path** — otherwise, allocates a new handle and inserts
@@ -238,7 +241,11 @@ pub fn chunk_mesh_system<V: VoxelType>(
         Option<&Mesh3d>,
         Option<&ChunkLod>,
         Has<EmptyMesh>,
+        Has<ChunkRendered>,
     )>,
+    terrain: Option<Res<TerrainMaterials>>,
+    children: Query<&Children>,
+    sections: Query<(&ChunkMaterialSection, &Mesh3d)>,
     budget: Option<Res<ChunkMeshBudget>>,
     shared_queue: Option<ResMut<PendingChunkMeshes>>,
     mut local_queue: Local<PendingChunkMeshes>,
@@ -308,12 +315,29 @@ pub fn chunk_mesh_system<V: VoxelType>(
             continue;
         };
 
-        let Ok((chunk, maybe_mesh3d, _maybe_lod, has_empty_mesh)) = chunks.get(entity) else {
+        let Ok((chunk, maybe_mesh3d, _maybe_lod, has_empty_mesh, was_rendered)) =
+            chunks.get(entity)
+        else {
             // Chunk component not yet attached — deferred command not flushed yet.
             // Re-queue so we retry next frame when the component is available.
             pending_neighbors.0.push(coord);
             continue;
         };
+
+        // The child entities that draw this chunk's registered terrain
+        // materials, as they are before this remesh.
+        let existing_sections: Vec<(Entity, TerrainMaterialId, &Mesh3d)> = children
+            .get(entity)
+            .map(|children| {
+                children
+                    .iter()
+                    .filter_map(|child| {
+                        let (section, mesh3d) = sections.get(child).ok()?;
+                        Some((child, section.material, mesh3d))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
 
         // Helper: remove all material-related render components from an entity.
         // Both MeshMaterial3d variants must be removed regardless of which path
@@ -331,11 +355,14 @@ pub fn chunk_mesh_system<V: VoxelType>(
 
         // Skip meshing entirely for all-air chunks — no render components needed.
         if chunk.is_empty() {
-            if maybe_mesh3d.is_some() {
+            if was_rendered {
                 // Chunk was previously non-empty (e.g. all voxels mined out);
                 // strip render components so it becomes invisible.
                 let mut ec = commands.entity(entity);
                 remove_render(&mut ec);
+                for &(section, _, _) in &existing_sections {
+                    commands.entity(section).despawn();
+                }
                 // Notify neighbors — they may now have exposed border faces.
                 for &offset in &NEIGHBOR_OFFSETS {
                     let neighbor_coord = coord + offset;
@@ -369,7 +396,7 @@ pub fn chunk_mesh_system<V: VoxelType>(
             for &offset in &NEIGHBOR_OFFSETS {
                 let neighbor_coord = coord + offset;
                 if let Some(neighbor_entity) = manager.get_entity(neighbor_coord) {
-                    if let Ok((_, _, Some(neighbor_lod), _)) = chunks.get(neighbor_entity) {
+                    if let Ok((_, _, Some(neighbor_lod), _, _)) = chunks.get(neighbor_entity) {
                         let neighbor_step = lod_to_step(neighbor_lod.0);
                         min_step = min_step.min(neighbor_step);
                     }
@@ -383,7 +410,7 @@ pub fn chunk_mesh_system<V: VoxelType>(
         for (face_index, &offset) in NEIGHBOR_OFFSETS.iter().enumerate() {
             let neighbor_coord = coord + offset;
             if let Some(neighbor_entity) = manager.get_entity(neighbor_coord) {
-                if let Ok((neighbor_chunk, _, _, _)) = chunks.get(neighbor_entity) {
+                if let Ok((neighbor_chunk, _, _, _, _)) = chunks.get(neighbor_entity) {
                     // The face of the neighbor that is adjacent to our face_index
                     // is the opposite direction: face_index ^ 1.
                     let opposite_face = face_index ^ 1;
@@ -393,15 +420,27 @@ pub fn chunk_mesh_system<V: VoxelType>(
         }
 
         // Run the neighbor-aware greedy mesher at the effective LOD step.
+        // Faces of a registered terrain material go to a mesh of their own
+        // (`Some(id)`); every other face goes to the chunk's own mesh (`None`).
         meshed += 1;
-        let new_mesh = generate_chunk_mesh_with_neighbors(chunk, &neighbors, effective_step);
+        let material_meshes =
+            generate_chunk_material_meshes_with(chunk, &neighbors, effective_step, &|voxel: V| {
+                let id = voxel.material();
+                terrain
+                    .as_deref()
+                    .is_some_and(|terrain| terrain.contains(id))
+                    .then_some(id)
+            });
 
-        if new_mesh.count_vertices() == 0 {
+        if material_meshes.is_empty() {
             // Mesher produced no geometry (e.g. all faces are hidden by neighbors).
             // Remove render components if they were previously attached.
-            if maybe_mesh3d.is_some() {
+            if was_rendered {
                 let mut ec = commands.entity(entity);
                 remove_render(&mut ec);
+                for &(section, _, _) in &existing_sections {
+                    commands.entity(section).despawn();
+                }
             }
             // Tag this entity so we know its mesh is empty. When a neighbor
             // loads later and triggers another re-mesh that produces geometry,
@@ -412,71 +451,101 @@ pub fn chunk_mesh_system<V: VoxelType>(
             continue;
         }
 
-        if let Some(mesh3d) = maybe_mesh3d {
-            // Update path: reuse the existing handle, replace asset data.
-            if let Some(existing) = meshes.get_mut(&mesh3d.0) {
-                *existing = new_mesh;
-            }
+        // AABB sized to the full chunk extent for frustum culling.
+        let aabb = Aabb::from_min_max(Vec3::ZERO, Vec3::splat(chunk_size_f));
+
+        // Components of the chunk as a whole. The chunk entity carries the
+        // transform and visibility its material sections inherit, even when
+        // it has no mesh of its own.
+        if was_rendered {
             // Update the LOD component to reflect the current level.
             commands.entity(entity).insert(ChunkLod(lod));
-
-            // If this chunk was previously empty (all faces culled) and now has
-            // geometry, its border faces changed from invisible to visible.
-            // Propagate to neighbors so they can re-evaluate their own faces.
-            // This enables multi-layer propagation: each depth level transitions
-            // one frame at a time until all chunks converge.
-            if has_empty_mesh {
-                commands.entity(entity).remove::<EmptyMesh>();
-                for &offset in &NEIGHBOR_OFFSETS {
-                    let neighbor_coord = coord + offset;
-                    if manager.is_loaded(neighbor_coord) {
-                        pending_neighbors.0.push(neighbor_coord);
-                    }
-                }
-            }
         } else {
-            // First-time path: allocate new handle and attach all render components.
-            let mesh_handle = meshes.add(new_mesh);
-
             // World-space origin of this chunk's minimum corner.
             let translation = coord.as_vec3() * chunk_size_f;
+            commands.entity(entity).insert((
+                Transform::from_translation(translation),
+                Visibility::default(),
+                ChunkRendered,
+                ChunkLod(lod),
+            ));
+        }
 
-            // AABB sized to the full chunk extent for frustum culling.
-            let aabb = Aabb::from_min_max(Vec3::ZERO, Vec3::splat(chunk_size_f));
-
-            let mut entity_cmd = commands.entity(entity);
-
-            if use_custom {
-                // Texture-array path.
-                let mat = chunk_material.custom.as_ref().unwrap().clone();
-                entity_cmd.insert((
-                    Mesh3d(mesh_handle),
-                    MeshMaterial3d(mat),
-                    Transform::from_translation(translation),
-                    Visibility::default(),
-                    aabb,
-                    ChunkRendered,
-                    ChunkLod(lod),
-                ));
-            } else {
-                // Fallback StandardMaterial path.
-                let mat = chunk_material.standard.as_ref().unwrap().clone();
-                entity_cmd.insert((
-                    Mesh3d(mesh_handle),
-                    MeshMaterial3d(mat),
-                    Transform::from_translation(translation),
-                    Visibility::default(),
-                    aabb,
-                    ChunkRendered,
-                    ChunkLod(lod),
-                ));
+        let mut own_mesh = None;
+        let mut section_meshes = Vec::new();
+        for (material, mesh) in material_meshes {
+            match material {
+                None => own_mesh = Some(mesh),
+                Some(id) => section_meshes.push((id, mesh)),
             }
+        }
 
-            // If this chunk had EmptyMesh from a previous 0-vertex pass, remove it.
-            if has_empty_mesh {
-                commands.entity(entity).remove::<EmptyMesh>();
+        // The chunk's own mesh: faces drawn with the shared chunk material.
+        match (own_mesh, maybe_mesh3d) {
+            (Some(new_mesh), Some(mesh3d)) => {
+                // Update path: reuse the existing handle, replace asset data.
+                if let Some(existing) = meshes.get_mut(&mesh3d.0) {
+                    *existing = new_mesh;
+                }
             }
+            (Some(new_mesh), None) => {
+                // First-time path: allocate a new handle.
+                let mesh_handle = meshes.add(new_mesh);
+                let mut entity_cmd = commands.entity(entity);
+                if use_custom {
+                    // Texture-array path.
+                    let mat = chunk_material.custom.as_ref().unwrap().clone();
+                    entity_cmd.insert((Mesh3d(mesh_handle), MeshMaterial3d(mat), aabb));
+                } else {
+                    // Fallback StandardMaterial path.
+                    let mat = chunk_material.standard.as_ref().unwrap().clone();
+                    entity_cmd.insert((Mesh3d(mesh_handle), MeshMaterial3d(mat), aabb));
+                }
+            }
+            (None, Some(_)) => {
+                // Every remaining face belongs to a registered material.
+                commands.entity(entity).remove::<(
+                    Mesh3d,
+                    MeshMaterial3d<StandardMaterial>,
+                    MeshMaterial3d<ChunkMaterial>,
+                )>();
+            }
+            (None, None) => {}
+        }
 
+        // One child entity per registered material present in the chunk.
+        for &(section, material, _) in &existing_sections {
+            if !section_meshes.iter().any(|(id, _)| *id == material) {
+                commands.entity(section).despawn();
+            }
+        }
+        for (material, new_mesh) in section_meshes {
+            let existing = existing_sections
+                .iter()
+                .find(|(_, id, _)| *id == material)
+                .map(|(_, _, mesh3d)| *mesh3d);
+            if let Some(mesh3d) = existing {
+                if let Some(existing) = meshes.get_mut(&mesh3d.0) {
+                    *existing = new_mesh;
+                }
+            } else if let Some(terrain) = terrain.as_deref() {
+                let mut section = commands.spawn((
+                    ChunkMaterialSection { material },
+                    Mesh3d(meshes.add(new_mesh)),
+                    aabb,
+                    ChildOf(entity),
+                ));
+                terrain.insert_material(material, &mut section);
+            }
+        }
+
+        // If this chunk was previously empty (all faces culled) and now has
+        // geometry, its border faces changed from invisible to visible.
+        if has_empty_mesh {
+            commands.entity(entity).remove::<EmptyMesh>();
+        }
+
+        if !was_rendered || has_empty_mesh {
             // A newly rendered chunk changes the border visibility of every
             // adjacent chunk.  Stage ChunkModified for each loaded neighbor so
             // they re-mesh and cull (or un-cull) the faces that touch this chunk.
@@ -494,6 +563,36 @@ pub fn chunk_mesh_system<V: VoxelType>(
     }
 
     queue.finish(visited);
+}
+
+// ─── terrain_materials_changed_system ────────────────────────────────────────
+
+/// Rebuilds the loaded chunks when [`TerrainMaterials`] changes.
+///
+/// Which faces go to which entity depends on the registered ids, and a
+/// section keeps the material component it was spawned with. So on a change
+/// every [`ChunkMaterialSection`] entity is despawned and every loaded chunk
+/// is staged for a remesh, which spawns the sections again from the current
+/// registry.
+pub fn terrain_materials_changed_system(
+    mut commands: Commands,
+    terrain: Option<Res<TerrainMaterials>>,
+    sections: Query<Entity, With<ChunkMaterialSection>>,
+    manager: Res<ChunkManager>,
+    mut pending: ResMut<PendingNeighborRemesh>,
+) {
+    // A registry that was just created has nothing to rebuild: chunks meshed
+    // from now on read it directly.
+    if !terrain.is_some_and(|terrain| terrain.is_changed() && !terrain.is_added()) {
+        return;
+    }
+    for section in &sections {
+        // `try_despawn`: with two voxel types the system is added twice.
+        commands.entity(section).try_despawn();
+    }
+    pending
+        .0
+        .extend(manager.iter_loaded().map(|(coord, _entity)| coord));
 }
 
 // ─── flush_neighbor_remesh_system ────────────────────────────────────────────
@@ -1314,5 +1413,279 @@ mod tests {
 
         assert!(world.get_entity(entity).is_err());
         assert!(!world.resource::<ChunkManager>().is_loaded(coord));
+    }
+}
+
+#[cfg(test)]
+mod terrain_material_tests {
+    use super::*;
+    use crate::mesh::test_voxel::{GLASS, TwoMaterialVoxel};
+
+    type V = TwoMaterialVoxel;
+
+    /// An app with one chunk at the origin holding `voxels`, ready to mesh.
+    fn app_with_chunk(voxels: &[(usize, V)]) -> (App, Entity) {
+        let mut app = App::new();
+        app.add_message::<ChunkModified>();
+        app.init_resource::<PendingNeighborRemesh>();
+        app.init_resource::<ViewerPosition>();
+        app.init_resource::<Assets<Mesh>>();
+        app.init_resource::<TerrainMaterials>();
+        let mut materials = Assets::<StandardMaterial>::default();
+        let standard = materials.add(StandardMaterial::default());
+        app.insert_resource(materials);
+        app.insert_resource(ChunkMaterialHandle {
+            standard: Some(standard),
+            custom: None,
+        });
+        let mut chunk = Chunk::<V>::new();
+        for &(x, voxel) in voxels {
+            chunk.set(x, 4, 4, voxel);
+        }
+        let entity = app.world_mut().spawn(chunk).id();
+        let mut manager = ChunkManager::default();
+        manager.register(IVec3::ZERO, entity);
+        app.insert_resource(manager);
+        app.add_systems(
+            Update,
+            (
+                terrain_materials_changed_system,
+                chunk_mesh_system::<V>,
+                flush_neighbor_remesh_system,
+            )
+                .chain(),
+        );
+        (app, entity)
+    }
+
+    fn remesh(app: &mut App) {
+        app.world_mut().write_message(ChunkModified(IVec3::ZERO));
+        app.update();
+    }
+
+    fn glass_handle(app: &mut App) -> Handle<StandardMaterial> {
+        app.world_mut()
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial::default())
+    }
+
+    fn register_glass(app: &mut App) -> Handle<StandardMaterial> {
+        let handle = glass_handle(app);
+        app.world_mut()
+            .resource_mut::<TerrainMaterials>()
+            .register(GLASS, handle.clone());
+        handle
+    }
+
+    /// The material sections of the chunk: entity, material and vertex count.
+    fn sections(app: &mut App, chunk: Entity) -> Vec<(Entity, TerrainMaterialId, usize)> {
+        let world = app.world_mut();
+        let mut query = world.query::<(Entity, &ChunkMaterialSection, &Mesh3d, &ChildOf)>();
+        let found: Vec<_> = query
+            .iter(world)
+            .filter(|(_, _, _, parent)| parent.parent() == chunk)
+            .map(|(entity, section, mesh3d, _)| (entity, section.material, mesh3d.0.clone()))
+            .collect();
+        let meshes = world.resource::<Assets<Mesh>>();
+        found
+            .into_iter()
+            .map(|(entity, material, handle)| {
+                (
+                    entity,
+                    material,
+                    meshes.get(&handle).unwrap().count_vertices(),
+                )
+            })
+            .collect()
+    }
+
+    fn own_vertices(app: &App, chunk: Entity) -> Option<usize> {
+        let handle = app.world().get::<Mesh3d>(chunk)?;
+        Some(
+            app.world()
+                .resource::<Assets<Mesh>>()
+                .get(&handle.0)
+                .unwrap()
+                .count_vertices(),
+        )
+    }
+
+    #[test]
+    fn unregistered_material_is_drawn_by_the_chunk_itself() {
+        let (mut app, chunk) = app_with_chunk(&[(2, V::Stone), (8, V::Glass)]);
+        remesh(&mut app);
+
+        assert_eq!(own_vertices(&app, chunk), Some(48));
+        assert!(sections(&mut app, chunk).is_empty());
+    }
+
+    #[test]
+    fn registered_material_is_drawn_by_a_child_section() {
+        let (mut app, chunk) = app_with_chunk(&[(2, V::Stone), (8, V::Glass)]);
+        let glass = register_glass(&mut app);
+        remesh(&mut app);
+
+        assert_eq!(own_vertices(&app, chunk), Some(24));
+        let found = sections(&mut app, chunk);
+        assert_eq!(found.len(), 1);
+        let (section, material, vertices) = found[0];
+        assert_eq!((material, vertices), (GLASS, 24));
+        let section = app.world().entity(section);
+        assert_eq!(
+            section.get::<MeshMaterial3d<StandardMaterial>>(),
+            Some(&MeshMaterial3d(glass))
+        );
+        assert!(section.contains::<Aabb>());
+        assert!(!section.contains::<ChunkRendered>());
+    }
+
+    #[test]
+    fn chunk_with_only_registered_materials_has_no_mesh_of_its_own() {
+        let (mut app, chunk) = app_with_chunk(&[(8, V::Glass)]);
+        register_glass(&mut app);
+        remesh(&mut app);
+
+        let e = app.world().entity(chunk);
+        assert!(!e.contains::<Mesh3d>());
+        assert!(!e.contains::<MeshMaterial3d<StandardMaterial>>());
+        // It still carries what its section inherits.
+        assert!(e.contains::<ChunkRendered>());
+        assert!(e.contains::<Transform>());
+        assert!(e.contains::<Visibility>());
+        assert!(!e.contains::<EmptyMesh>());
+        assert_eq!(sections(&mut app, chunk).len(), 1);
+    }
+
+    #[test]
+    fn remesh_updates_a_section_in_place() {
+        let (mut app, chunk) = app_with_chunk(&[(2, V::Stone), (8, V::Glass)]);
+        register_glass(&mut app);
+        remesh(&mut app);
+        let before = sections(&mut app, chunk);
+
+        app.world_mut()
+            .get_mut::<Chunk<V>>(chunk)
+            .unwrap()
+            .set(12, 4, 4, V::Glass);
+        remesh(&mut app);
+
+        let after = sections(&mut app, chunk);
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].0, before[0].0, "same entity");
+        assert_eq!(after[0].2, 48);
+    }
+
+    #[test]
+    fn section_is_despawned_when_its_material_leaves_the_chunk() {
+        let (mut app, chunk) = app_with_chunk(&[(2, V::Stone), (8, V::Glass)]);
+        register_glass(&mut app);
+        remesh(&mut app);
+
+        app.world_mut()
+            .get_mut::<Chunk<V>>(chunk)
+            .unwrap()
+            .set(8, 4, 4, V::Air);
+        remesh(&mut app);
+
+        assert!(sections(&mut app, chunk).is_empty());
+        assert_eq!(own_vertices(&app, chunk), Some(24));
+    }
+
+    #[test]
+    fn chunk_loses_its_own_mesh_when_only_registered_materials_remain() {
+        let (mut app, chunk) = app_with_chunk(&[(2, V::Stone), (8, V::Glass)]);
+        register_glass(&mut app);
+        remesh(&mut app);
+
+        app.world_mut()
+            .get_mut::<Chunk<V>>(chunk)
+            .unwrap()
+            .set(2, 4, 4, V::Air);
+        remesh(&mut app);
+
+        let e = app.world().entity(chunk);
+        assert!(!e.contains::<Mesh3d>());
+        assert!(e.contains::<ChunkRendered>());
+        assert_eq!(sections(&mut app, chunk).len(), 1);
+    }
+
+    #[test]
+    fn emptied_chunk_loses_its_sections() {
+        let (mut app, chunk) = app_with_chunk(&[(8, V::Glass)]);
+        register_glass(&mut app);
+        remesh(&mut app);
+
+        app.world_mut()
+            .get_mut::<Chunk<V>>(chunk)
+            .unwrap()
+            .set(8, 4, 4, V::Air);
+        remesh(&mut app);
+
+        assert!(sections(&mut app, chunk).is_empty());
+        assert!(!app.world().entity(chunk).contains::<ChunkRendered>());
+    }
+
+    #[test]
+    fn registering_a_material_later_rebuilds_loaded_chunks() {
+        let (mut app, chunk) = app_with_chunk(&[(2, V::Stone), (8, V::Glass)]);
+        remesh(&mut app);
+        assert!(sections(&mut app, chunk).is_empty());
+
+        register_glass(&mut app);
+        // One frame to notice the change and stage the chunk, one to mesh it.
+        app.update();
+        app.update();
+
+        assert_eq!(own_vertices(&app, chunk), Some(24));
+        assert_eq!(sections(&mut app, chunk).len(), 1);
+    }
+
+    #[test]
+    fn replacing_a_material_respawns_the_section_with_the_new_one() {
+        let (mut app, chunk) = app_with_chunk(&[(8, V::Glass)]);
+        register_glass(&mut app);
+        remesh(&mut app);
+        let old = sections(&mut app, chunk)[0].0;
+
+        let replacement = register_glass(&mut app);
+        app.update();
+        app.update();
+
+        let found = sections(&mut app, chunk);
+        assert_eq!(found.len(), 1);
+        assert_ne!(found[0].0, old);
+        assert_eq!(
+            app.world()
+                .get::<MeshMaterial3d<StandardMaterial>>(found[0].0),
+            Some(&MeshMaterial3d(replacement))
+        );
+    }
+
+    #[test]
+    fn unregistering_a_material_returns_its_faces_to_the_chunk() {
+        let (mut app, chunk) = app_with_chunk(&[(2, V::Stone), (8, V::Glass)]);
+        register_glass(&mut app);
+        remesh(&mut app);
+
+        app.world_mut()
+            .resource_mut::<TerrainMaterials>()
+            .unregister(GLASS);
+        app.update();
+        app.update();
+
+        assert!(sections(&mut app, chunk).is_empty());
+        assert_eq!(own_vertices(&app, chunk), Some(48));
+    }
+
+    #[test]
+    fn despawning_the_chunk_despawns_its_sections() {
+        let (mut app, chunk) = app_with_chunk(&[(8, V::Glass)]);
+        register_glass(&mut app);
+        remesh(&mut app);
+        let section = sections(&mut app, chunk)[0].0;
+
+        app.world_mut().entity_mut(chunk).despawn();
+
+        assert!(app.world().get_entity(section).is_err());
     }
 }

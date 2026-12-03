@@ -32,7 +32,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, Mesh, MeshVertexAttribute, PrimitiveTopology, VertexFormat};
 
 use crate::chunk::{CHUNK_SIZE, Chunk, VOXEL_SIZE};
-use crate::voxel::VoxelType;
+use crate::voxel::{TerrainMaterialId, VoxelType};
 
 /// Custom mesh vertex attribute carrying the texture array layer index.
 ///
@@ -243,22 +243,68 @@ fn neighbor_coords(
     (result[0], result[1], result[2])
 }
 
+/// Vertex and index data of one mesh being built.
+#[derive(Default)]
+pub(crate) struct MeshBuffers {
+    positions: Vec<[f32; 3]>,
+    normals: Vec<[f32; 3]>,
+    uvs: Vec<[f32; 2]>,
+    colors: Vec<[f32; 4]>,
+    texture_layers: Vec<u32>,
+    indices: Vec<u32>,
+}
+
+impl MeshBuffers {
+    fn into_mesh(self) -> Mesh {
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::default(),
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
+        .with_inserted_attribute(ATTRIBUTE_TEXTURE_LAYER, self.texture_layers)
+        .with_inserted_indices(Indices::U32(self.indices))
+    }
+}
+
+/// The face-visibility callback of the mesh builders: chunk, voxel
+/// coordinates, face direction and LOD step.
+pub(crate) type FaceVisible<'a, V> =
+    &'a dyn Fn(&Chunk<V>, usize, usize, usize, &FaceDir, usize) -> bool;
+
 /// Core greedy mesh builder. The `face_visible` callback determines whether
 /// a particular face should be emitted, allowing neighbor-aware variants to
 /// plug in their own logic.
-#[allow(clippy::type_complexity)]
+///
+/// Every face goes into one mesh, whatever [`VoxelType::material`] says.
 pub(crate) fn build_mesh<V: VoxelType>(
     chunk: &Chunk<V>,
     step: usize,
-    face_visible: &dyn Fn(&Chunk<V>, usize, usize, usize, &FaceDir, usize) -> bool,
+    face_visible: FaceVisible<V>,
 ) -> Mesh {
+    build_material_meshes(chunk, step, face_visible, &|_| TerrainMaterialId::DEFAULT)
+        .pop()
+        .map(|(_, mesh)| mesh)
+        .unwrap_or_else(|| MeshBuffers::default().into_mesh())
+}
+
+/// Greedy mesh builder that returns one mesh per group of voxel types.
+///
+/// `material_of` routes each voxel to a group, normally its terrain material.
+/// Only groups with at least one visible face are returned, sorted by key.
+/// Merging never crosses a group, because quads only merge within one voxel
+/// type.
+pub(crate) fn build_material_meshes<V: VoxelType, K: Copy + Ord>(
+    chunk: &Chunk<V>,
+    step: usize,
+    face_visible: FaceVisible<V>,
+    material_of: &dyn Fn(V) -> K,
+) -> Vec<(K, Mesh)> {
     let size = CHUNK_SIZE / step;
-    let mut positions: Vec<[f32; 3]> = Vec::new();
-    let mut normals: Vec<[f32; 3]> = Vec::new();
-    let mut uvs: Vec<[f32; 2]> = Vec::new();
-    let mut colors: Vec<[f32; 4]> = Vec::new();
-    let mut texture_layers: Vec<u32> = Vec::new();
-    let mut indices: Vec<u32> = Vec::new();
+    // A chunk holds few materials, so a small vector beats a map.
+    let mut sections: Vec<(K, MeshBuffers)> = Vec::new();
 
     // Temporary mask buffer, reused across slices.
     // Each cell stores `Some((voxel, state))` when the face is visible, or
@@ -282,26 +328,17 @@ pub(crate) fn build_mesh<V: VoxelType>(
                 face_index,
                 d,
                 step,
-                &mut positions,
-                &mut normals,
-                &mut uvs,
-                &mut colors,
-                &mut texture_layers,
-                &mut indices,
+                &mut sections,
+                material_of,
             );
         }
     }
 
-    Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::default(),
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
-    .with_inserted_attribute(ATTRIBUTE_TEXTURE_LAYER, texture_layers)
-    .with_inserted_indices(Indices::U32(indices))
+    sections.sort_by_key(|(id, _)| *id);
+    sections
+        .into_iter()
+        .map(|(id, buffers)| (id, buffers.into_mesh()))
+        .collect()
 }
 
 /// Builds the 2D visibility mask for a single slice.
@@ -311,7 +348,6 @@ pub(crate) fn build_mesh<V: VoxelType>(
 /// current direction is visible (neighbor is air), or `None` otherwise.
 /// The state byte is used by the greedy merge step to prevent cells with
 /// different states from being merged into the same quad.
-#[allow(clippy::type_complexity)]
 #[inline]
 fn build_mask<V: VoxelType>(
     chunk: &Chunk<V>,
@@ -320,7 +356,7 @@ fn build_mask<V: VoxelType>(
     step: usize,
     size: usize,
     mask: &mut [Option<(V, u8)>],
-    face_visible: &dyn Fn(&Chunk<V>, usize, usize, usize, &FaceDir, usize) -> bool,
+    face_visible: FaceVisible<V>,
 ) {
     for v in 0..size {
         for u in 0..size {
@@ -358,8 +394,8 @@ fn slice_to_chunk(face: &FaceDir, d: usize, u: usize, v: usize) -> (usize, usize
 /// may map to different texture layers via
 /// [`crate::voxel::VoxelType::texture_layer_for_state`] — are never collapsed
 /// into a single quad that would display the wrong texture on part of it.
-#[allow(clippy::too_many_arguments)] // All args are distinct output buffers; splitting would add indirection.
-fn greedy_merge<V: VoxelType>(
+#[allow(clippy::too_many_arguments)] // Slice description plus the output; a wrapper struct adds no clarity.
+fn greedy_merge<V: VoxelType, K: Copy + Ord>(
     chunk: &Chunk<V>,
     mask: &mut [Option<(V, u8)>],
     size: usize,
@@ -367,12 +403,8 @@ fn greedy_merge<V: VoxelType>(
     face_index: usize,
     d: usize,
     step: usize,
-    positions: &mut Vec<[f32; 3]>,
-    normals: &mut Vec<[f32; 3]>,
-    uvs: &mut Vec<[f32; 2]>,
-    colors: &mut Vec<[f32; 4]>,
-    texture_layers: &mut Vec<u32>,
-    indices: &mut Vec<u32>,
+    sections: &mut Vec<(K, MeshBuffers)>,
+    material_of: &dyn Fn(V) -> K,
 ) {
     for v in 0..size {
         let mut u = 0;
@@ -409,7 +441,15 @@ fn greedy_merge<V: VoxelType>(
                 }
             }
 
-            // Emit the quad.
+            // Emit the quad into the mesh of the voxel's material.
+            let material = material_of(voxel);
+            let section = match sections.iter().position(|(id, _)| *id == material) {
+                Some(index) => index,
+                None => {
+                    sections.push((material, MeshBuffers::default()));
+                    sections.len() - 1
+                }
+            };
             emit_quad(
                 chunk,
                 face,
@@ -422,12 +462,7 @@ fn greedy_merge<V: VoxelType>(
                 step,
                 voxel,
                 state,
-                positions,
-                normals,
-                uvs,
-                colors,
-                texture_layers,
-                indices,
+                &mut sections[section].1,
             );
 
             u += width;
@@ -530,7 +565,7 @@ fn vertex_ao<V: VoxelType>(
 /// factor darkens the vertex color's RGB channels while leaving alpha intact.
 /// The quad's triangulation is flipped when needed to avoid the AO anisotropy
 /// seam artifact described in Mikola Lysenko's original voxel AO paper.
-#[allow(clippy::too_many_arguments)] // All args are distinct mesh output buffers; a wrapper struct adds no clarity.
+#[allow(clippy::too_many_arguments)] // The quad's place in the slice plus the output.
 #[inline]
 fn emit_quad<V: VoxelType>(
     chunk: &Chunk<V>,
@@ -544,13 +579,16 @@ fn emit_quad<V: VoxelType>(
     step: usize,
     voxel: V,
     state: u8,
-    positions: &mut Vec<[f32; 3]>,
-    normals: &mut Vec<[f32; 3]>,
-    uvs: &mut Vec<[f32; 2]>,
-    colors: &mut Vec<[f32; 4]>,
-    texture_layers: &mut Vec<u32>,
-    indices: &mut Vec<u32>,
+    out: &mut MeshBuffers,
 ) {
+    let MeshBuffers {
+        positions,
+        normals,
+        uvs,
+        colors,
+        texture_layers,
+        indices,
+    } = out;
     let s = step as f32 * VOXEL_SIZE;
 
     // The slice position along the primary axis.

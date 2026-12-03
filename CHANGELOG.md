@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Terrain materials defined by the game and assigned per voxel type (#27).
+  - `VoxelType::material() -> TerrainMaterialId`, defaulted to
+    `TerrainMaterialId::DEFAULT`, so existing palettes compile and render as
+    before.
+  - `TerrainMaterials` resource (initialized by `RenderPlugin<V>`):
+    `register(id, Handle<M>)` for any Bevy `Material`, `unregister`,
+    `contains`, `ids`, `is_empty`. The framework does not interpret a
+    material; it only routes faces to it.
+  - The mesh system draws the faces of each registered material present in a
+    chunk with a child entity of the chunk marked `ChunkMaterialSection`.
+    Faces of an id with nothing registered stay in the chunk's own mesh.
+    Changing the registry at runtime rebuilds the loaded chunks.
+  - `generate_chunk_material_meshes(chunk, neighbors, step)`: one mesh per
+    material with visible faces.
+  - `terrain_materials_changed_system`, added by `MeshPlugin<V>`.
+  - `examples/terrain_materials.rs`.
+  - Cost: one more mesh and draw call per registered material present in a
+    chunk.
+
+### Changed
+
+- `chunk_mesh_system` has three more system parameters. A chunk whose faces
+  all belong to registered terrain materials has `ChunkRendered`, `Transform`
+  and `Visibility` but no `Mesh3d` of its own; code that looks for chunk
+  meshes should also read `ChunkMaterialSection` entities. Nothing changes
+  while `TerrainMaterials` is empty.
+
 ### Fixed
 
 - Baked ambient occlusion on chunk meshes was sampled on the wrong side of

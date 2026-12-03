@@ -11,6 +11,7 @@ use bevy::prelude::*;
 use crate::voxel::VoxelType;
 
 pub mod material;
+pub mod terrain;
 
 pub use material::ChunkMaterial;
 pub use material::ChunkMaterialConfig;
@@ -20,6 +21,7 @@ pub use material::ChunkTextureArray;
 pub use material::build_texture_array;
 pub use material::chunk_aabb;
 pub use material::upgrade_to_texture_material;
+pub use terrain::{ChunkMaterialSection, TerrainMaterials};
 
 /// Plugin that sets up shared rendering resources for voxel chunks.
 ///
@@ -54,6 +56,7 @@ impl<V: VoxelType> Plugin for RenderPlugin<V> {
         app.add_plugins(MaterialPlugin::<ChunkMaterial>::default());
         app.init_resource::<ChunkMaterialHandle>();
         app.init_resource::<ChunkMaterialConfig>();
+        app.init_resource::<TerrainMaterials>();
         app.add_systems(Startup, material::setup_chunk_material);
         app.add_systems(Update, material::upgrade_to_texture_material);
     }

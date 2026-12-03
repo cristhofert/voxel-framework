@@ -5,7 +5,7 @@
 
 // Voxel types
 pub use crate::voxel::{
-    DefaultTerrainVoxel, DefaultVoxel, MovementModifier, VoxelPalette, VoxelType,
+    DefaultTerrainVoxel, DefaultVoxel, MovementModifier, TerrainMaterialId, VoxelPalette, VoxelType,
 };
 
 // Author-defined content
@@ -54,7 +54,7 @@ pub use crate::noise::{fbm, hash3, value_noise};
 // Mesh generation
 pub use crate::mesh::{
     ATTRIBUTE_TEXTURE_LAYER, ChunkMeshBudget, ChunkNeighbors, MeshSystems, PendingChunkMeshes,
-    generate_chunk_mesh, generate_chunk_mesh_with_neighbors,
+    generate_chunk_material_meshes, generate_chunk_mesh, generate_chunk_mesh_with_neighbors,
 };
 
 // Generator
@@ -116,8 +116,8 @@ pub use crate::world::{LoadingPlugin, LoadingProgress, WorldLoadingState, WorldR
 // Render
 pub use crate::render::material::{build_texture_array, chunk_aabb};
 pub use crate::render::{
-    ChunkMaterial, ChunkMaterialConfig, ChunkMaterialHandle, ChunkRendered, ChunkTextureArray,
-    RenderPlugin,
+    ChunkMaterial, ChunkMaterialConfig, ChunkMaterialHandle, ChunkMaterialSection, ChunkRendered,
+    ChunkTextureArray, RenderPlugin, TerrainMaterials,
 };
 
 // Fragment system
