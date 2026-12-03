@@ -213,8 +213,8 @@ pub use crate::player::{
     PLAYER_HALF_HEIGHT, PLAYER_RADIUS, Player, PlayerConfig, PlayerCrouching, PlayerDamaged,
     PlayerDied, PlayerHealth, PlayerImpact, PlayerMode, PlayerMovementConfig, PlayerPlugin,
     PlayerSystems, RollMode, SPRINT_MULTIPLIER, SnapRollEasing, health_system,
-    player_cursor_system, player_input_active, player_look, player_move, player_resolve_collision,
-    player_sync_viewer, respawn_system, spawn_player,
+    player_chunks_loaded, player_cursor_system, player_input_active, player_look, player_move,
+    player_resolve_collision, player_sync_viewer, respawn_system, spawn_player,
 };
 
 // Mobs
