@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.3] - 2026-12-04
+
 ### Fixed
 
 - The player no longer coasts after a pause (#81). `PlayerPlugin` zeroes
