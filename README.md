@@ -1187,7 +1187,7 @@ focus events and received keys. Verify that startup and focus return leave the
 cursor free, inactive input does not move/rotate the camera, and a fresh focused
 click restores control. Check ordinary keys separately from desktop shortcuts.
 
-`PlayerPlugin` works together with `PauseMenuPlugin`: the player pauses with the menu, Escape opens the menu instead of releasing the cursor or closing the window, and click-to-capture and focus-loss release keep working while unpaused.
+`PlayerPlugin` works together with `PauseMenuPlugin`: the player pauses with the menu and is brought to rest (no coasting on resume), Escape opens the menu instead of releasing the cursor or closing the window, and click-to-capture and focus-loss release keep working while unpaused.
 
 If your game uses its own `AppState`, gate or order the whole plugin through the `PlayerSystems` set:
 
