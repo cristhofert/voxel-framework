@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The player no longer coasts after a pause (#81). `PlayerPlugin` zeroes
+  `Player::velocity` and `Player::vertical_velocity` while the pause menu is
+  open, through the new public system `player_rest_while_paused`. Before, the
+  movement systems stopped running and the player resumed with the velocity
+  it had when the menu opened. Nothing changes for apps without the pause
+  menu.
+
 ## [0.13.2] - 2026-12-03
 
 ### Added

@@ -1975,6 +1975,27 @@ pub fn player_sync_viewer(
     }
 }
 
+/// Brings the player to rest: zeroes [`Player::velocity`] and
+/// [`Player::vertical_velocity`].
+///
+/// [`PlayerPlugin`] runs it in [`PlayerSystems`] on the frames where gameplay
+/// is paused (any [`crate::ui::PauseMenuState`] other than `Playing`). The
+/// movement systems do not run on those frames, so without it the player
+/// would resume with the velocity it had when the menu opened and coast with
+/// no key held. Apps without the pause menu never run it.
+pub fn player_rest_while_paused(mut players: Query<&mut Player>) {
+    for mut player in &mut players {
+        // Compare first: writing would mark the component as changed on
+        // every paused frame.
+        if player.velocity != Vec3::ZERO {
+            player.velocity = Vec3::ZERO;
+        }
+        if player.vertical_velocity != 0.0 {
+            player.vertical_velocity = 0.0;
+        }
+    }
+}
+
 /// Returns `true` when gameplay should be active.
 ///
 /// If [`crate::ui::PauseMenuState`] is registered, returns `true`
@@ -2155,6 +2176,14 @@ impl<V: VoxelType> Plugin for PlayerPlugin<V> {
             player_sync_viewer
                 .after(player_resolve_collision::<V>)
                 .before(crate::world::systems::streaming_system)
+                .in_set(PlayerSystems),
+        );
+        app.add_systems(
+            Update,
+            // The movement chain above does not run while a menu is open, so
+            // nothing else brings the velocity down before the resume.
+            player_rest_while_paused
+                .run_if(not(gameplay_active))
                 .in_set(PlayerSystems),
         );
         app.add_systems(PostUpdate, save_spawn_on_exit);
@@ -3259,6 +3288,53 @@ mod tests {
         app.world_mut().run_schedule(Update);
 
         assert_eq!(app.world().resource::<ViewerPosition>().position, position);
+    }
+
+    #[test]
+    fn a_pause_leaves_the_player_at_rest() {
+        let (mut app, player) = plugin_app_with_player(Vec3::ZERO);
+        {
+            let mut p = app.world_mut().get_mut::<Player>(player).unwrap();
+            p.velocity = Vec3::new(8.0, 0.0, -3.0);
+            p.vertical_velocity = -12.0;
+        }
+        app.insert_resource(State::new(crate::ui::PauseMenuState::Paused));
+
+        app.world_mut().run_schedule(Update);
+
+        let p = app.world().get::<Player>(player).unwrap();
+        assert_eq!(p.velocity, Vec3::ZERO, "no coasting after the resume");
+        assert_eq!(p.vertical_velocity, 0.0);
+    }
+
+    #[test]
+    fn the_settings_screen_also_leaves_the_player_at_rest() {
+        let (mut app, player) = plugin_app_with_player(Vec3::ZERO);
+        app.world_mut().get_mut::<Player>(player).unwrap().velocity = Vec3::X * 8.0;
+        app.insert_resource(State::new(crate::ui::PauseMenuState::Settings));
+
+        app.world_mut().run_schedule(Update);
+
+        let p = app.world().get::<Player>(player).unwrap();
+        assert_eq!(p.velocity, Vec3::ZERO);
+    }
+
+    #[test]
+    fn while_playing_the_velocity_is_not_reset() {
+        let mut world = World::new();
+        world.insert_resource(State::new(crate::ui::PauseMenuState::Playing));
+        let player = world
+            .spawn(Player {
+                velocity: Vec3::X * 8.0,
+                ..default()
+            })
+            .id();
+        let mut schedule = Schedule::default();
+        schedule.add_systems(player_rest_while_paused.run_if(not(gameplay_active)));
+
+        schedule.run(&mut world);
+
+        assert_eq!(world.get::<Player>(player).unwrap().velocity, Vec3::X * 8.0);
     }
 
     /// App running only [`player_move`] with one free-flight player and no
