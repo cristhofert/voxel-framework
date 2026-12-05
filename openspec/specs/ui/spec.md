@@ -4,10 +4,11 @@
 
 Define the configurable presentation of the framework's default UI
 (`src/ui/`): what a game can theme and lay out, and the defaults that keep the
-built-in look. Behavior of the pause state machine, cursor handling and
-settings rules is specified elsewhere or not yet specified.
+built-in look, the fonts and crosshair it draws, and the settings a game can
+save and extend. Behavior of the pause state machine and cursor handling is
+specified elsewhere or not yet specified.
 
-Source of truth: this file. Last updated by archive of `pickup-notification-options` on 2026-11-30.
+Source of truth: this file. Last updated by archive of `issue-87-custom-settings` on 2026-12-05.
 
 ## Requirements
 
@@ -173,3 +174,330 @@ When the layout has a background, positive padding, an accent bar with a finite 
 - GIVEN a layout with a background and an accent bar of width zero
 - WHEN an item is picked up
 - THEN the notification MUST have a body with only the item line, and no bar or label entity MUST exist
+
+### Requirement: Shared fonts resource
+`UiFonts` MUST be a public resource with a `display` and a `text` font handle, available without the `items` feature. `UiFonts::default()` MUST hold two default handles. `UiFonts::new(display, text)` MUST store the two handles as given and `UiFonts::uniform(font)` MUST store the same handle in both fields. `LoadingScreenPlugin`, `VoxelHudPlugin`, `HotbarContentPlugin<I>` and `PickupNotificationPlugin<I>` MUST each initialize `UiFonts` without replacing a resource the game inserted earlier, and adding several of them MUST NOT fail.
+
+#### Scenario: Defaults
+- GIVEN `UiFonts::default()`
+- WHEN its fields are read
+- THEN both MUST equal the default font handle
+
+#### Scenario: Uniform
+- GIVEN `UiFonts::uniform(font)`
+- WHEN its fields are read
+- THEN both MUST equal `font`
+
+#### Scenario: Resource inserted by the game
+- GIVEN `UiFonts` inserted before the plugins are added, and the shared registration performed twice
+- WHEN a frame runs
+- THEN the resource MUST keep the game's handles
+
+### Requirement: Default font is unchanged
+With `UiFonts` at its default, or absent when a spawning system is run without its plugin, every text drawn by the four plugins MUST have the same `TextFont` as before this change: the default font handle and the previous size.
+
+#### Scenario: Loading screen
+- GIVEN the loading overlay spawned without a `UiFonts` resource, or with the plugin and no font configured
+- WHEN the title is read
+- THEN its `TextFont` MUST equal `TextFont::from_font_size(32.0)`
+
+#### Scenario: Retained HUD
+- GIVEN `VoxelHudPlugin` and one text element
+- WHEN a frame runs
+- THEN the text MUST have the default font handle and the theme's font size
+
+#### Scenario: Hotbar and notifications
+- GIVEN the hotbar content plugin, or a pickup notification with a label, and no font configured
+- WHEN the text is read
+- THEN every text entity MUST have the default font handle
+
+### Requirement: Font per role
+The loading screen title MUST use `UiFonts::display`. Retained HUD text, the hotbar selected name, slot symbols and slot counts, and the item line and the label line of a pickup notification MUST use `UiFonts::text`. Font sizes MUST NOT depend on `UiFonts`.
+
+#### Scenario: Loading title
+- GIVEN distinct `display` and `text` handles inserted before `LoadingScreenPlugin`
+- WHEN the overlay is spawned
+- THEN the title MUST carry the `display` handle at size 32
+
+#### Scenario: Hotbar text
+- GIVEN distinct handles and a 14-slot hotbar with content
+- WHEN a frame runs
+- THEN the name, the 14 symbols and the 14 counts MUST carry the `text` handle
+
+#### Scenario: Notification lines
+- GIVEN distinct handles and a layout with a label
+- WHEN an item is picked up
+- THEN the item line and the label MUST carry the `text` handle at size 18
+
+#### Scenario: HUD text
+- GIVEN distinct handles inserted before `VoxelHudPlugin`
+- WHEN a text element is rendered
+- THEN it MUST carry the `text` handle
+
+### Requirement: HUD element font
+`HudElementDefinition::font(handle)` MUST set a font for that element that takes precedence over `UiFonts::text`, and MUST work when `UiFonts` is at its default. `font_override()` MUST return the handle, or `None` when it was not set. Two definitions that differ only in their font MUST NOT be equal. The handle MUST NOT be serialized and MUST NOT be part of `HudElementSnapshot`; a deserialized definition MUST have no font override.
+
+#### Scenario: Precedence
+- GIVEN shared fonts and two text elements, one with its own font
+- WHEN a frame runs
+- THEN the plain element MUST carry `UiFonts::text` and the other its own handle
+
+#### Scenario: Without shared fonts
+- GIVEN default `UiFonts` and an element with its own font
+- WHEN a frame runs
+- THEN the element MUST carry its own handle
+
+#### Scenario: Serialized data
+- GIVEN a definition with a font and the same definition without it
+- WHEN both are serialized and their snapshots compared
+- THEN the JSON and the snapshots MUST be equal, and deserializing MUST give the definition without a font
+
+### Requirement: Fonts changed at runtime
+A change to `UiFonts` MUST be applied to the text that is already spawned, not only to text spawned later. The loading screen title, the hotbar text and the visible pickup notifications MUST carry the new handles at the end of the frame in which the resource changed. Retained HUD text without its own font MUST carry the new handle after its next `HudSystemSet::Render` pass, with its element tree kept. Replacing a HUD definition with one that differs only in its font MUST update the text with its element tree kept. Text that the framework did not spawn MUST NOT be changed.
+
+#### Scenario: Loading title
+- GIVEN a spawned overlay with the default font
+- WHEN `UiFonts` is inserted and a frame runs, and a progress message then replaces the title text
+- THEN the title MUST carry the `display` handle at size 32, before and after the progress update
+
+#### Scenario: Notifications
+- GIVEN one visible notification with a label and the default font
+- WHEN `UiFonts` changes, a frame runs and another item is picked up
+- THEN the lines of both notifications MUST carry the new handle
+
+#### Scenario: Hotbar
+- GIVEN a count shrunk to fit its slot
+- WHEN `UiFonts` changes and a frame runs
+- THEN every hotbar text MUST carry the new handle and the count MUST keep its fitted size
+
+#### Scenario: HUD
+- GIVEN a plain text element and one with its own font
+- WHEN `UiFonts` changes, and `text` is later set back to the default handle
+- THEN the plain element MUST follow both changes with the same child entities, and the other MUST keep its own font
+
+#### Scenario: HUD definition replaced
+- GIVEN a rendered text element
+- WHEN the definition is replaced by one with a font
+- THEN the text MUST carry that font and the same child entities MUST remain
+
+#### Scenario: Text of the game
+- GIVEN a text entity that the framework did not spawn
+- WHEN `UiFonts` changes
+- THEN its `TextFont` MUST be unchanged
+
+### Requirement: Crosshair defaults
+`CrosshairPlugin` MUST initialize `CrosshairStyles` and `CrosshairTarget` without replacing resources the game inserted earlier. `CrosshairStyles::default()` MUST have no `idle` and no `targeting` style, `CrosshairTarget::default()` MUST be `Idle`, and `CrosshairStyle::default()` MUST be a cross with the default measures and color of `CrosshairConfig`. With the default styles the crosshair MUST be the same entities as before this change, in both states: a full-screen root and four arm nodes positioned from `CrosshairConfig`. When `CrosshairConfig::visible` is `false` at startup, no crosshair entity MUST be spawned in any state.
+
+#### Scenario: Defaults
+- GIVEN the plugin and no crosshair resource inserted by the game
+- WHEN a frame runs
+- THEN five crosshair nodes MUST exist, and the arms MUST have the sizes and offsets the previous code produced
+
+#### Scenario: State change without styles
+- GIVEN the default styles
+- WHEN `CrosshairTarget` becomes `Targeting`
+- THEN the same four arm entities MUST remain
+
+#### Scenario: Resources inserted by the game
+- GIVEN styles, a target and a reach inserted before the plugins are added
+- WHEN the app is built
+- THEN the three resources MUST keep the game's values
+
+#### Scenario: Hidden crosshair
+- GIVEN `visible` set to `false` and both styles set
+- WHEN the state changes
+- THEN no crosshair entity MUST exist
+
+### Requirement: Crosshair style per state
+The style to draw MUST be `idle` while the state is `Idle`, and `targeting` while it is `Targeting`, falling back to `idle` when `targeting` is `None`. A state left without a style MUST draw the classic cross from `CrosshairConfig`. The crosshair MUST be redrawn when `CrosshairStyles` or `CrosshairTarget` changes and the resulting look differs from the one on screen, and MUST NOT be rebuilt otherwise.
+
+#### Scenario: Two styles
+- GIVEN an idle dot and a targeting diamond
+- WHEN the state goes `Idle`, `Targeting`, `Targeting`, `Idle`
+- THEN the dot, the diamond, the same diamond entity and the dot MUST be shown in turn
+
+#### Scenario: Targeting style only
+- GIVEN no idle style and a targeting cross style
+- WHEN the state becomes `Targeting` and then `Idle`
+- THEN the styled cross MUST replace the four classic arms and the four classic arms MUST come back
+
+#### Scenario: Styles changed at runtime
+- GIVEN a running app with the default styles
+- WHEN an idle style is set
+- THEN after one frame the classic arms MUST be replaced by that style
+
+### Requirement: Crosshair shapes
+A styled shape MUST be a single child of the centering root. `Cross` MUST be a square of side `2 × (gap + size)` holding four arms of length `size` and width `thickness` that start `gap` from its center. `Dot` MUST be a filled node of diameter `size` with fully rounded corners. `Diamond` MUST be an outlined square rotated 45 degrees whose corner-to-corner width is `size` and whose outline is `thickness`, at most half its side. `Image` MUST be a square of side `size` showing the handle tinted with the style's color. Measures that are negative or not finite MUST count as zero.
+
+#### Scenario: Cross geometry
+- GIVEN a cross style with size 10, gap 3 and thickness 2
+- WHEN its layout is computed
+- THEN the square MUST be 26 wide and each arm MUST start 3 from the center
+
+#### Scenario: Invalid measures
+- GIVEN non-finite or negative measures
+- WHEN a layout is computed
+- THEN every length MUST be zero
+
+#### Scenario: Image
+- GIVEN an idle image style with a tint
+- WHEN it is drawn
+- THEN one node of the configured side MUST carry the handle and the tint
+
+### Requirement: Published target state
+`CrosshairTarget` MUST be a public resource that the framework only writes through `crosshair_target_system`. `CrosshairPlugin` and `CrosshairTargetPlugin<V>` MUST order `CrosshairSystems::Publish` before `CrosshairSystems::Render` in `Update`, and the crosshair MUST be redrawn in `Render`.
+
+#### Scenario: Same-frame update
+- GIVEN the adapter, both styles and a minable voxel in reach
+- WHEN the first frame runs
+- THEN the targeting style MUST be on screen at the end of that frame
+
+### Requirement: Raycast adapter
+`CrosshairTargetPlugin<V>` MUST be opt-in and MUST NOT be added by `UiPlugin` or a convenience bundle. It MUST initialize `CrosshairReach` (default `6.0`) and `CrosshairTarget`. Each frame, `crosshair_target_system` MUST set `Targeting` when the first solid voxel along the forward direction of the single `Camera3d`, within `CrosshairReach::max_distance`, has a `mining_level` not greater than `ToolStats::tool_level`, and `Idle` otherwise. A missing `ToolStats` MUST count as level `0`. Without exactly one `Camera3d`, without a `ChunkManager`, or with a reach that is not finite and positive, the state MUST be `Idle`. The resource MUST be marked as changed only when the state changes.
+
+#### Scenario: Reach
+- GIVEN a minable voxel three units in front of the camera
+- WHEN the reach is 6, then 2, then not a number
+- THEN the state MUST be `Targeting`, `Idle` and `Idle`
+
+#### Scenario: Tool level
+- GIVEN a voxel of mining level 2 in reach
+- WHEN there is no `ToolStats`, then tool level 1, then tool level 2
+- THEN the state MUST be `Idle`, `Idle` and `Targeting`
+
+#### Scenario: Nothing to point at
+- GIVEN a state of `Targeting` and either an empty view or no camera
+- WHEN a frame runs
+- THEN the state MUST be `Idle`
+
+#### Scenario: Stable state
+- GIVEN a voxel in reach for three frames
+- WHEN a system counts the frames in which the resource is changed
+- THEN it MUST count one
+
+### Requirement: Settings file of a world
+`SettingsPlugin::with_world(name)` MUST insert `SettingsFile` with the path `worlds/{name}/settings.json`. A `SettingsFile` inserted after the plugin MUST be the file that is read and written.
+
+#### Scenario: Path of a world
+- GIVEN `SettingsFile::for_world("alpha")`
+- WHEN its path is read
+- THEN it MUST equal `worlds/alpha/settings.json`
+
+### Requirement: Saved settings are applied at startup
+In `Startup`, `load_settings_system` MUST write the saved field of view and sensitivity to `PlayerConfig`, the saved volume to `SfxConfig`, and the saved render distance to `WorldConfig` and `ChunkManager`, each only when the resource exists. It MUST run before `spawn_player` and after the `world.toml` load of `WorldConfigPlugin`.
+
+#### Scenario: Saved file
+- GIVEN a file with field of view 75, volume 0.4, 12 chunks and sensitivity 60
+- WHEN the app starts
+- THEN `PlayerConfig` MUST hold 75° and 0.6, `SfxConfig::volume` MUST be 0.4, and `WorldConfig` and `ChunkManager` MUST hold a load distance of 192 and an unload distance of 224
+
+#### Scenario: Player spawned in the same startup
+- GIVEN a saved field of view of 75 and `spawn_player` in `Startup`
+- WHEN the app starts
+- THEN the spawned camera MUST have a field of view of 75°
+
+### Requirement: A file that cannot be used changes nothing
+A missing file, or a file that cannot be parsed, MUST leave every configuration resource as it was.
+
+#### Scenario: Missing file
+- GIVEN no settings file and a configured field of view of 101
+- WHEN the app starts
+- THEN the field of view MUST stay 101 and the distances MUST stay as configured
+
+### Requirement: Saved values are limited to the menu ranges
+`PersistedSettings::apply` MUST limit the field of view to 50–120, the volume to 0–1, the render distance to 4–32 chunks and the sensitivity to 10–100 percent. A field of view or volume that is not a finite number MUST be skipped.
+
+#### Scenario: Out of range
+- GIVEN a file with field of view 500, volume −3, 1000 chunks and sensitivity 0
+- WHEN it is applied
+- THEN the values MUST be 120°, 0, 32 chunks and 0.1
+
+### Requirement: Configured unload distance is kept
+When the saved render distance equals the configured load distance, `apply` MUST NOT change the load or unload distance. Otherwise the unload distance MUST become the load distance plus `RENDER_DISTANCE_UNLOAD_MARGIN`.
+
+#### Scenario: Same render distance
+- GIVEN a configured load distance of 192 with an unload distance of 400, and a file with 12 chunks
+- WHEN it is applied
+- THEN the unload distance MUST stay 400
+
+### Requirement: The file is written on request
+When at least one `SaveSettingsRequest` arrives, `save_settings_system` MUST write `PersistedSettings::capture` of the current resources to the settings file. A missing resource MUST contribute the default of its type. `SettingsPlugin` MUST register `SaveSettingsRequest`, so it runs without `PauseMenuPlugin`.
+
+#### Scenario: Round trip
+- GIVEN a field of view changed to 65 and a `SaveSettingsRequest`
+- WHEN a second app starts with the same file
+- THEN its `PlayerConfig::fov_degrees` MUST be 65
+
+#### Scenario: No resources
+- GIVEN an app with only `MinimalPlugins` and `SettingsPlugin`
+- WHEN it starts and a `SaveSettingsRequest` is written
+- THEN no system MUST fail
+
+### Requirement: The menu writes the configured field of view
+The field of view buttons of the settings menu MUST write the new value to `PlayerConfig::fov_degrees` when that resource exists, in addition to the camera projection.
+
+#### Scenario: Field of view button
+- GIVEN a camera and a `PlayerConfig` at 70°
+- WHEN the increase button is pressed
+- THEN both MUST be 75°
+
+### Requirement: Registering options
+`App::register_setting(def)` MUST create `CustomSettings` if needed, register `SettingChanged`, and add the option with its default value. Options MUST keep their registration order. Registering a key again MUST replace the definition in place and keep the current value when it is valid for the new definition.
+
+#### Scenario: Defaults
+- GIVEN a toggle with default `true` and a stepper with default `1.0`
+- WHEN the values are read
+- THEN `bool` MUST return `Some(true)` and `number` MUST return `Some(1.0)`
+
+#### Scenario: Wrong kind
+- GIVEN a toggle
+- WHEN `number` is read for its key
+- THEN the result MUST be `None`
+
+### Requirement: Valid values only
+`CustomSettings::set` MUST ignore an unknown key, a value of the wrong kind and a number that is not finite, and MUST move a number outside the limits to the nearest limit. `SettingDef::stepper` MUST produce a valid definition from any input.
+
+#### Scenario: Out of range
+- GIVEN a stepper from 0.5 to 2.0
+- WHEN 50 is set
+- THEN the value MUST be 2.0
+
+### Requirement: Steps
+`CustomSettings::step` MUST flip a toggle in either direction, and MUST add or subtract the step of a stepper without leaving its limits. It MUST return whether the value changed.
+
+#### Scenario: Limit
+- GIVEN a stepper at its upper limit
+- WHEN it is stepped up
+- THEN the value MUST stay and the result MUST be `false`
+
+### Requirement: Rows in the settings menu
+The settings screen MUST show one row per registered option after the four built-in rows and before the Back button, in registration order, with the option's label and its current value (`On` or `Off` for a toggle; a number for a stepper). Without registered options the screen MUST be the same as before.
+
+#### Scenario: Order
+- GIVEN the options "Edge chamfer" and "UI scale"
+- WHEN the settings screen opens
+- THEN the texts MUST appear in the order Sensitivity, Edge chamfer, UI scale, Back
+
+### Requirement: Presses
+A press on a button of an option row MUST step the option, update the value text of that row and write one `SettingChanged` with its key. A press that does not change the value MUST write nothing.
+
+#### Scenario: Toggle
+- GIVEN a toggle that is on
+- WHEN one of its buttons is pressed
+- THEN the value MUST be off, the row MUST show `Off`, and one `SettingChanged` MUST be written
+
+### Requirement: Saved with the built-in settings
+On `SaveSettingsRequest`, `SettingsPlugin` MUST write the value of every registered option under `custom` in the settings file, next to the four built-in values, which MUST stay readable by `PersistedSettings::load_from`. Without registered options the file MUST NOT contain `custom`.
+
+#### Scenario: Saved
+- GIVEN a toggle set to off and a save request
+- WHEN the file is read
+- THEN `custom.chamfer` MUST be `false`
+
+### Requirement: Loaded at startup
+At startup `SettingsPlugin` MUST write the saved values to `CustomSettings` and one `SettingChanged` for each option whose value changed. A missing key, a value of the wrong kind or a value that is not a finite number MUST leave the default; a number out of range MUST move to the nearest limit; a saved key that is not registered MUST be ignored. A missing file MUST leave the options as they are.
+
+#### Scenario: Round trip
+- GIVEN a saved file with the toggle off
+- WHEN a second app with the same options starts
+- THEN the toggle MUST be off and exactly one `SettingChanged` MUST be written, for that key
