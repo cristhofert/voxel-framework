@@ -1626,6 +1626,38 @@ App::new()
 
 For different rules, skip the plugin and use `PersistedSettings::load`, `apply`, `capture` and `save` from your own systems.
 
+### Options defined by the game
+
+A game can add its own options to the settings screen. The framework shows them after the built-in ones with the same theme, keeps their values and saves them; what an option does is up to the game.
+
+```rust
+fn apply_chamfer(
+    mut changed: MessageReader<SettingChanged>,
+    settings: Res<CustomSettings>,
+    mut mesh: ResMut<MeshConfig>,
+) {
+    if changed.read().any(|change| change.key == "edge_chamfer") {
+        let on = settings.bool("edge_chamfer").unwrap_or(true);
+        mesh.edge_chamfer = on.then_some(0.1);
+    }
+}
+
+App::new()
+    .add_plugins(PauseMenuPlugin)
+    .add_plugins(SettingsPlugin::with_world("my_world"))
+    .register_setting(SettingDef::toggle("edge_chamfer", "Edge chamfer", true))
+    .register_setting(SettingDef::stepper("ui_scale", "UI scale", 0.5, 2.0, 0.25, 1.0))
+    .add_systems(Update, apply_chamfer);
+```
+
+- `SettingDef::toggle(key, label, default)` is on or off. `SettingDef::stepper(key, label, min, max, step, default)` is a number changed in fixed steps between two limits.
+- `CustomSettings` holds the current values: `bool(key)`, `number(key)`, `value(key)`, `set(key, value)`.
+- `SettingChanged { key }` is written when the player presses a control, and at startup for each option whose saved value is not the one it had. The framework writes nothing to `MeshConfig` or any other resource for these options.
+- With `SettingsPlugin` the values are saved in the same `settings.json`, under `custom`. A saved value that is missing, of the wrong kind or outside the limits falls back to the default or the nearest limit. A saved key that is no longer registered is dropped at the next save.
+- Each option's default is the one the game registers. A game that registers nothing sees no change in the menu or in the file.
+
+The panel grows by one row per option; the menu does not scroll, so keep the list short.
+
 ### Customizing the font
 
 Override `PauseMenuConfig` before adding the plugin:

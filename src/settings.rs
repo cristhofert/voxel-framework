@@ -29,6 +29,9 @@
 //! }
 //! ```
 
+mod custom;
+
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
@@ -38,6 +41,10 @@ use crate::audio::SfxConfig;
 use crate::player::PlayerConfig;
 use crate::ui::SaveSettingsRequest;
 use crate::world::{ChunkManager, WorldConfig};
+
+pub use custom::{
+    CustomSettings, RegisterSettingExt, SettingChanged, SettingDef, SettingKind, SettingValue,
+};
 
 /// World units of load distance per render-distance step of the settings
 /// menu. One step is one chunk.
@@ -191,6 +198,54 @@ impl PersistedSettings {
     }
 }
 
+/// Key of the settings file that holds the values of game-defined options.
+const CUSTOM_KEY: &str = "custom";
+
+/// Reads the values of game-defined options from a settings file.
+///
+/// Returns `None` when the file is missing or is not a JSON object. An entry
+/// that is neither a boolean nor a number is skipped.
+fn load_custom_values(path: &Path) -> Option<BTreeMap<String, SettingValue>> {
+    let data = std::fs::read_to_string(path).ok()?;
+    let root: serde_json::Value = serde_json::from_str(&data).ok()?;
+    let root = root.as_object()?;
+    let mut values = BTreeMap::new();
+    if let Some(custom) = root.get(CUSTOM_KEY).and_then(|custom| custom.as_object()) {
+        for (key, value) in custom {
+            if let Ok(value) = serde_json::from_value::<SettingValue>(value.clone()) {
+                values.insert(key.clone(), value);
+            }
+        }
+    }
+    Some(values)
+}
+
+/// Writes the built-in settings and the values of game-defined options to
+/// one file. Without game-defined options the file is the same as the one
+/// [`PersistedSettings::save_to`] writes.
+fn save_with_custom(
+    settings: &PersistedSettings,
+    custom: Option<&BTreeMap<String, SettingValue>>,
+    path: &Path,
+) {
+    let Some(custom) = custom.filter(|custom| !custom.is_empty()) else {
+        settings.save_to(path);
+        return;
+    };
+    let (Ok(serde_json::Value::Object(mut root)), Ok(custom)) =
+        (serde_json::to_value(settings), serde_json::to_value(custom))
+    else {
+        return;
+    };
+    root.insert(CUSTOM_KEY.to_string(), custom);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(&root) {
+        let _ = std::fs::write(path, json);
+    }
+}
+
 fn settings_path(world_name: &str) -> PathBuf {
     PathBuf::from(format!("worlds/{world_name}/settings.json"))
 }
@@ -260,6 +315,17 @@ pub enum SettingsSystems {
 /// current resources to the file. Any system may write the request; it does
 /// not have to come from the pause menu.
 ///
+/// # Game-defined options
+///
+/// Options added with
+/// [`register_setting`](RegisterSettingExt::register_setting) are kept in the
+/// same file, under the key `custom`. At startup their saved values are
+/// written to [`CustomSettings`] and one [`SettingChanged`] is sent for each
+/// value that changed; a value that is missing or cannot be used falls back
+/// to the default of its option. The saved file lists every registered
+/// option; a saved key that is no longer registered is dropped at the next
+/// save.
+///
 /// The plugin is opt-in and no bundle adds it. It does not add the pause
 /// menu, and it works without it.
 pub struct SettingsPlugin {
@@ -300,16 +366,32 @@ pub fn load_settings_system(
     mut world: Option<ResMut<WorldConfig>>,
     mut manager: Option<ResMut<ChunkManager>>,
     mut sfx: Option<ResMut<SfxConfig>>,
+    custom: Option<ResMut<CustomSettings>>,
+    changes: Option<ResMut<Messages<SettingChanged>>>,
 ) {
-    let Some(saved) = PersistedSettings::load_from(&file.path) else {
+    if let Some(saved) = PersistedSettings::load_from(&file.path) {
+        saved.apply(
+            player.as_deref_mut(),
+            world.as_deref_mut(),
+            manager.as_deref_mut(),
+            sfx.as_deref_mut(),
+        );
+    }
+
+    // Game-defined options: a missing file leaves them as they are.
+    let (Some(mut custom), Some(saved)) = (custom, load_custom_values(&file.path)) else {
         return;
     };
-    saved.apply(
-        player.as_deref_mut(),
-        world.as_deref_mut(),
-        manager.as_deref_mut(),
-        sfx.as_deref_mut(),
-    );
+    let changed = custom.bypass_change_detection().apply_saved(&saved);
+    if changed.is_empty() {
+        return;
+    }
+    custom.set_changed();
+    if let Some(mut changes) = changes {
+        for key in changed {
+            changes.write(SettingChanged { key });
+        }
+    }
 }
 
 /// Writes the settings file when a [`SaveSettingsRequest`] arrives.
@@ -322,12 +404,16 @@ pub fn save_settings_system(
     player: Option<Res<PlayerConfig>>,
     world: Option<Res<WorldConfig>>,
     sfx: Option<Res<SfxConfig>>,
+    custom: Option<Res<CustomSettings>>,
 ) {
     if requests.read().count() == 0 {
         return;
     }
-    PersistedSettings::capture(player.as_deref(), world.as_deref(), sfx.as_deref())
-        .save_to(&file.path);
+    save_with_custom(
+        &PersistedSettings::capture(player.as_deref(), world.as_deref(), sfx.as_deref()),
+        custom.as_deref().map(CustomSettings::values),
+        &file.path,
+    );
 }
 
 #[cfg(test)]
@@ -518,6 +604,119 @@ mod tests {
         app.update();
         app.world_mut().write_message(SaveSettingsRequest);
         app.update();
+    }
+
+    fn chamfer_and_scale(app: &mut App) {
+        app.register_setting(SettingDef::toggle("chamfer", "Edge chamfer", true))
+            .register_setting(SettingDef::stepper(
+                "scale", "UI scale", 0.5, 2.0, 0.25, 1.0,
+            ));
+    }
+
+    fn changed_keys(app: &mut App) -> Vec<String> {
+        app.world_mut()
+            .resource_mut::<Messages<SettingChanged>>()
+            .drain()
+            .map(|change| change.key)
+            .collect()
+    }
+
+    #[test]
+    fn game_defined_options_are_saved_with_the_built_in_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut app = settings_app(dir.path());
+        chamfer_and_scale(&mut app);
+        app.update();
+
+        app.world_mut()
+            .resource_mut::<CustomSettings>()
+            .set("chamfer", SettingValue::Bool(false));
+        app.world_mut().write_message(SaveSettingsRequest);
+        app.update();
+
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(json["custom"]["chamfer"], serde_json::json!(false));
+        assert_eq!(json["custom"]["scale"], serde_json::json!(1.0));
+        // The built-in part is still a file `PersistedSettings` reads.
+        assert!(PersistedSettings::load_from(&path).is_some());
+    }
+
+    #[test]
+    fn saved_game_defined_options_are_loaded_and_announced() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut first = settings_app(dir.path());
+        chamfer_and_scale(&mut first);
+        first.update();
+        first
+            .world_mut()
+            .resource_mut::<CustomSettings>()
+            .set("chamfer", SettingValue::Bool(false));
+        first.world_mut().write_message(SaveSettingsRequest);
+        first.update();
+
+        let mut second = settings_app(dir.path());
+        chamfer_and_scale(&mut second);
+        second.world_mut().run_schedule(Startup);
+
+        let custom = second.world().resource::<CustomSettings>();
+        assert_eq!(custom.bool("chamfer"), Some(false));
+        assert_eq!(custom.number("scale"), Some(1.0));
+        assert_eq!(changed_keys(&mut second), ["chamfer"], "only what changed");
+    }
+
+    #[test]
+    fn a_file_without_game_defined_options_leaves_them_at_their_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        saved().save_to(&dir.path().join("settings.json"));
+        let mut app = settings_app(dir.path());
+        chamfer_and_scale(&mut app);
+
+        app.world_mut().run_schedule(Startup);
+
+        assert_eq!(
+            app.world().resource::<CustomSettings>().bool("chamfer"),
+            Some(true)
+        );
+        assert!(changed_keys(&mut app).is_empty());
+        assert_eq!(app.world().resource::<PlayerConfig>().fov_degrees, 75.0);
+    }
+
+    #[test]
+    fn saved_values_that_cannot_be_used_fall_back_to_the_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("settings.json"),
+            r#"{
+                "fov_degrees": 75.0, "sfx_volume": 0.4,
+                "render_distance_chunks": 12, "sensitivity_pct": 60,
+                "custom": { "chamfer": "yes", "scale": 99.0, "gone": true }
+            }"#,
+        )
+        .unwrap();
+        let mut app = settings_app(dir.path());
+        chamfer_and_scale(&mut app);
+
+        app.world_mut().run_schedule(Startup);
+
+        let custom = app.world().resource::<CustomSettings>();
+        assert_eq!(custom.bool("chamfer"), Some(true), "not a boolean: default");
+        assert_eq!(custom.number("scale"), Some(2.0), "out of range: limit");
+        assert_eq!(custom.value("gone"), None, "not registered: ignored");
+    }
+
+    #[test]
+    fn without_game_defined_options_the_file_has_no_custom_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut app = settings_app(dir.path());
+        app.update();
+        app.world_mut().write_message(SaveSettingsRequest);
+        app.update();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("custom"));
     }
 
     #[test]

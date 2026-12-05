@@ -233,7 +233,8 @@ pub use crate::world::manifest::{VoxelPaletteEntry, WorldManifest, WorldManifest
 
 // Settings persistence
 pub use crate::settings::{
-    PersistedSettings, RENDER_DISTANCE_STEP, RENDER_DISTANCE_UNLOAD_MARGIN, SettingsFile,
+    CustomSettings, PersistedSettings, RENDER_DISTANCE_STEP, RENDER_DISTANCE_UNLOAD_MARGIN,
+    RegisterSettingExt, SettingChanged, SettingDef, SettingKind, SettingValue, SettingsFile,
     SettingsPlugin, SettingsSystems, load_settings_system, save_settings_system,
 };
 

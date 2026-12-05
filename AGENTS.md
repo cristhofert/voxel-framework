@@ -185,6 +185,12 @@ resources at startup, before the player spawns, and writes the file when a
 `SaveSettingsRequest` arrives, which the pause menu sends when the player
 leaves its settings screen. See the README "Saving the settings" section.
 
+A game adds its own options to that screen with
+`app.register_setting(SettingDef::toggle(..))` or `SettingDef::stepper(..)`.
+The framework shows, stores and saves them (`CustomSettings`, under `custom`
+in the same file) and never interprets them: react to `SettingChanged { key }`
+in your own system.
+
 ## Runtime contracts & gotchas (the things that bite)
 
 These are not obvious from the type signatures — get them wrong and it silently

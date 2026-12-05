@@ -55,7 +55,9 @@ use bevy::prelude::*;
 
 use crate::audio::{SfxConfig, SfxEvent, SfxRequest};
 use crate::player::{Player, PlayerConfig};
-use crate::settings::{RENDER_DISTANCE_STEP, RENDER_DISTANCE_UNLOAD_MARGIN};
+use crate::settings::{
+    CustomSettings, RENDER_DISTANCE_STEP, RENDER_DISTANCE_UNLOAD_MARGIN, SettingChanged,
+};
 use crate::world::{ChunkManager, WorldConfig};
 
 /// Asset path of the NotoSans font embedded into the framework binary.
@@ -344,6 +346,23 @@ enum SettingsButton {
     Back,
 }
 
+/// One of the two buttons of a game-defined option row.
+#[derive(Component)]
+struct CustomSettingButton {
+    key: String,
+    increase: bool,
+}
+
+/// The value text of a game-defined option row.
+#[derive(Component)]
+struct CustomSettingLabel(String);
+
+impl ThemedButton for CustomSettingButton {
+    fn colors(&self, theme: &PauseMenuTheme) -> ButtonColors {
+        theme.secondary_button
+    }
+}
+
 impl ThemedButton for PauseButton {
     fn colors(&self, theme: &PauseMenuTheme) -> ButtonColors {
         match self {
@@ -500,6 +519,9 @@ impl Plugin for PauseMenuPlugin {
         app.init_resource::<PauseMenuTheme>();
         app.init_state::<PauseMenuState>();
         app.add_message::<SaveSettingsRequest>();
+        // Written by the rows of game-defined options. `register_setting`
+        // registers it too; the menu must also run when no option exists.
+        app.add_message::<SettingChanged>();
 
         // Populate `PauseMenuConfig::font` with the embedded NotoSans handle
         // when the user hasn't supplied their own font. Runs once on `Startup`,
@@ -529,7 +551,8 @@ impl Plugin for PauseMenuPlugin {
         app.add_systems(OnExit(PauseMenuState::Settings), despawn_settings_menu);
         app.add_systems(
             Update,
-            handle_settings_buttons.run_if(in_state(PauseMenuState::Settings)),
+            (handle_settings_buttons, handle_custom_setting_buttons)
+                .run_if(in_state(PauseMenuState::Settings)),
         );
     }
 }
@@ -838,6 +861,7 @@ fn spawn_settings_menu(
     camera_q: Query<&Projection, With<Camera3d>>,
     config: Res<PauseMenuConfig>,
     theme: Option<Res<PauseMenuTheme>>,
+    custom: Option<Res<CustomSettings>>,
 ) {
     let fov_deg = camera_q
         .single()
@@ -933,6 +957,31 @@ fn spawn_settings_menu(
                     config.symbol_font.clone(),
                     &theme,
                 );
+
+                // Options the game registered, in registration order.
+                for def in custom.iter().flat_map(|custom| custom.defs()) {
+                    let key = def.key();
+                    spawn_slider_row(
+                        p,
+                        def.label(),
+                        custom
+                            .as_ref()
+                            .and_then(|custom| custom.display(key))
+                            .unwrap_or_default(),
+                        CustomSettingLabel(key.to_string()),
+                        CustomSettingButton {
+                            key: key.to_string(),
+                            increase: false,
+                        },
+                        CustomSettingButton {
+                            key: key.to_string(),
+                            increase: true,
+                        },
+                        config.font.clone(),
+                        config.symbol_font.clone(),
+                        &theme,
+                    );
+                }
 
                 p.spawn(Node {
                     margin: UiRect::top(Val::Px(20.0)),
@@ -1161,6 +1210,52 @@ fn handle_settings_buttons(
                 next.set(PauseMenuState::Paused);
             }
         }
+    }
+}
+
+/// Handles the buttons of game-defined option rows.
+///
+/// Runs every frame in [`PauseMenuState::Settings`]. A press moves the option
+/// one step in [`CustomSettings`], updates the value text of its row and
+/// writes [`SettingChanged`] when the value changed. The menu does not
+/// interpret the option; the game reacts to the message.
+fn handle_custom_setting_buttons(
+    mut buttons: Query<
+        (&Interaction, &mut BackgroundColor, &CustomSettingButton),
+        (Changed<Interaction>, With<Button>),
+    >,
+    mut labels: Query<(&CustomSettingLabel, &mut Text)>,
+    custom: Option<ResMut<CustomSettings>>,
+    mut changes: MessageWriter<SettingChanged>,
+    theme: Option<Res<PauseMenuTheme>>,
+) {
+    let theme = current_theme(theme);
+    let Some(mut custom) = custom else {
+        return;
+    };
+    for (interaction, mut background, button) in &mut buttons {
+        *background = BackgroundColor(button.colors(&theme).background(*interaction));
+        if *interaction != Interaction::Pressed {
+            continue;
+        }
+        // Step without marking the resource as changed when nothing moved,
+        // for example a stepper already at its limit.
+        if !custom
+            .bypass_change_detection()
+            .step(&button.key, button.increase)
+        {
+            continue;
+        }
+        custom.set_changed();
+        let shown = custom.display(&button.key).unwrap_or_default();
+        for (label, mut text) in &mut labels {
+            if label.0 == button.key {
+                **text = shown.clone();
+            }
+        }
+        changes.write(SettingChanged {
+            key: button.key.clone(),
+        });
     }
 }
 
@@ -1435,6 +1530,122 @@ mod tests {
             (world.get::<Player>(player).unwrap().sensitivity - 0.99).abs() < 1e-6,
             "the live player must pick up the new sensitivity without a restart"
         );
+    }
+
+    /// World with a spawned settings menu and two game-defined options.
+    fn world_with_custom_options() -> World {
+        use crate::settings::SettingDef;
+        let mut world = World::new();
+        world.insert_resource(SfxConfig::default());
+        world.init_resource::<PauseMenuConfig>();
+        world.init_resource::<Messages<SettingChanged>>();
+        let mut custom = CustomSettings::default();
+        custom.register(SettingDef::toggle("chamfer", "Edge chamfer", true));
+        custom.register(SettingDef::stepper(
+            "scale", "UI scale", 0.5, 2.0, 0.25, 1.0,
+        ));
+        world.insert_resource(custom);
+        world
+            .run_system_once(spawn_settings_menu)
+            .expect("spawn_settings_menu should run");
+        world
+    }
+
+    fn custom_label(world: &mut World, key: &str) -> String {
+        let mut labels = world.query::<(&CustomSettingLabel, &Text)>();
+        labels
+            .iter(world)
+            .find(|(label, _)| label.0 == key)
+            .map(|(_, text)| text.0.clone())
+            .expect("a row for the option")
+    }
+
+    fn press_custom(world: &mut World, key: &str, increase: bool) {
+        let mut buttons = world.query::<(Entity, &CustomSettingButton)>();
+        let entity = buttons
+            .iter(world)
+            .find(|(_, button)| button.key == key && button.increase == increase)
+            .map(|(entity, _)| entity)
+            .expect("a button for the option");
+        world.entity_mut(entity).insert(Interaction::Pressed);
+        world
+            .run_system_once(handle_custom_setting_buttons)
+            .expect("handle_custom_setting_buttons should run");
+        world.entity_mut(entity).insert(Interaction::None);
+    }
+
+    fn changed_keys(world: &mut World) -> Vec<String> {
+        world
+            .resource_mut::<Messages<SettingChanged>>()
+            .drain()
+            .map(|change| change.key)
+            .collect()
+    }
+
+    #[test]
+    fn the_settings_menu_lists_game_defined_options_after_the_built_in_ones() {
+        let mut world = world_with_custom_options();
+
+        assert_eq!(custom_label(&mut world, "chamfer"), "On");
+        assert_eq!(custom_label(&mut world, "scale"), "1.00");
+        let mut texts = world.query::<&Text>();
+        let all: Vec<String> = texts.iter(&world).map(|text| text.0.clone()).collect();
+        let position = |label: &str| all.iter().position(|text| text == label).unwrap();
+        assert!(position("Sensitivity") < position("Edge chamfer"));
+        assert!(position("Edge chamfer") < position("UI scale"));
+        assert!(position("UI scale") < position("< Back"));
+    }
+
+    #[test]
+    fn pressing_a_game_defined_option_changes_its_value_text_and_announces_it() {
+        let mut world = world_with_custom_options();
+
+        press_custom(&mut world, "chamfer", true);
+        assert_eq!(
+            world.resource::<CustomSettings>().bool("chamfer"),
+            Some(false)
+        );
+        assert_eq!(custom_label(&mut world, "chamfer"), "Off");
+        assert_eq!(changed_keys(&mut world), ["chamfer"]);
+
+        press_custom(&mut world, "scale", false);
+        assert_eq!(
+            world.resource::<CustomSettings>().number("scale"),
+            Some(0.75)
+        );
+        assert_eq!(custom_label(&mut world, "scale"), "0.75");
+        assert_eq!(changed_keys(&mut world), ["scale"]);
+    }
+
+    #[test]
+    fn a_stepper_at_its_limit_announces_nothing() {
+        let mut world = world_with_custom_options();
+        for _ in 0..4 {
+            press_custom(&mut world, "scale", true);
+        }
+        assert_eq!(
+            world.resource::<CustomSettings>().number("scale"),
+            Some(2.0)
+        );
+        changed_keys(&mut world);
+
+        press_custom(&mut world, "scale", true);
+
+        assert!(changed_keys(&mut world).is_empty());
+        assert_eq!(custom_label(&mut world, "scale"), "2.00");
+    }
+
+    #[test]
+    fn without_game_defined_options_the_settings_menu_has_no_extra_rows() {
+        let mut world = World::new();
+        world.insert_resource(SfxConfig::default());
+        world.init_resource::<PauseMenuConfig>();
+        world
+            .run_system_once(spawn_settings_menu)
+            .expect("spawn_settings_menu should run");
+
+        let mut labels = world.query::<&CustomSettingLabel>();
+        assert_eq!(labels.iter(&world).count(), 0);
     }
 
     #[test]
