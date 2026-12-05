@@ -124,8 +124,13 @@ pub trait VoxelType:
     /// [`air()`]: VoxelType::air
     fn is_solid(&self) -> bool;
 
-    /// Returns the RGBA color of this voxel as linear floating-point values
-    /// in the range `[0.0, 1.0]` per channel.
+    /// Returns the RGBA color of this voxel in sRGB, with each channel in
+    /// the range `[0.0, 1.0]`: the values as they are usually written, for
+    /// example a hex color divided by 255. Alpha is plain coverage.
+    ///
+    /// Every reader in the framework treats it as sRGB: the mesher converts
+    /// it to linear for the vertex colors, and hotbar icons registered with
+    /// `ItemIconPalette::register_voxel` show the same color as the terrain.
     ///
     /// The returned value is used both by [`VoxelPalette`] as the fallback
     /// when no palette override exists, and directly by the greedy meshing
@@ -344,22 +349,22 @@ pub enum DefaultVoxel {
     /// Common bulk rock — warm grey-brown (`#5966648`).
     ///
     /// The most abundant material in asteroid and terrain generators.
-    /// Linear RGBA: `[0.35, 0.30, 0.28, 1.0]`.
+    /// sRGB RGBA: `[0.35, 0.30, 0.28, 1.0]`.
     Rock,
     /// Iron ore deposit — rusty orange.
     ///
     /// Appears as scattered veins inside rock masses.
-    /// Linear RGBA: `[0.55, 0.35, 0.20, 1.0]`.
+    /// sRGB RGBA: `[0.55, 0.35, 0.20, 1.0]`.
     IronOre,
     /// Silicon crystal vein — cool blue-violet.
     ///
     /// Typically rarer than iron ore; used as a crafting input.
-    /// Linear RGBA: `[0.40, 0.50, 0.80, 1.0]`.
+    /// sRGB RGBA: `[0.40, 0.50, 0.80, 1.0]`.
     SiliconCrystal,
     /// Rare mineral node — vivid teal-green.
     ///
     /// The rarest material; intended for high-value resource mechanics.
-    /// Linear RGBA: `[0.20, 0.85, 0.60, 1.0]`.
+    /// sRGB RGBA: `[0.20, 0.85, 0.60, 1.0]`.
     RareMineral,
 }
 
@@ -491,64 +496,64 @@ pub enum DefaultTerrainVoxel {
     Air,
     /// Grass-covered topsoil — vivid green.
     ///
-    /// Top layer of terrain surface. Linear RGBA: `[0.30, 0.60, 0.20, 1.0]`.
+    /// Top layer of terrain surface. sRGB RGBA: `[0.30, 0.60, 0.20, 1.0]`.
     Grass,
     /// Dirt layer — warm brown.
     ///
-    /// Found just below the grass layer. Linear RGBA: `[0.50, 0.35, 0.20, 1.0]`.
+    /// Found just below the grass layer. sRGB RGBA: `[0.50, 0.35, 0.20, 1.0]`.
     Dirt,
     /// Stone — cool grey.
     ///
-    /// Bulk underground material. Linear RGBA: `[0.50, 0.50, 0.50, 1.0]`.
+    /// Bulk underground material. sRGB RGBA: `[0.50, 0.50, 0.50, 1.0]`.
     Stone,
     /// Sand — pale yellow.
     ///
-    /// Replaces grass/dirt at very low elevations (beaches). Linear RGBA: `[0.85, 0.80, 0.50, 1.0]`.
+    /// Replaces grass/dirt at very low elevations (beaches). sRGB RGBA: `[0.85, 0.80, 0.50, 1.0]`.
     Sand,
     /// Tree trunk wood — brown.
     ///
-    /// Used for procedurally generated tree trunks. Linear RGBA: `[0.45, 0.30, 0.18, 1.0]`.
+    /// Used for procedurally generated tree trunks. sRGB RGBA: `[0.45, 0.30, 0.18, 1.0]`.
     Wood,
     /// Tree foliage — green.
     ///
-    /// Used for procedurally generated tree crowns. Linear RGBA: `[0.20, 0.55, 0.15, 1.0]`.
+    /// Used for procedurally generated tree crowns. sRGB RGBA: `[0.20, 0.55, 0.15, 1.0]`.
     Leaves,
     /// Gravel — mid grey.
     ///
-    /// Loose stone aggregate. Linear RGBA: `[0.55, 0.52, 0.50, 1.0]`.
+    /// Loose stone aggregate. sRGB RGBA: `[0.55, 0.52, 0.50, 1.0]`.
     Gravel,
     /// Snow — near-white.
     ///
-    /// Surface cover at high elevations. Linear RGBA: `[0.92, 0.95, 0.98, 1.0]`.
+    /// Surface cover at high elevations. sRGB RGBA: `[0.92, 0.95, 0.98, 1.0]`.
     Snow,
     /// Water — blue, non-solid.
     ///
     /// Fills low-elevation air voxels up to the configured water level.
-    /// Not solid — adjacent solid faces are still meshed. Linear RGBA: `[0.15, 0.40, 0.75, 1.0]`.
+    /// Not solid — adjacent solid faces are still meshed. sRGB RGBA: `[0.15, 0.40, 0.75, 1.0]`.
     Water,
     /// Coal ore — black speckled stone.
     ///
-    /// Common underground fuel ore. Linear RGBA: `[0.30, 0.30, 0.30, 1.0]`.
+    /// Common underground fuel ore. sRGB RGBA: `[0.30, 0.30, 0.30, 1.0]`.
     CoalOre,
     /// Iron ore — rusty brown stone.
     ///
-    /// Iron-bearing rock formation. Linear RGBA: `[0.60, 0.45, 0.35, 1.0]`.
+    /// Iron-bearing rock formation. sRGB RGBA: `[0.60, 0.45, 0.35, 1.0]`.
     IronOre,
     /// Cobblestone — rough gray stone.
     ///
-    /// Processed stone aggregate. Linear RGBA: `[0.40, 0.40, 0.40, 1.0]`.
+    /// Processed stone aggregate. sRGB RGBA: `[0.40, 0.40, 0.40, 1.0]`.
     Cobblestone,
     /// Sandstone — beige compacted stone.
     ///
-    /// Compressed sand layers. Linear RGBA: `[0.80, 0.72, 0.45, 1.0]`.
+    /// Compressed sand layers. sRGB RGBA: `[0.80, 0.72, 0.45, 1.0]`.
     Sandstone,
     /// Planks — warm tan wood.
     ///
-    /// Processed wood boards. Linear RGBA: `[0.65, 0.48, 0.28, 1.0]`.
+    /// Processed wood boards. sRGB RGBA: `[0.65, 0.48, 0.28, 1.0]`.
     Planks,
     /// Brick — deep red fired clay.
     ///
-    /// Kiln-fired clay building block. Linear RGBA: `[0.65, 0.28, 0.20, 1.0]`.
+    /// Kiln-fired clay building block. sRGB RGBA: `[0.65, 0.28, 0.20, 1.0]`.
     Brick,
 }
 
@@ -779,8 +784,8 @@ impl<V: VoxelType> VoxelPalette<V> {
     /// Returns the RGBA color for `voxel`.
     ///
     /// Checks the override map first. If no entry is present, falls back to
-    /// `voxel.color()`. The returned array is in linear floating-point RGBA
-    /// with each channel in `[0.0, 1.0]`.
+    /// `voxel.color()`. The returned array is sRGB RGBA, like
+    /// [`VoxelType::color`], with each channel in `[0.0, 1.0]`.
     #[inline]
     pub fn color_of(&self, voxel: &V) -> [f32; 4] {
         self.colors

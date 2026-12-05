@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Hotbar icons read their color as sRGB (#85). `VoxelType::color` was
+  documented as linear, the mesher and the drop visuals read it as sRGB, and
+  `ItemIconPalette` read it as linear, so the icon of a material was much
+  lighter than its terrain (0.28 per channel was shown as about 0.57).
+  - `VoxelType::color`, `ItemType::color`, `VoxelPalette::color_of` and
+    `ItemIconPalette::register` are now documented as sRGB, which is how the
+    terrain and the drops already read them. Terrain and drops do not change.
+  - **Visible change:** icons registered with `ItemIconPalette::register` or
+    `register_voxel` are drawn darker and more saturated than before, equal
+    to the terrain. A game that compensated by registering lightened colors
+    should register the plain color.
+
 ## [0.13.4] - 2026-12-05
 
 ### Added

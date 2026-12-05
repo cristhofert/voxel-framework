@@ -41,7 +41,7 @@ convenience bundles keep their existing slot/selection-only behavior.
 ## Explicit material icons
 
 ItemIconPalette<I> is keyed by full item equality, not item or voxel byte ids.
-register(item, rgba) installs/replaces a linear RGBA color. register_voxel(item,
+register(item, rgba) installs/replaces an sRGB RGBA color, the same space as VoxelType::color. register_voxel(item,
 voxel) samples VoxelType::color() without any type/id correspondence requirement.
 For example, DefaultItem::RockFragment (byte 20) can use DefaultVoxel::Rock
 (byte 1). No duplicated material constants or automatic mappings are necessary.

@@ -14,7 +14,9 @@ use super::{HotbarSlot, HotbarUiRoot, SlotContent, spawn_hotbar_ui};
 use crate::ui::UiFonts;
 use crate::ui::fonts::{UiFontRole, register_ui_fonts};
 
-/// Explicit item-to-icon colors in linear RGBA. No byte-id or name inference is used.
+/// Explicit item-to-icon colors in sRGB RGBA, the same space as
+/// `VoxelType::color` and `ItemType::color`. No byte-id or name inference is
+/// used.
 ///
 /// An unregistered occupied item renders a generic `?`, even if it implements
 /// `ItemType::color`. Use [`Self::register_voxel`] to reuse a material palette
@@ -40,12 +42,14 @@ impl<I: ItemType> ItemIconPalette<I> {
     }
 
     /// Registers/replaces a color. Channels follow the `VoxelType::color`
-    /// contract: linear RGBA values in [0, 1].
+    /// contract: sRGB RGBA values in [0, 1], so an icon shows the same color
+    /// as the terrain and the drops of a voxel with that color.
     pub fn register(&mut self, item: I, color: [f32; 4]) {
         self.colors.insert(item, color);
     }
 
-    /// Explicitly associates an item with any voxel material's color.
+    /// Explicitly associates an item with any voxel material's color, so its
+    /// icon matches that voxel's terrain.
     /// The item and voxel types and their byte ids can differ.
     pub fn register_voxel<V: VoxelType>(&mut self, item: I, voxel: V) {
         self.register(item, voxel.color());
@@ -324,7 +328,8 @@ fn publish_content<I: ItemType>(
             node.display = display;
         }
         let color = color
-            .map(|[r, g, b, a]| Color::linear_rgba(r, g, b, a))
+            // sRGB, like the mesher and the drop visuals read these colors.
+            .map(|[r, g, b, a]| Color::srgba(r, g, b, a))
             .unwrap_or(Color::NONE);
         if background.0 != color {
             background.0 = color;
@@ -902,15 +907,57 @@ mod tests {
     }
 
     #[test]
+    fn an_icon_shows_the_same_color_as_the_terrain_and_the_drop_of_its_voxel() {
+        use crate::chunk::Chunk;
+        use crate::mesh::generate_chunk_mesh;
+        use bevy::mesh::VertexAttributeValues;
+
+        let voxel = DefaultVoxel::IronOre;
+        let [r, g, b, a] = voxel.color();
+        // What the color means: sRGB, as it is written.
+        let shown = Color::srgba(r, g, b, a).to_linear();
+
+        // Terrain: a lone voxel has no ambient occlusion, so every vertex
+        // carries the plain color, already linear for the shader.
+        let mut chunk = Chunk::<DefaultVoxel>::new();
+        chunk.set(8, 8, 8, voxel);
+        let mesh = generate_chunk_mesh(&chunk, 1);
+        let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+        else {
+            panic!("vertex colors");
+        };
+        for vertex in colors {
+            assert!((vertex[0] - shown.red).abs() < 1e-5);
+            assert!((vertex[1] - shown.green).abs() < 1e-5);
+            assert!((vertex[2] - shown.blue).abs() < 1e-5);
+        }
+
+        // Hotbar icon registered from the same voxel.
+        let mut app = App::new();
+        let mut palette = ItemIconPalette::new();
+        palette.register_voxel(DefaultItem::RockFragment, voxel);
+        app.insert_resource(palette)
+            .insert_resource(HotbarState::new(14))
+            .add_plugins((HotbarContentPlugin::<DefaultItem>::new(), HotbarUiPlugin));
+        container(&mut app);
+        app.update();
+        let (_, icon_color) = icon(&mut app, 0);
+        let icon_linear = icon_color.to_linear();
+        assert!((icon_linear.red - shown.red).abs() < 1e-5);
+        assert!((icon_linear.green - shown.green).abs() < 1e-5);
+        assert!((icon_linear.blue - shown.blue).abs() < 1e-5);
+
+        // The drop visual builds its material with `Color::srgba` of
+        // `ItemType::color` (see `drop_visuals` tests), the same reading.
+    }
+
+    #[test]
     fn content_tracks_exact_indices_quantities_replacement_emptying_and_palette_edits() {
         let mut app = app();
         let entity = container(&mut app);
         app.update();
         let [r, g, b, a] = DefaultVoxel::Rock.color();
-        assert_eq!(
-            icon(&mut app, 0),
-            (Display::Flex, Color::linear_rgba(r, g, b, a))
-        );
+        assert_eq!(icon(&mut app, 0), (Display::Flex, Color::srgba(r, g, b, a)));
         assert_eq!(symbol(&mut app, 0), "");
         assert_eq!(count(&mut app, 0), "1");
         assert_eq!(count(&mut app, 1), "");
@@ -1097,10 +1144,7 @@ mod tests {
         container(&mut app);
         app.update();
         let [r, g, b, a] = DefaultVoxel::IronOre.color();
-        assert_eq!(
-            icon(&mut app, 0),
-            (Display::Flex, Color::linear_rgba(r, g, b, a))
-        );
+        assert_eq!(icon(&mut app, 0), (Display::Flex, Color::srgba(r, g, b, a)));
     }
     #[test]
     fn full_u32_quantity_is_preserved_and_text_fits_the_slot() {
