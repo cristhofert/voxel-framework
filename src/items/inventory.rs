@@ -203,6 +203,19 @@ pub trait ItemType: Copy + Clone + Default + Send + Sync + PartialEq + Eq + Hash
         0
     }
 
+    /// Largest number of this item one slot holds.
+    ///
+    /// [`Inventory::add`] fills a stack up to this number and opens another
+    /// slot for the rest. Default: `u32::MAX`, which keeps every unit of an
+    /// item in one slot. A value below `1` is treated as `1`.
+    ///
+    /// The limit applies when items are added. A stack that is already larger
+    /// (written to the public fields, or loaded from a file saved with a
+    /// higher limit) is left as it is and receives nothing more.
+    fn max_stack(&self) -> u32 {
+        u32::MAX
+    }
+
     /// Mining speed multiplier when this item is the active tool.
     ///
     /// The effective break time is divided by this value (`2.0` = twice as fast).
@@ -236,7 +249,8 @@ pub struct InventorySlot<I: ItemType> {
 /// `Option<`[`InventorySlot`]`<I>>`.  `None` denotes an empty slot.
 ///
 /// Items of the same type are automatically stacked: [`Inventory::add`]
-/// fills existing stacks of the matching type before opening a new slot.
+/// fills existing stacks of the matching type, up to
+/// [`ItemType::max_stack`], before opening a new slot.
 /// [`Inventory::remove`] drains stacks in order and clears slots that reach
 /// zero.
 ///
@@ -330,11 +344,15 @@ impl<I: ItemType> Inventory<I> {
 
     /// Adds `count` of `item` to the inventory.
     ///
-    /// Items are stacked onto existing slots of the same type first, then into
-    /// empty slots. Returns the number of items that could **not** be added
-    /// because slot capacity or the per-item `u32` representational ceiling is
-    /// exceeded. This is not an author-configured stack limit. Invalid public
-    /// fields or positive default/empty sentinels are rejected without mutation.
+    /// Stacks of the same item are filled first, each up to
+    /// [`ItemType::max_stack`], then empty slots are opened for the rest, each
+    /// also up to that limit. Returns the number of items that could **not**
+    /// be added: what is left once no stack has room and no slot is empty, or
+    /// what would take the total of the item above the `u32` ceiling.
+    ///
+    /// A stack already above the limit is not reduced and receives nothing.
+    /// Invalid public fields or positive default/empty sentinels are rejected
+    /// without mutation.
     pub fn add(&mut self, item: I, count: u32) -> u32 {
         if count == 0 {
             return 0;
@@ -342,33 +360,31 @@ impl<I: ItemType> Inventory<I> {
         if item == I::default() || item.is_empty() || self.validate_integrity().is_err() {
             return count;
         }
+        let max_stack = item.max_stack().max(1);
         let accepted = count.min(u32::MAX - self.count_of(item));
         let mut remaining = accepted;
 
-        // First pass: fill existing stacks.
+        // First pass: top up existing stacks that have room.
         for slot in self.slots.iter_mut().flatten() {
             if remaining == 0 {
                 break;
             }
             if slot.item == item {
-                slot.count += remaining;
-                remaining = 0;
+                let take = remaining.min(max_stack.saturating_sub(slot.count));
+                slot.count += take;
+                remaining -= take;
             }
         }
 
-        // Second pass: open new slots for leftovers.
-        if remaining > 0 {
-            for slot in self.slots.iter_mut() {
-                if remaining == 0 {
-                    break;
-                }
-                if slot.is_none() {
-                    *slot = Some(InventorySlot {
-                        item,
-                        count: remaining,
-                    });
-                    remaining = 0;
-                }
+        // Second pass: open new slots for what is left.
+        for slot in self.slots.iter_mut() {
+            if remaining == 0 {
+                break;
+            }
+            if slot.is_none() {
+                let take = remaining.min(max_stack);
+                *slot = Some(InventorySlot { item, count: take });
+                remaining -= take;
             }
         }
 
@@ -807,6 +823,172 @@ mod tests {
         // Should occupy only one slot.
         let filled = inv.slots.iter().filter(|s| s.is_some()).count();
         assert_eq!(filled, 1);
+    }
+
+    // ── max_stack ────────────────────────────────────────────────────────────
+
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    enum StackItem {
+        #[default]
+        Empty,
+        /// Eight per slot.
+        Ore,
+        /// One per slot.
+        Tool,
+        /// Declares zero, which counts as one.
+        Odd,
+        /// No override.
+        Loose,
+    }
+
+    impl ItemType for StackItem {
+        fn name(&self) -> &'static str {
+            "stack item"
+        }
+        fn color(&self) -> [f32; 4] {
+            [1.0; 4]
+        }
+        fn to_byte(&self) -> u8 {
+            *self as u8
+        }
+        fn from_byte(_: u8) -> Self {
+            Self::default()
+        }
+        fn is_empty(&self) -> bool {
+            matches!(self, Self::Empty)
+        }
+        fn max_stack(&self) -> u32 {
+            match self {
+                Self::Ore => 8,
+                Self::Tool => 1,
+                Self::Odd => 0,
+                _ => u32::MAX,
+            }
+        }
+    }
+
+    fn counts(inv: &Inventory<StackItem>) -> Vec<u32> {
+        inv.slots
+            .iter()
+            .map(|s| s.as_ref().map_or(0, |s| s.count))
+            .collect()
+    }
+
+    #[test]
+    fn an_item_stacks_without_limit_by_default() {
+        assert_eq!(DefaultItem::IronOre.max_stack(), u32::MAX);
+        let mut inv = Inventory::<StackItem>::new(3);
+
+        assert_eq!(inv.add(StackItem::Loose, 5000), 0);
+
+        assert_eq!(counts(&inv), vec![5000, 0, 0]);
+    }
+
+    #[test]
+    fn add_opens_a_new_slot_when_a_stack_is_full() {
+        let mut inv = Inventory::<StackItem>::new(4);
+
+        assert_eq!(inv.add(StackItem::Ore, 20), 0);
+
+        assert_eq!(counts(&inv), vec![8, 8, 4, 0]);
+        assert_eq!(inv.count_of(StackItem::Ore), 20);
+    }
+
+    #[test]
+    fn add_tops_up_a_partial_stack_before_opening_a_slot() {
+        let mut inv = Inventory::<StackItem>::new(4);
+        inv.add(StackItem::Ore, 5);
+
+        assert_eq!(inv.add(StackItem::Ore, 5), 0);
+
+        assert_eq!(counts(&inv), vec![8, 2, 0, 0]);
+    }
+
+    #[test]
+    fn add_returns_what_does_not_fit_in_the_free_slots() {
+        let mut inv = Inventory::<StackItem>::new(2);
+
+        assert_eq!(inv.add(StackItem::Ore, 20), 4);
+
+        assert_eq!(counts(&inv), vec![8, 8]);
+        assert!(inv.is_full());
+        assert_eq!(inv.add(StackItem::Ore, 1), 1, "a full inventory rejects it");
+    }
+
+    #[test]
+    fn a_full_inventory_still_takes_what_fits_in_a_partial_stack() {
+        let mut inv = Inventory::<StackItem>::new(2);
+        inv.add(StackItem::Tool, 1);
+        inv.add(StackItem::Ore, 5);
+        assert!(inv.is_full());
+
+        assert_eq!(inv.add(StackItem::Ore, 10), 7);
+
+        assert_eq!(counts(&inv), vec![1, 8]);
+    }
+
+    #[test]
+    fn a_freed_slot_takes_the_rest() {
+        let mut inv = Inventory::<StackItem>::new(2);
+        inv.add(StackItem::Tool, 1);
+        inv.add(StackItem::Ore, 8);
+        assert_eq!(inv.add(StackItem::Ore, 3), 3);
+
+        inv.remove(StackItem::Tool, 1);
+
+        assert_eq!(inv.add(StackItem::Ore, 3), 0);
+        assert_eq!(inv.count_of(StackItem::Ore), 11);
+    }
+
+    #[test]
+    fn one_per_slot_items_take_one_slot_each() {
+        let mut inv = Inventory::<StackItem>::new(3);
+
+        assert_eq!(inv.add(StackItem::Tool, 5), 2);
+
+        assert_eq!(counts(&inv), vec![1, 1, 1]);
+    }
+
+    #[test]
+    fn a_limit_of_zero_counts_as_one() {
+        let mut inv = Inventory::<StackItem>::new(3);
+
+        assert_eq!(inv.add(StackItem::Odd, 2), 0);
+
+        assert_eq!(counts(&inv), vec![1, 1, 0]);
+    }
+
+    #[test]
+    fn a_stack_already_above_the_limit_is_left_alone() {
+        let mut inv = Inventory::<StackItem>::new(3);
+        // As loaded from a file saved before the game set a limit.
+        inv.slots[0] = Some(InventorySlot {
+            item: StackItem::Ore,
+            count: 50,
+        });
+
+        assert_eq!(inv.add(StackItem::Ore, 3), 0);
+
+        assert_eq!(counts(&inv), vec![50, 3, 0]);
+        assert_eq!(inv.remove(StackItem::Ore, 51), 51);
+        assert_eq!(counts(&inv), vec![0, 2, 0]);
+    }
+
+    #[test]
+    fn an_exchange_that_needs_more_slots_than_exist_changes_nothing() {
+        let mut inv = Inventory::<StackItem>::new(2);
+        inv.add(StackItem::Ore, 8);
+        let before = inv.slots.clone();
+
+        let result = inv.try_exchange_atomic(&[], &[(StackItem::Ore, 9)]);
+
+        assert_eq!(result, Some(Err(ContainerExchangeError::CapacityExceeded)));
+        assert_eq!(inv.slots, before);
+        assert_eq!(
+            inv.try_exchange_atomic(&[], &[(StackItem::Ore, 8)]),
+            Some(Ok(()))
+        );
+        assert_eq!(counts(&inv), vec![8, 8]);
     }
 
     // ── remove ───────────────────────────────────────────────────────────────

@@ -762,8 +762,28 @@ ingredient can free a slot for a different output. Failed exchanges leave the
 inventory unchanged. Live stacks must be positive and non-empty, `capacity`
 must equal `slots.len()`, and each item's aggregate quantity must fit `u32`.
 `add` returns all unaccepted quantities, including representational overflow;
-`count_of` defensively saturates for malformed public fields. There is no new
-author-configured stack limit.
+`count_of` defensively saturates for malformed public fields.
+
+An item can limit how many units one slot holds by overriding
+`ItemType::max_stack` (default `u32::MAX`, which keeps every unit in one
+slot):
+
+```rust
+fn max_stack(&self) -> u32 {
+    match self {
+        MyItem::Ore => 64,
+        MyItem::Pickaxe => 1,
+        _ => u32::MAX,
+    }
+}
+```
+
+`Inventory::add` tops up the stacks of that item, opens new slots for the
+rest and returns what does not fit, so an inventory can fill up: pickup leaves
+the remainder of a drop in the world, and a crafting exchange whose output
+needs more slots than there are fails without changing anything. The limit
+applies when items are added; a stack already above it, for example from a
+file saved with a higher limit, is kept and receives nothing more.
 
 Custom containers can opt into the defaulted method
 `Container::try_exchange_atomic(&mut self, remove: &[(I, u32)], add: &[(I, u32)])`
