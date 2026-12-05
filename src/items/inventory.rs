@@ -165,7 +165,8 @@ pub trait ItemType: Copy + Clone + Default + Send + Sync + PartialEq + Eq + Hash
     /// Used by UI widgets such as the pickup notification overlay.
     fn name(&self) -> &'static str;
 
-    /// Default RGBA display colour for this item, with components in `[0.0, 1.0]`.
+    /// Default RGBA display colour for this item in sRGB, with components in
+    /// `[0.0, 1.0]`: the same space as `VoxelType::color`.
     ///
     /// Used by hotbar and inventory UI as a fallback when no sprite is available,
     /// and by the optional [`super::DropVisualPlugin`] for world drops.
