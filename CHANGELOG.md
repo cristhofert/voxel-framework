@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Options defined by the game in the settings menu (#87).
+  - `App::register_setting(SettingDef)` through `RegisterSettingExt`, with
+    `SettingDef::toggle(key, label, default)` and
+    `SettingDef::stepper(key, label, min, max, step, default)`.
+  - The settings screen of `PauseMenuPlugin` lists them after the built-in
+    options, in registration order, with the same theme and controls.
+  - `CustomSettings` resource (`bool`, `number`, `value`, `set`, `step`,
+    `display`, `defs`) and the `SettingChanged { key }` message, written when
+    the player presses a control and at startup for each loaded value that
+    differs from the current one. The framework does not interpret the
+    options; the game reacts to the message.
+  - `SettingsPlugin` saves the values in the same `settings.json`, under
+    `custom`, and loads them at startup. A value that is missing, of the
+    wrong kind or out of range falls back to the default or the nearest
+    limit. Without registered options the file is unchanged.
+  - `PersistedSettings` has no new field; `PersistedSettings::save` by hand
+    writes only the four built-in values.
+
 ### Fixed
 
 - Hotbar icons read their color as sRGB (#85). `VoxelType::color` was
