@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Stack limit per item (#84). `ItemType::max_stack(&self) -> u32`, defaulted
+  to `u32::MAX`, so existing item types keep every unit in one slot.
+  - `Inventory::add` (and `ContainerComponent`) tops up the stacks of the
+    item up to the limit, opens new slots for the rest and returns what does
+    not fit. With a limit an inventory can become full.
+  - Pickup leaves the part of a drop that does not fit in the world, and an
+    atomic crafting exchange whose output needs more slots than there are
+    fails with `CapacityExceeded` and changes nothing; both already worked
+    this way for a full inventory.
+  - The limit applies when items are added. A stack already above it (from
+    a file saved with a higher limit) is kept and receives nothing more. A
+    limit below `1` counts as `1`.
+
 ## [0.13.3] - 2026-12-04
 
 ### Fixed
