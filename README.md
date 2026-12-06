@@ -747,6 +747,50 @@ drop remains available until collection or its normal expiry. These rules use
 the existing inventory capacity and quantity contracts; they introduce no stack
 limit or inventory API change.
 
+### Drops made by the game
+
+A broken voxel is not the only source of drops. `spawn_dropped_item` puts
+items into the world as the same kind of drop: drawn by `DropVisualPlugin<I>`,
+attracted, collected and expired like any other.
+
+```rust
+use bevy::prelude::*;
+use voxel_framework::prelude::*;
+
+fn reward(mut commands: Commands) {
+    spawn_dropped_item(&mut commands, DefaultItem::IronOre, 3, Vec3::new(8.0, 20.0, 8.0));
+}
+```
+
+`DroppedItem::new(item, count)` is the same drop as a component, for a spawn
+with more components. Both use `DROP_SPAWN_VELOCITY` (a small upward bounce)
+and `DROP_LIFETIME_SECS` (60 seconds); the fields of `DroppedItem` are public
+when a drop needs other values.
+
+`DeathDropsPlugin<I>` uses this for what a player carried. It is not part of
+any bundle: add it when death should cost the inventory.
+
+```rust
+use bevy::prelude::*;
+use voxel_framework::prelude::*;
+
+App::new()
+    .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
+    .add_plugins(DropsPlugin::<DefaultItem>::new())
+    .add_plugins(DeathDropsPlugin::<DefaultItem>::new())
+    .insert_resource(DeathDropsConfig {
+        lifetime: 600.0,      // seconds; the default is an ordinary drop: 60
+        velocity: Vec3::ZERO, // the default is the ordinary upward bounce
+    });
+```
+
+On each respawn, every occupied slot of the `PrimaryContainer` becomes one
+drop at the place of death and the slot is emptied; the capacity and the
+hotbar selection stay. The drops appear after the player was moved, so they
+are not collected back at once, unless the player died within pickup range of
+its spawn point. Drops are not saved to disk: they are lost when the game
+closes, like every other drop.
+
 ## Inventory and Crafting
 
 With `items`, `Inventory<I>` and `ContainerComponent<I>` implement
@@ -1161,6 +1205,51 @@ app.insert_resource(PlayerMovementConfig {
 ```
 
 When the player runs into terrain faster than `impact_speed_threshold`, `player_resolve_collision` writes one `PlayerImpact { position, normal, speed }` message. Use it for feedback scaled by `speed`, such as a sound. Staying pressed against the surface does not repeat the message; set the threshold to `f32::INFINITY` to turn it off.
+
+### Death and respawn
+
+Every death ends the same way, in any `PlayerMode`: full health, the player
+at `PlayerHealth::spawn_position`, at rest, and the world streaming around
+that point. The orientation is kept. The game decides what kills:
+
+```rust
+use bevy::prelude::*;
+use voxel_framework::prelude::*;
+
+// A cause of death of the game: no air left.
+fn suffocate(air: Res<Air>, mut died: MessageWriter<PlayerDied>) {
+    if air.0 <= 0.0 {
+        died.write(PlayerDied);
+    }
+}
+
+// What the game owns is refilled when the player is back.
+fn refill(mut respawns: MessageReader<PlayerRespawned>, mut air: ResMut<Air>) {
+    for respawn in respawns.read() {
+        air.0 = 100.0;
+        info!("died at {}", respawn.died_at);
+    }
+}
+
+#[derive(Resource)]
+struct Air(f32);
+```
+
+| To do this | Use |
+|---|---|
+| Hurt the player | Send `PlayerDamaged { amount }`. Damage resistance applies. |
+| Kill the player | Send `PlayerDied`, or set `PlayerHealth::health` to `0.0`. |
+| Know where it died | Read `PlayerRespawned { died_at, respawn_at }`, sent once per respawn, after the move. |
+| Move the respawn point | Write `PlayerHealth::spawn_position` (a bed, a checkpoint). |
+| Leave the inventory at the place of death | Add `DeathDropsPlugin<I>`; see [Drops made by the game](#drops-made-by-the-game). |
+
+Several `PlayerDied` messages in one frame are one death. A hard landing in
+`PlayerMode::Grounded` sends `PlayerDamaged`; its damage is taken once, by the
+same system as any other damage.
+
+There is no death screen and no delay: the respawn happens in the frame of
+the death, also while a menu is open. A game that wants a pause before the
+player is back shows its own screen on `PlayerRespawned`.
 
 ### Camera response to movement
 

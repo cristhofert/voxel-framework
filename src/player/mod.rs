@@ -138,16 +138,57 @@ pub use camera_response::{
 
 // ─── Health & damage messages ─────────────────────────────────────────────────
 
-/// Emitted when the player takes damage from any source.
+/// Damage to the player, from any source.
+///
+/// It is a request and a notification at once: [`health_system`] takes
+/// `amount`, reduced by damage resistance, from [`PlayerHealth::health`], and
+/// any other system can read the same message to react (a sound, a flash).
+/// A game hurts the player by sending it. [`player_fall_damage`] sends one
+/// for a hard landing.
 #[derive(Message, Debug, Clone)]
 pub struct PlayerDamaged {
     /// Amount of health points lost.
     pub amount: f32,
 }
 
-/// Emitted when the player's health reaches zero and they respawn.
+/// The player died. [`respawn_system`] answers it with a respawn.
+///
+/// [`health_system`] sends it when health reaches zero and
+/// [`player_fall_damage`] when a fall is lethal. A game can also send it for a
+/// cause of death of its own (running out of air, leaving the map): the
+/// respawn is the same. Read [`PlayerRespawned`] to learn where the death
+/// happened.
 #[derive(Message, Debug, Clone)]
 pub struct PlayerDied;
+
+/// The player died and is back at its spawn point.
+///
+/// Sent by [`respawn_system`] once per respawn, after the player was moved. A
+/// reader therefore sees the player at [`respawn_at`](Self::respawn_at),
+/// at rest and with full health, and can refill what the game owns or leave
+/// something at [`died_at`](Self::died_at).
+///
+/// Several [`PlayerDied`] messages in one frame are one death and give one
+/// `PlayerRespawned`.
+///
+/// ```rust,no_run
+/// use bevy::prelude::*;
+/// use voxel_framework::prelude::*;
+///
+/// fn mark_the_place(mut respawns: MessageReader<PlayerRespawned>) {
+///     for respawn in respawns.read() {
+///         info!("died at {}, back at {}", respawn.died_at, respawn.respawn_at);
+///     }
+/// }
+/// ```
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct PlayerRespawned {
+    /// World position of the player when it died.
+    pub died_at: Vec3,
+    /// World position the player was moved to.
+    pub respawn_at: Vec3,
+}
 
 /// Player health and respawn state.
 ///
@@ -155,8 +196,11 @@ pub struct PlayerDied;
 /// `health` directly (e.g. from environmental hazards); fall damage is applied
 /// automatically when landing with high vertical velocity.
 ///
-/// When `health` drops to zero the player is teleported to `spawn_position`
-/// and health is restored to `max_health`. A [`PlayerDied`] message is sent.
+/// When `health` drops to zero a [`PlayerDied`] message is sent and
+/// [`respawn_system`] moves the player to `spawn_position`, at rest, with
+/// health restored to `max_health`. This holds for every cause of death and
+/// every [`PlayerMode`], and a [`PlayerRespawned`] message reports where the
+/// death happened.
 #[derive(Resource, Debug, Clone)]
 pub struct PlayerHealth {
     /// Current health points. Clamped to `[0, max_health]` after damage.
@@ -1664,18 +1708,19 @@ pub fn player_input_active(windows: Query<(&Window, &CursorOptions), With<Primar
 /// Applies fall damage when the player lands after a significant drop.
 ///
 /// Reads `Player::impact_speed` set by [`player_resolve_collision`] and
-/// computes damage as `(impact_speed - fall_safe_speed).max(0) * 2.0`. When
-/// health reaches zero the player is teleported to [`PlayerHealth::spawn_position`]
-/// and a [`PlayerDied`] message is sent.
+/// computes damage as `(impact_speed - fall_safe_speed).max(0) * 2.0`. The
+/// damage is sent as a [`PlayerDamaged`] message: [`health_system`] takes it
+/// from the health, like any other damage, and reports a death.
+/// This system changes neither the health nor the position of the player.
 ///
-/// Run this system **after** [`player_resolve_collision`].
+/// Run this system **after** [`player_resolve_collision`] and before
+/// [`health_system`].
 pub fn player_fall_damage(
-    mut player_q: Query<(&mut Player, &mut Transform)>,
-    mut health: ResMut<PlayerHealth>,
+    mut player_q: Query<&mut Player>,
+    health: Res<PlayerHealth>,
     mut damaged_writer: MessageWriter<PlayerDamaged>,
-    mut died_writer: MessageWriter<PlayerDied>,
 ) {
-    let Ok((mut player, mut transform)) = player_q.single_mut() else {
+    let Ok(mut player) = player_q.single_mut() else {
         return;
     };
 
@@ -1699,22 +1744,16 @@ pub fn player_fall_damage(
         return;
     }
 
-    health.health = (health.health - damage).max(0.0);
+    // `health_system` applies it. Taking it from the health here as well
+    // would count every fall twice.
     damaged_writer.write(PlayerDamaged { amount: damage });
-
-    if health.health <= 0.0 {
-        health.health = health.max_health;
-        transform.translation = health.spawn_position;
-        // Reset velocity so the player doesn't inherit falling momentum after respawn.
-        player.vertical_velocity = 0.0;
-        player.velocity = Vec3::ZERO;
-        player.world_loaded = false; // re-freeze gravity until feet chunk reloads
-        player.spawn_immune = true; // grant immunity on the next landing too
-        died_writer.write(PlayerDied);
-    }
 }
 
-/// Processes incoming damage messages and runs the death / respawn check.
+/// Processes incoming damage messages and runs the death check.
+///
+/// When health is at zero, from the damage read here or because a game system
+/// set it, a [`PlayerDied`] message is sent and health is restored.
+/// [`respawn_system`] does the rest of the respawn.
 ///
 /// Regen and poison are handled exclusively by
 /// [`apply_health_effects`](crate::player::effects::apply_health_effects)
@@ -1740,33 +1779,79 @@ pub fn health_system(
         health.health = (health.health - actual).max(0.0);
     }
 
-    // Death check — instant respawn (position is handled by respawn_system).
+    // Death check. Health is restored here so the check fires once per death;
+    // the move to the spawn point is done by `respawn_system`.
     if health.health <= 0.0 {
         health.health = health.max_health;
         died_writer.write(PlayerDied);
     }
 }
 
-/// Teleports the streaming origin to the spawn position on player death.
+/// Respawns the player for every death.
 ///
-/// Listens for [`PlayerDied`] messages and updates [`ViewerPosition`] so the
-/// chunk streaming system starts loading terrain around the respawn location
-/// immediately. Physical entity teleportation is handled by
-/// [`player_fall_damage`].
+/// For a frame with at least one [`PlayerDied`] message, whoever sent it:
 ///
-/// If no [`PlayerConfig`] resource is present, the player is teleported to
-/// [`Vec3::ZERO`].
+/// 1. [`PlayerHealth::health`] becomes `max_health`.
+/// 2. The [`Player`] entity moves to [`PlayerHealth::spawn_position`] and
+///    comes to rest. Its orientation is kept. Gravity stays suppressed until
+///    the terrain under the spawn point is loaded, and the next landing deals
+///    no fall damage.
+/// 3. [`ViewerPosition`] moves to the same place, so chunks start loading
+///    there in this frame.
+/// 4. One [`PlayerRespawned`] message reports where the death happened.
+///
+/// [`PlayerPlugin`] runs it after [`health_system`] and
+/// [`player_fall_damage`], before [`player_sync_viewer`], also while a menu
+/// is open.
+///
+/// Every parameter except the death messages is optional, for an app that
+/// composes the player systems by hand. Without [`PlayerHealth`] the spawn
+/// point is [`PlayerConfig::spawn_position`], and without both, the origin.
+/// Without a [`Player`] entity only the viewer moves, and its previous
+/// position is reported as the place of death.
 pub fn respawn_system(
     mut died_reader: bevy::ecs::message::MessageReader<PlayerDied>,
-    mut viewer: ResMut<ViewerPosition>,
+    mut player_q: Query<(&mut Player, &mut Transform)>,
+    health: Option<ResMut<PlayerHealth>>,
     config: Option<Res<PlayerConfig>>,
+    viewer: Option<ResMut<ViewerPosition>>,
+    respawned: Option<ResMut<Messages<PlayerRespawned>>>,
 ) {
-    for _ in died_reader.read() {
-        let spawn = config
-            .as_ref()
-            .map(|c| c.spawn_position)
-            .unwrap_or(Vec3::ZERO);
-        viewer.position = spawn;
+    // Several deaths in one frame are one death: a second respawn would
+    // report the spawn point as the place of death.
+    if died_reader.read().count() == 0 {
+        return;
+    }
+
+    let respawn_at = match (&health, &config) {
+        (Some(health), _) => health.spawn_position,
+        (None, Some(config)) => config.spawn_position,
+        (None, None) => Vec3::ZERO,
+    };
+    if let Some(mut health) = health {
+        health.health = health.max_health;
+    }
+
+    let mut died_at = viewer.as_ref().map(|viewer| viewer.position);
+    if let Ok((mut player, mut transform)) = player_q.single_mut() {
+        died_at = Some(transform.translation);
+        transform.translation = respawn_at;
+        // The player must not keep the momentum it died with.
+        player.velocity = Vec3::ZERO;
+        player.vertical_velocity = 0.0;
+        player.impact_speed = 0.0;
+        player.world_loaded = false; // freeze gravity until the feet chunk loads
+        player.spawn_immune = true; // the first landing after a respawn is free
+    }
+    if let Some(mut viewer) = viewer {
+        viewer.position = respawn_at;
+    }
+
+    if let Some(mut respawned) = respawned {
+        respawned.write(PlayerRespawned {
+            died_at: died_at.unwrap_or(respawn_at),
+            respawn_at,
+        });
     }
 }
 
@@ -2126,6 +2211,7 @@ impl<V: VoxelType> Plugin for PlayerPlugin<V> {
         app.init_resource::<PlayerCrouching>();
         app.add_message::<PlayerDamaged>();
         app.add_message::<PlayerDied>();
+        app.add_message::<PlayerRespawned>();
         app.init_resource::<PlayerMovementConfig>();
         app.add_message::<PlayerImpact>();
         // `player_footstep_system` writes it. `SfxPlugin` registers it too,
@@ -2147,10 +2233,17 @@ impl<V: VoxelType> Plugin for PlayerPlugin<V> {
                 .run_if(gameplay_active)
                 .in_set(PlayerSystems),
         );
-        // health_system and respawn_system are not gated by pause.
+        // health_system and respawn_system are not gated by pause. They run
+        // after the fall damage of the frame, so a hard landing hurts, kills
+        // and respawns in the frame it happens.
         app.add_systems(
             Update,
-            (health_system, respawn_system).in_set(PlayerSystems),
+            (
+                health_system.after(player_fall_damage),
+                respawn_system.before(player_sync_viewer),
+            )
+                .chain()
+                .in_set(PlayerSystems),
         );
         app.add_systems(
             Update,
@@ -3258,6 +3351,270 @@ mod tests {
             .spawn((Player::default(), Transform::from_translation(position)))
             .id();
         (app, player)
+    }
+
+    #[test]
+    fn a_death_by_damage_brings_the_player_to_the_spawn_point_at_rest() {
+        let spawn = Vec3::new(40.0, 12.0, -8.0);
+        let (mut app, player) = plugin_app_with_player(Vec3::new(900.0, -70.0, 300.0));
+        app.world_mut()
+            .resource_mut::<PlayerHealth>()
+            .spawn_position = spawn;
+        app.world_mut().get_mut::<Player>(player).unwrap().velocity = Vec3::new(6.0, 0.0, -2.0);
+        app.world_mut()
+            .write_message(PlayerDamaged { amount: 1000.0 });
+
+        // One frame: the death is resolved in the frame it happens.
+        app.world_mut().run_schedule(Update);
+
+        let world = app.world();
+        assert_eq!(world.get::<Transform>(player).unwrap().translation, spawn);
+        assert_eq!(world.get::<Player>(player).unwrap().velocity, Vec3::ZERO);
+        assert_eq!(world.resource::<ViewerPosition>().position, spawn);
+        let health = world.resource::<PlayerHealth>();
+        assert_eq!(health.health, health.max_health);
+    }
+
+    fn respawns(app: &mut App) -> Vec<PlayerRespawned> {
+        app.world_mut()
+            .resource_mut::<Messages<PlayerRespawned>>()
+            .drain()
+            .collect()
+    }
+
+    #[test]
+    fn a_death_reports_where_the_player_died() {
+        let died_at = Vec3::new(900.0, -70.0, 300.0);
+        let (mut app, _) = plugin_app_with_player(died_at);
+        let spawn = app.world().resource::<PlayerHealth>().spawn_position;
+        app.world_mut()
+            .write_message(PlayerDamaged { amount: 1000.0 });
+
+        app.world_mut().run_schedule(Update);
+
+        assert_eq!(
+            respawns(&mut app),
+            vec![PlayerRespawned {
+                died_at,
+                respawn_at: spawn
+            }]
+        );
+    }
+
+    #[test]
+    fn a_death_sent_by_the_game_respawns_the_player() {
+        let (mut app, player) = plugin_app_with_player(Vec3::new(0.0, 0.0, 500.0));
+        let spawn = app.world().resource::<PlayerHealth>().spawn_position;
+        app.world_mut().resource_mut::<PlayerHealth>().health = 3.0;
+        app.world_mut().write_message(PlayerDied);
+
+        app.world_mut().run_schedule(Update);
+
+        let world = app.world();
+        assert_eq!(world.get::<Transform>(player).unwrap().translation, spawn);
+        let health = world.resource::<PlayerHealth>();
+        assert_eq!(health.health, health.max_health);
+    }
+
+    #[test]
+    fn health_set_to_zero_by_the_game_respawns_the_player() {
+        let (mut app, player) = plugin_app_with_player(Vec3::new(0.0, 0.0, 500.0));
+        let spawn = app.world().resource::<PlayerHealth>().spawn_position;
+        app.world_mut().resource_mut::<PlayerHealth>().health = 0.0;
+
+        app.world_mut().run_schedule(Update);
+
+        assert_eq!(
+            app.world().get::<Transform>(player).unwrap().translation,
+            spawn
+        );
+        assert_eq!(respawns(&mut app).len(), 1);
+    }
+
+    #[test]
+    fn a_respawn_keeps_where_the_player_was_looking() {
+        let (mut app, player) = plugin_app_with_player(Vec3::new(0.0, 0.0, 500.0));
+        let looking = Quat::from_rotation_y(1.2);
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .unwrap()
+            .rotation = looking;
+        app.world_mut().write_message(PlayerDied);
+
+        app.world_mut().run_schedule(Update);
+
+        assert_eq!(
+            app.world().get::<Transform>(player).unwrap().rotation,
+            looking
+        );
+    }
+
+    #[test]
+    fn a_respawn_goes_to_the_point_the_game_moved_at_runtime() {
+        let checkpoint = Vec3::new(-250.0, 64.0, 75.0);
+        let (mut app, player) = plugin_app_with_player(Vec3::new(0.0, 0.0, 500.0));
+        // `PlayerConfig::spawn_position` keeps its default.
+        app.world_mut()
+            .resource_mut::<PlayerHealth>()
+            .spawn_position = checkpoint;
+        app.world_mut().write_message(PlayerDied);
+
+        app.world_mut().run_schedule(Update);
+
+        let world = app.world();
+        assert_eq!(
+            world.get::<Transform>(player).unwrap().translation,
+            checkpoint
+        );
+        assert_eq!(world.resource::<ViewerPosition>().position, checkpoint);
+    }
+
+    #[test]
+    fn two_deaths_in_one_frame_are_one_respawn_with_the_real_place() {
+        let died_at = Vec3::new(12.0, 34.0, 56.0);
+        let (mut app, _) = plugin_app_with_player(died_at);
+        app.world_mut().write_message(PlayerDied);
+        app.world_mut().write_message(PlayerDied);
+
+        app.world_mut().run_schedule(Update);
+
+        let respawns = respawns(&mut app);
+        assert_eq!(respawns.len(), 1);
+        assert_eq!(respawns[0].died_at, died_at);
+    }
+
+    #[test]
+    fn a_frame_without_a_death_respawns_nobody() {
+        let position = Vec3::new(12.0, 34.0, 56.0);
+        let (mut app, player) = plugin_app_with_player(position);
+
+        app.world_mut().run_schedule(Update);
+
+        assert!(respawns(&mut app).is_empty());
+        assert_eq!(
+            app.world().get::<Transform>(player).unwrap().translation,
+            position
+        );
+    }
+
+    #[test]
+    fn a_death_while_paused_does_not_wait_for_the_menu() {
+        let (mut app, player) = plugin_app_with_player(Vec3::new(0.0, 0.0, 500.0));
+        let spawn = app.world().resource::<PlayerHealth>().spawn_position;
+        app.insert_resource(State::new(crate::ui::PauseMenuState::Paused));
+        app.world_mut()
+            .write_message(PlayerDamaged { amount: 1000.0 });
+
+        app.world_mut().run_schedule(Update);
+
+        assert_eq!(
+            app.world().get::<Transform>(player).unwrap().translation,
+            spawn
+        );
+    }
+
+    #[test]
+    fn a_lethal_fall_reports_the_place_of_the_fall_and_respawns_once() {
+        let landed_at = Vec3::new(5.0, 2.0, 5.0);
+        let (mut app, player) = plugin_app_with_player(landed_at);
+        let spawn = app.world().resource::<PlayerHealth>().spawn_position;
+        {
+            let mut p = app.world_mut().get_mut::<Player>(player).unwrap();
+            p.spawn_immune = false;
+            p.impact_speed = 500.0;
+        }
+
+        // Only the two systems of a fall death: the movement chain of the
+        // plugin would overwrite the landing this test sets by hand.
+        let mut schedule = Schedule::default();
+        schedule.add_systems((player_fall_damage, health_system, respawn_system).chain());
+        schedule.run(app.world_mut());
+
+        let world = app.world();
+        assert_eq!(world.get::<Transform>(player).unwrap().translation, spawn);
+        let p = world.get::<Player>(player).unwrap();
+        assert!(p.spawn_immune, "the landing after a respawn must be free");
+        assert!(!p.world_loaded, "gravity must wait for the terrain");
+        assert_eq!(
+            respawns(&mut app),
+            vec![PlayerRespawned {
+                died_at: landed_at,
+                respawn_at: spawn
+            }]
+        );
+        let died: Vec<PlayerDied> = app
+            .world_mut()
+            .resource_mut::<Messages<PlayerDied>>()
+            .drain()
+            .collect();
+        assert_eq!(died.len(), 1, "one fall is one death");
+    }
+
+    #[test]
+    fn a_fall_takes_its_damage_once() {
+        let (mut app, player) = plugin_app_with_player(Vec3::ZERO);
+        let (max, safe) = {
+            let health = app.world().resource::<PlayerHealth>();
+            (health.max_health, health.fall_safe_speed)
+        };
+        {
+            let mut p = app.world_mut().get_mut::<Player>(player).unwrap();
+            p.spawn_immune = false;
+            // Two points over the safe speed: 4 points of damage.
+            p.impact_speed = safe + 2.0;
+        }
+
+        let mut schedule = Schedule::default();
+        schedule.add_systems((player_fall_damage, health_system, respawn_system).chain());
+        schedule.run(app.world_mut());
+
+        assert_eq!(app.world().resource::<PlayerHealth>().health, max - 4.0);
+        let damaged: Vec<PlayerDamaged> = app
+            .world_mut()
+            .resource_mut::<Messages<PlayerDamaged>>()
+            .drain()
+            .collect();
+        assert_eq!(damaged.len(), 1);
+        assert_eq!(damaged[0].amount, 4.0);
+    }
+
+    #[test]
+    fn a_respawn_works_in_an_app_without_the_player_resources() {
+        let mut app = App::new();
+        app.add_message::<PlayerDied>()
+            .add_systems(Update, respawn_system);
+        app.world_mut().write_message(PlayerDied);
+
+        app.update();
+    }
+
+    #[test]
+    fn a_respawn_without_a_player_entity_moves_the_viewer() {
+        let viewer_was = Vec3::new(70.0, 0.0, 0.0);
+        let spawn = Vec3::new(1.0, 2.0, 3.0);
+        let mut app = App::new();
+        app.add_message::<PlayerDied>()
+            .add_message::<PlayerRespawned>()
+            .insert_resource(ViewerPosition {
+                position: viewer_was,
+            })
+            .insert_resource(PlayerConfig {
+                spawn_position: spawn,
+                ..default()
+            })
+            .add_systems(Update, respawn_system);
+        app.world_mut().write_message(PlayerDied);
+
+        app.update();
+
+        assert_eq!(app.world().resource::<ViewerPosition>().position, spawn);
+        assert_eq!(
+            respawns(&mut app),
+            vec![PlayerRespawned {
+                died_at: viewer_was,
+                respawn_at: spawn
+            }]
+        );
     }
 
     #[test]
