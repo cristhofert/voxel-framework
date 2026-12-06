@@ -190,6 +190,17 @@ The inventory is untouched unless the game adds `DeathDropsPlugin<I>`
 drops of its own with `spawn_dropped_item`. See the README "Death and
 respawn" and "Drops made by the game" sections.
 
+## Styling the built-in UI
+
+Each built-in screen is styled through resources the game inserts; all of
+them default to the built-in look. Beyond the themes (`PauseMenuTheme`,
+`LoadingScreenTheme`, `HudTheme`, `UiFonts`): `UiTextShadow` puts a shadow
+behind the HUD, hotbar and notification text, and behind any text of the
+game marked `ShadowedText`; `PauseMenuButtonOutlines` draws menu buttons with
+a border; `LoadingScreenLayout` adds a permanent heading, words the progress
+line (`{loaded}`, `{total}`, `{percent}`) and sizes the bar. See the README
+sections "Text Shadow", "Outlined buttons" and "Loading Screen".
+
 ## Optional saved settings
 
 `SettingsPlugin::with_world(name)` is an explicit Default Implementation

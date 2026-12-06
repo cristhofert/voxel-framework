@@ -1206,6 +1206,7 @@ pub struct VoxelHudPlugin;
 
 impl Plugin for VoxelHudPlugin {
     fn build(&self, app: &mut App) {
+        crate::ui::text_shadow::register_ui_text_shadow(app);
         app.init_resource::<HudRegistry>()
             .init_resource::<HudValueSet>()
             .init_resource::<HudTheme>()
@@ -1812,6 +1813,7 @@ fn spawn_hud_tree(commands: &mut Commands, root: Entity, id: &HudElementId, tree
                 Text::new(""),
                 TextFont::default(),
                 TextColor(Color::WHITE),
+                crate::ui::ShadowedText,
                 Node::default(),
                 ChildOf(root),
             ));
@@ -4804,6 +4806,42 @@ mod font_tests {
             .find_map(|(kind, entity)| (kind == HudChildKind::Text).then_some(entity))
             .unwrap();
         app.world().get::<TextFont>(entity).unwrap().clone()
+    }
+
+    #[test]
+    fn the_text_of_the_hud_takes_the_shared_shadow() {
+        let shadow = crate::ui::UiTextShadow::default();
+        let mut app = app_with(vec![text_definition("status", "value")]);
+        app.insert_resource(shadow);
+        app.update();
+        app.update();
+
+        let entity = children_for(&mut app, "status")
+            .into_iter()
+            .find_map(|(kind, entity)| (kind == HudChildKind::Text).then_some(entity))
+            .unwrap();
+        let drawn = app
+            .world()
+            .get::<bevy::ui::widget::TextShadow>(entity)
+            .expect("the text of the HUD should have a shadow");
+        assert_eq!((drawn.offset, drawn.color), (shadow.offset, shadow.color));
+    }
+
+    #[test]
+    fn the_text_of_the_hud_has_no_shadow_by_default() {
+        let mut app = app_with(vec![text_definition("status", "value")]);
+        app.update();
+        app.update();
+
+        let entity = children_for(&mut app, "status")
+            .into_iter()
+            .find_map(|(kind, entity)| (kind == HudChildKind::Text).then_some(entity))
+            .unwrap();
+        assert!(
+            app.world()
+                .get::<bevy::ui::widget::TextShadow>(entity)
+                .is_none()
+        );
     }
 
     #[test]

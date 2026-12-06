@@ -185,9 +185,10 @@ pub use crate::ui::hud::{
     MAX_HUD_SEGMENTS, VoxelHudPlugin, remove_hud_value, set_hud_value,
 };
 pub use crate::ui::{
-    ButtonColors, CrosshairConfig, CrosshairPlugin, DebugOverlayPlugin, DebugOverlayState,
-    LoadingScreenConfig, LoadingScreenPlugin, LoadingScreenTheme, PauseMenuConfig, PauseMenuPlugin,
-    PauseMenuState, PauseMenuTheme, SaveSettingsRequest, UiFonts, UiPlugin,
+    ButtonColors, ButtonOutline, CrosshairConfig, CrosshairPlugin, DebugOverlayPlugin,
+    DebugOverlayState, LoadingScreenConfig, LoadingScreenLayout, LoadingScreenPlugin,
+    LoadingScreenTheme, PauseMenuButtonOutlines, PauseMenuConfig, PauseMenuPlugin, PauseMenuState,
+    PauseMenuTheme, SaveSettingsRequest, ShadowedText, UiFonts, UiPlugin, UiTextShadow,
 };
 pub use crate::ui::{
     CrosshairReach, CrosshairShape, CrosshairStyle, CrosshairStyles, CrosshairSystems,
