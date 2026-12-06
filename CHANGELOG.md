@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Player death resolved by the framework (#95).
+  - `PlayerRespawned { died_at, respawn_at }` message, sent by
+    `respawn_system` once per respawn, after the player was moved. Several
+    `PlayerDied` messages in one frame give one respawn.
+  - A game can send `PlayerDied` itself for a cause of death of its own; the
+    respawn is the same as for a death by damage.
+  - `spawn_dropped_item(commands, item, count, position)`,
+    `DroppedItem::new(item, count)`, `DROP_SPAWN_VELOCITY` and
+    `DROP_LIFETIME_SECS`: a game puts items into the world as ordinary drops.
+    The drops of a broken voxel are made the same way, with the same values
+    as before.
+  - `DeathDropsPlugin<I>` (feature `items`, added by the game, in no bundle):
+    on each respawn, every stack of the `PrimaryContainer` becomes a drop at
+    the place of death. `DeathDropsConfig { lifetime, velocity }` defaults to
+    an ordinary drop.
+
+### Fixed
+
+- A death through `PlayerDamaged`, or through `PlayerHealth::health` set to
+  zero, left the player where it died: only a lethal fall moved it, so a
+  player in free flight never respawned. Every death now moves the player to
+  `PlayerHealth::spawn_position`, at rest, in the frame of the death. A game
+  that moved the player itself as a workaround keeps working.
+- On a death the viewer went to `PlayerConfig::spawn_position` and not to
+  `PlayerHealth::spawn_position`, the respawn point a game can move at
+  runtime.
+- Fall damage was taken twice: once by `player_fall_damage` and again by
+  `health_system` when it read the `PlayerDamaged` message of the fall. It is
+  now taken once, by `health_system`, so a fall hurts half as much as it did
+  and damage resistance applies to it.
+
+### Changed
+
+- `player_fall_damage` no longer changes `PlayerHealth` or moves the player,
+  and `respawn_system` does the whole respawn. `PlayerPlugin` adds both with
+  `health_system` in the right order. An app that adds these systems by hand
+  needs all three: `player_fall_damage`, then `health_system`, then
+  `respawn_system`.
+
 ## [0.13.5] - 2026-12-05
 
 ### Added

@@ -90,6 +90,13 @@ DropsPlugin. It does not implement gravity, terrain collision, or bouncing;
 the initial upward velocity is not a complete ballistic simulation. Game-owned
 physics may update velocity, but must not integrate the same movement twice.
 
+A game puts its own items into the world with
+`spawn_dropped_item(&mut commands, item, count, position)`, or spawns
+`DroppedItem::new(item, count)` with a `Transform`. That is the drop of a
+broken voxel: `DROP_SPAWN_VELOCITY`, `DROP_LIFETIME_SECS`, same visuals, same
+collection. `DeathDropsPlugin<I>` leaves the inventory of a dead player this
+way; see the README "Drops made by the game" section.
+
 Run `cargo run --example drops --no-default-features --features items` with a
 graphical display. Colored drops are initially stationary with no collector.
 Press Space to enable a collector at the center; nearby drops move toward it

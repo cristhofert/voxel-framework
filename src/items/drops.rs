@@ -298,6 +298,12 @@ impl Default for MagnetConfig {
 
 // ─── Components ───────────────────────────────────────────────────────────────
 
+/// Velocity of an ordinary drop when it appears: a small upward bounce.
+pub const DROP_SPAWN_VELOCITY: Vec3 = Vec3::new(0.0, 2.0, 0.0);
+
+/// Seconds an ordinary drop stays in the world before it is despawned.
+pub const DROP_LIFETIME_SECS: f32 = 60.0;
+
 /// Component on a world entity representing an uncollected item drop.
 ///
 /// `DroppedItem` entities are spawned by `spawn_drops_system` in response to
@@ -305,12 +311,14 @@ impl Default for MagnetConfig {
 /// when either collected or expired.
 ///
 /// The plugin spawns each drop with a [`Transform`] at the broken voxel's
-/// world-space center, ready for spatial magnet logic. Manually spawned drops
-/// must also provide a [`Transform`] to participate in spatial attraction.
+/// world-space center, ready for spatial magnet logic. A game puts its own
+/// items into the world with [`spawn_dropped_item`], which makes the same
+/// kind of drop. Drops spawned by hand must also have a [`Transform`] to
+/// take part in spatial attraction.
 ///
 /// # Lifecycle
 ///
-/// 1. Spawned with `velocity` set to `(0, 2, 0)` (small upward bounce).
+/// 1. Spawned with `velocity` set to [`DROP_SPAWN_VELOCITY`] (small upward bounce).
 /// 2. Attracted toward the [`ItemCollector`] once within [`MagnetConfig::radius`].
 /// 3. Collected when within 0.5 world units of the collector. A full inventory
 ///    that accepts no items leaves the drop available until pickup or expiry.
@@ -334,6 +342,52 @@ pub struct DroppedItem<I: ItemType> {
     ///
     /// Decremented each frame.  Default: `60.0`.
     pub lifetime: f32,
+}
+
+impl<I: ItemType> DroppedItem<I> {
+    /// An ordinary drop of `count` items: [`DROP_SPAWN_VELOCITY`] and
+    /// [`DROP_LIFETIME_SECS`], the values of a drop from a broken voxel.
+    ///
+    /// The fields are public; change them on the result for a drop that
+    /// should last longer or start at rest.
+    pub fn new(item: I, count: u32) -> Self {
+        Self {
+            item,
+            count,
+            velocity: DROP_SPAWN_VELOCITY,
+            lifetime: DROP_LIFETIME_SECS,
+        }
+    }
+}
+
+/// Puts `count` of `item` into the world at `position` as an ordinary drop.
+///
+/// This is how the framework itself makes the drops of a broken voxel, so the
+/// result is drawn by [`DropVisualPlugin`](crate::items::DropVisualPlugin),
+/// attracted, collected and expired like them. Returns the new entity. A
+/// `count` of zero or an empty item gives a drop that carries nothing; do not
+/// spawn one.
+///
+/// ```rust,no_run
+/// use bevy::prelude::*;
+/// use voxel_framework::items::{DefaultItem, spawn_dropped_item};
+///
+/// fn reward(mut commands: Commands) {
+///     spawn_dropped_item(&mut commands, DefaultItem::IronOre, 3, Vec3::new(8.0, 20.0, 8.0));
+/// }
+/// ```
+pub fn spawn_dropped_item<I: ItemType>(
+    commands: &mut Commands,
+    item: I,
+    count: u32,
+    position: Vec3,
+) -> Entity {
+    commands
+        .spawn((
+            DroppedItem::new(item, count),
+            Transform::from_translation(position),
+        ))
+        .id()
 }
 
 /// Tag component marking the entity that attracts and collects nearby [`DroppedItem`] entities.
@@ -377,15 +431,7 @@ fn spawn_drops_system<I: ItemType>(
         };
 
         for (item, count) in drop_table.get_drops(event.voxel_byte, seed) {
-            commands.spawn((
-                DroppedItem {
-                    item,
-                    count,
-                    velocity: Vec3::new(0.0, 2.0, 0.0),
-                    lifetime: 60.0,
-                },
-                Transform::from_translation(event.world_pos),
-            ));
+            spawn_dropped_item(&mut commands, item, count, event.world_pos);
         }
     }
 }
@@ -519,6 +565,103 @@ impl<I: ItemType> Plugin for DropsPlugin<I> {
 mod tests {
     use super::*;
     use crate::items::DefaultItem;
+
+    fn broken_voxel(world_pos: Vec3, voxel_byte: u8) -> VoxelBroken {
+        VoxelBroken {
+            chunk_coord: IVec3::ZERO,
+            local: (0, 0, 0),
+            world_pos,
+            voxel_byte,
+        }
+    }
+
+    #[test]
+    fn a_drop_made_by_the_game_is_the_same_as_the_drop_of_a_broken_voxel() {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .add_message::<VoxelBroken>()
+            .add_plugins(DropsPlugin::<DefaultItem>::new());
+        app.world_mut()
+            .resource_mut::<DropTable<DefaultItem>>()
+            .register(7, DefaultItem::Coal, 2, 2);
+        app.world_mut()
+            .write_message(broken_voxel(Vec3::new(1.0, 2.0, 3.0), 7));
+        app.update();
+        let mut query = app.world_mut().query::<&DroppedItem<DefaultItem>>();
+        let from_voxel = query.single(app.world()).unwrap().clone();
+
+        let by_hand = DroppedItem::new(DefaultItem::Coal, 2);
+
+        assert_eq!(from_voxel.item, by_hand.item);
+        assert_eq!(from_voxel.count, by_hand.count);
+        assert_eq!(from_voxel.velocity, by_hand.velocity);
+        // The magnet system of the same frame counted no time: `Time` did
+        // not advance.
+        assert_eq!(from_voxel.lifetime, by_hand.lifetime);
+        // The values every drop had before these names existed.
+        assert_eq!(by_hand.velocity, Vec3::new(0.0, 2.0, 0.0));
+        assert_eq!(by_hand.lifetime, 60.0);
+    }
+
+    #[test]
+    fn spawn_dropped_item_puts_an_ordinary_drop_at_the_position() {
+        let position = Vec3::new(-4.0, 9.0, 2.5);
+        let mut app = App::new();
+        app.add_systems(Update, move |mut commands: Commands| {
+            spawn_dropped_item(&mut commands, DefaultItem::IronOre, 3, position);
+        });
+
+        app.update();
+
+        let mut query = app
+            .world_mut()
+            .query::<(&DroppedItem<DefaultItem>, &Transform)>();
+        let (drop, transform) = query.single(app.world()).unwrap();
+        assert_eq!((drop.item, drop.count), (DefaultItem::IronOre, 3));
+        assert_eq!(drop.velocity, DROP_SPAWN_VELOCITY);
+        assert_eq!(drop.lifetime, DROP_LIFETIME_SECS);
+        assert_eq!(transform.translation, position);
+    }
+
+    #[test]
+    fn a_drop_made_by_the_game_is_collected_like_any_other() {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .add_message::<VoxelBroken>()
+            .add_plugins(DropsPlugin::<DefaultItem>::new());
+        let player = app
+            .world_mut()
+            .spawn((
+                ItemCollector,
+                Transform::default(),
+                PrimaryContainer,
+                ContainerComponent::<DefaultItem>::new(9),
+            ))
+            .id();
+        let mut commands = app.world_mut().commands();
+        spawn_dropped_item(
+            &mut commands,
+            DefaultItem::IronOre,
+            3,
+            Vec3::new(0.1, 0.0, 0.0),
+        );
+        app.world_mut().flush();
+
+        app.update();
+
+        let container = app
+            .world()
+            .get::<ContainerComponent<DefaultItem>>(player)
+            .unwrap();
+        assert_eq!(container.0.count_of(DefaultItem::IronOre), 3);
+        let picked = app
+            .world()
+            .resource::<Messages<ItemPickedUp<DefaultItem>>>()
+            .len();
+        assert_eq!(picked, 1);
+        let mut drops = app.world_mut().query::<&DroppedItem<DefaultItem>>();
+        assert_eq!(drops.iter(app.world()).count(), 0);
+    }
 
     #[test]
     fn drops_expire_without_a_unique_collector_or_transform() {

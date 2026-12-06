@@ -64,12 +64,14 @@
 //! }
 //! ```
 
+pub mod death_drops;
 pub mod drop_visuals;
 pub mod drops;
 pub mod hotbar;
 pub mod inventory;
 pub mod persistence;
 
+pub use death_drops::*;
 pub use drop_visuals::*;
 pub use drops::*;
 pub use hotbar::*;

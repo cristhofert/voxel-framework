@@ -168,10 +168,11 @@ pub use crate::items::inventory::{
 };
 #[cfg(feature = "items")]
 pub use crate::items::{
-    DefaultItem, DropTable, DropTableEntry, DropVisual, DropVisualConfig, DropVisualPlugin,
-    DroppedItem, DropsPlugin, HotbarPlugin, HotbarSelectionChanged, HotbarState, Inventory,
-    InventorySlot, ItemCollector, ItemPickedUp, ItemType, MagnetConfig, load_inventory,
-    save_inventory,
+    DROP_LIFETIME_SECS, DROP_SPAWN_VELOCITY, DeathDropsConfig, DeathDropsPlugin, DefaultItem,
+    DropTable, DropTableEntry, DropVisual, DropVisualConfig, DropVisualPlugin, DroppedItem,
+    DropsPlugin, HotbarPlugin, HotbarSelectionChanged, HotbarState, Inventory, InventorySlot,
+    ItemCollector, ItemPickedUp, ItemType, MagnetConfig, load_inventory, save_inventory,
+    spawn_dropped_item,
 };
 
 // UI system
@@ -212,7 +213,7 @@ pub use crate::player::persistence::{load_spawn_position, save_spawn_position};
 pub use crate::player::{
     PLAYER_HALF_HEIGHT, PLAYER_RADIUS, Player, PlayerConfig, PlayerCrouching, PlayerDamaged,
     PlayerDied, PlayerHealth, PlayerImpact, PlayerMode, PlayerMovementConfig, PlayerPlugin,
-    PlayerSystems, RollMode, SPRINT_MULTIPLIER, SnapRollEasing, health_system,
+    PlayerRespawned, PlayerSystems, RollMode, SPRINT_MULTIPLIER, SnapRollEasing, health_system,
     player_chunks_loaded, player_cursor_system, player_input_active, player_look, player_move,
     player_resolve_collision, player_rest_while_paused, player_sync_viewer, respawn_system,
     spawn_player,

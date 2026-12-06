@@ -176,6 +176,20 @@ chunk: the light entity is despawned while the chunk is unloaded and returns
 when it loads. Records are not saved and are not removed when a voxel is
 broken; the game does both. See the README "Lighting" section.
 
+## Player death
+
+With `PlayerPlugin`, every death is one respawn: full health, the player at
+`PlayerHealth::spawn_position` and at rest, in the frame of the death and in
+any `PlayerMode`. The game owns the cause: send `PlayerDamaged { amount }` to
+hurt, or `PlayerDied` to kill outright. Read `PlayerRespawned { died_at,
+respawn_at }` to react; it is sent after the player was moved.
+
+The inventory is untouched unless the game adds `DeathDropsPlugin<I>`
+(feature `items`, in no bundle), which leaves every stack of the
+`PrimaryContainer` at `died_at` as ordinary drops. A game makes ordinary
+drops of its own with `spawn_dropped_item`. See the README "Death and
+respawn" and "Drops made by the game" sections.
+
 ## Optional saved settings
 
 `SettingsPlugin::with_world(name)` is an explicit Default Implementation
