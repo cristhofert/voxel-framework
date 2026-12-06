@@ -4,6 +4,21 @@ This file is for agents and contributors changing the crate itself. To build a
 game *with* the crate, read [`AGENTS.md`](./AGENTS.md) instead. This file is not
 shipped in the published package.
 
+## Read before you act
+
+Only this file and `AGENTS.md` are loaded at the start of an agent session.
+The rules below live in other files; open the file before doing the thing.
+
+| Before you... | Read |
+|---|---|
+| open a pull request | [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md): keep its sections and tick the SDD box |
+| start a substantial change | [`docs/sdd/workflow.md`](docs/sdd/workflow.md), [`docs/sdd/conventions.md`](docs/sdd/conventions.md) and the per-artifact rules in `openspec/config.yaml` |
+| prepare or publish a release | [`docs/releasing.md`](docs/releasing.md) |
+| change something that is drawn | "Verifying visual changes yourself" below and [`docs/automation.md`](docs/automation.md) |
+
+A rule for contributors belongs in this file or in one of the files of this
+table. A rule written anywhere else is not read, so it is not followed.
+
 ## Commands
 
 ```sh
@@ -20,6 +35,10 @@ cargo run --example basic_world
 ```
 
 **Never run `cargo build` after changes** — `cargo check` is sufficient and much faster.
+
+`scripts/ci-local.sh` runs the checks of the GitHub "Rust CI" workflow on your
+machine: without arguments, format, check and tests; with `--full`, the whole
+matrix, including the MSRV lane when Rust 1.89.0 is installed.
 
 ## Architecture
 

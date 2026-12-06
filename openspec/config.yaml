@@ -8,7 +8,7 @@ context: |
   Cargo features: items (default), crafting (default, implies items), mobs (default), tracing, tracy, automation.
   Testing: cargo test (no external test framework). Use `cargo check` — never `cargo build`.
   Distribution: crates.io, with a git tag and a GitHub Release per version (see docs/releasing.md).
-  Style: rustfmt defaults; conventional commits; no AI co-author lines.
+  Style: rustfmt defaults; conventional commits.
   AI workflow: SDD with openspec files in the repo, written by hand (see docs/sdd/workflow.md).
 
 rules:
@@ -26,13 +26,13 @@ rules:
     - Document architecture decisions with rationale.
   tasks:
     - Group by phase (scaffolding, core impl, plugin wiring, examples, docs).
-    - Use hierarchical numbering (1.1, 1.2, etc.).
+    - Number the tasks (1, 2, 3); use sub-numbers (1.1, 1.2) only when a task has parts.
     - Keep tasks completable in one session.
   apply:
     instructions:
       - "Follow existing patterns: plugins generic over `V: VoxelType`, pure-function APIs where possible."
       - Run `cargo check` (and `cargo check --example basic_world` for example-relevant changes) — NEVER `cargo build`.
-    tdd: false
+    tdd: true
     test_command: "cargo test"
   verify:
     test_command: "cargo test"
