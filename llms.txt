@@ -2,13 +2,13 @@
 
 > A reusable Bevy 0.18 library for building voxel games: chunk storage, procedural generation, greedy meshing, world streaming, PBR rendering, mining/placement, and an optional 6DOF player. It is a library, not a game — games depend on it and compose its plugins.
 
-Release status: version 0.4.x is an early public release for real Bevy consumer crates, not a 1.0 stability promise. Target Bevy 0.18; the current 0.8 line has Rust MSRV 1.89 (Bevy 0.18.1 requires 1.89.0). Public APIs and persistence format may still change across 0.x minor releases.
+Release status: the current line is 0.13, published on crates.io for real Bevy consumer crates. It is not a 1.0 stability promise. It targets Bevy 0.18 and has Rust MSRV 1.89 (Bevy 0.18.1 requires 1.89.0). Public APIs and persistence format may still change across 0.x minor releases.
 
 Key mental model: implement (or use the built-in `DefaultVoxel`) the `VoxelType` trait; pick `VoxelCorePlugin` (pure engine) or `VoxelPlugin` (batteries-included); add `GeneratorPlugin` + `PersistencePlugin` opt-in with a `GeneratorResource`. Critical runtime contracts: update `ViewerPosition` every frame or nothing streams; generators run on background threads and must not touch the Bevy `World`; mining/placement are pure functions you call from your own systems.
 
 ## Stability & release status
 
-- `voxel-framework` 0.4 is intended to be publishable and useful, but still pre-1.0.
+- `voxel-framework` 0.13 is published and useful, but still pre-1.0.
 - It is a framework/library, not a standalone editor or complete game.
 - Graphical examples need a display; automated tests cover pure logic and selected headless runtime contracts.
 - Multiplayer, networking, editor tooling, and permanent 1.0 save-format guarantees are outside the current scope.
@@ -27,5 +27,5 @@ Key mental model: implement (or use the built-in `DefaultVoxel`) the `VoxelType`
 
 ## Optional
 
-- [CONTRIBUTING.md](./CONTRIBUTING.md): For agents working ON the crate itself (repo workflow, architecture, SDD) — not for consumers.
+- [CONTRIBUTING.md](https://github.com/cristhofert/voxel-framework/blob/dev/CONTRIBUTING.md): For agents working ON the crate itself (repo workflow, architecture, SDD) — not for consumers. It lives in the repository and is not part of the published crate.
 - [CHANGELOG.md](./CHANGELOG.md): Version history and public-API changes.

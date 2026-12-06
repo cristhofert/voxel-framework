@@ -46,12 +46,9 @@ they deliberately use the dependencies fetched by the earlier validation steps.
 `RELEASE_PREFLIGHT_ALLOW_DIRTY=1` exists only to test changes to the preflight
 itself and must never be used to approve a release.
 
-For **0.9.0**, use `0.9.0` as the preflight version. The release changes native
-player focus/capture behavior and public player-system signatures; keep the
-CHANGELOG migration notes in the release announcement. Candidate work must stop
-without pushing, tagging, publishing, or dispatching automation unless separately
-authorized. Check registry/tag existence rather than inferring publication from
-the manifest version.
+Candidate work must stop without pushing, tagging, publishing, or dispatching
+automation unless separately authorized. Check registry/tag existence rather
+than inferring publication from the manifest version.
 
 ## Publish and announce manually
 
@@ -64,6 +61,11 @@ git pull --ff-only
 cargo publish --dry-run --locked
 cargo publish --locked
 ```
+
+`cargo publish --locked` refuses a lockfile that holds a yanked version of a
+dependency. If that happens, update only that package
+(`cargo update -p <crate>`), check that nothing else changed in `Cargo.lock`,
+and run the dry run again.
 
 Wait until crates.io shows the new version, then create and push the annotated
 tag for the exact commit that was published:

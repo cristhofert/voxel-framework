@@ -15,10 +15,7 @@ categories = ["game-development", "rendering", "graphics"]
 # Keep the crates.io package focused on public library source, docs, examples,
 # runtime assets, and AI-consumption guides; exclude local workflow/spec/state.
 exclude = [
-    ".codex",
-    ".codex/**",
     ".claude/**",
-    ".atl/**",
     ".github/**",
     "openspec/**",
     "Cargo.toml.orig",
@@ -26,6 +23,10 @@ exclude = [
     "CLAUDE.md",
     "CONTRIBUTING.md",
     "docs/sdd/**",
+    "docs/verification/**",
+    "docs/releasing.md",
+    "scripts/ci-local.sh",
+    "scripts/release-preflight.sh",
 ]
 
 # Build docs.rs pages with every feature so the full public API renders.
