@@ -104,7 +104,10 @@ pub use hud::{
 
 mod fonts;
 pub use fonts::UiFonts;
+
+pub(crate) mod text_shadow;
 use fonts::{UiFontRole, register_ui_fonts};
+pub use text_shadow::{ShadowedText, UiTextShadow};
 
 // ─── Crosshair ────────────────────────────────────────────────────────────────
 
@@ -211,8 +214,84 @@ impl Default for LoadingScreenTheme {
 }
 
 /// Marker for the loading overlay root.
+/// Lines and bar size of the loading screen.
+///
+/// [`LoadingScreenPlugin`] initializes it with the layout the screen always
+/// had: one line of text and a bar of 400 by 20 pixels. It is read when the
+/// overlay is spawned, except `status_format`, which is read on every
+/// progress update.
+///
+/// With a `heading`, the screen has two lines: the heading, which never
+/// changes, in the display font, and under it the progress line in the text
+/// font. Without one, the single line starts as
+/// [`LoadingScreenConfig::title`] and becomes the progress line, as before.
+///
+/// ```rust,no_run
+/// use bevy::prelude::*;
+/// use voxel_framework::prelude::*;
+///
+/// App::new()
+///     .insert_resource(LoadingScreenLayout {
+///         heading: Some("Ceres Belt".to_string()),
+///         status_format: "Charting the field... {percent}%".to_string(),
+///         status_font_size: 16.0,
+///         bar_width: Val::Percent(30.0),
+///         bar_height: Val::Px(2.0),
+///         ..default()
+///     })
+///     .add_plugins(LoadingScreenPlugin);
+/// ```
+#[derive(Resource, Debug, Clone, PartialEq)]
+pub struct LoadingScreenLayout {
+    /// A line that stays above the progress line. **Default: `None`.**
+    pub heading: Option<String>,
+    /// Font size of the heading. **Default: `32.0`.**
+    pub heading_font_size: f32,
+    /// Font size of the progress line. **Default: `32.0`.**
+    pub status_font_size: f32,
+    /// Text of the progress line. `{loaded}` and `{total}` are replaced by
+    /// the chunk counts and `{percent}` by the progress from 0 to 100,
+    /// without decimals. **Default: `"Loading... {loaded}/{total} chunks"`.**
+    pub status_format: String,
+    /// Width of the progress bar. **Default: `Val::Px(400.0)`.**
+    pub bar_width: Val,
+    /// Height of the progress bar. **Default: `Val::Px(20.0)`.**
+    pub bar_height: Val,
+    /// Space between the text and the bar. **Default: `Val::Px(20.0)`.**
+    pub bar_margin_top: Val,
+}
+
+impl Default for LoadingScreenLayout {
+    fn default() -> Self {
+        Self {
+            heading: None,
+            heading_font_size: 32.0,
+            status_font_size: 32.0,
+            status_format: "Loading... {loaded}/{total} chunks".to_string(),
+            bar_width: Val::Px(400.0),
+            bar_height: Val::Px(20.0),
+            bar_margin_top: Val::Px(20.0),
+        }
+    }
+}
+
+impl LoadingScreenLayout {
+    /// The progress line for a progress update.
+    pub fn status_text(&self, progress: &LoadingProgress) -> String {
+        let percent = (progress.progress * 100.0).clamp(0.0, 100.0).round() as u32;
+        self.status_format
+            .replace("{loaded}", &progress.loaded.to_string())
+            .replace("{total}", &progress.total.to_string())
+            .replace("{percent}", &percent.to_string())
+    }
+}
+
 #[derive(Component)]
 struct LoadingOverlay;
+
+/// The permanent line of [`LoadingScreenLayout::heading`].
+#[derive(Component)]
+struct LoadingHeading;
 
 /// Marker for the loading text entity.
 #[derive(Component)]
@@ -230,11 +309,19 @@ fn spawn_loading_overlay(
     mut commands: Commands,
     config: Res<LoadingScreenConfig>,
     theme: Option<Res<LoadingScreenTheme>>,
+    layout: Option<Res<LoadingScreenLayout>>,
     fonts: Option<Res<UiFonts>>,
 ) {
     // Absent when the system runs without `LoadingScreenPlugin`.
     let theme = theme.as_deref().cloned().unwrap_or_default();
-    let title_role = UiFontRole::Display;
+    let layout = layout.as_deref().cloned().unwrap_or_default();
+    let heading_role = UiFontRole::Display;
+    // The single line of a screen without a heading keeps the display font.
+    let title_role = if layout.heading.is_some() {
+        UiFontRole::Text
+    } else {
+        UiFontRole::Display
+    };
     let bg = Color::srgba(
         config.background_color[0],
         config.background_color[1],
@@ -264,6 +351,20 @@ fn spawn_loading_overlay(
             ZIndex(100),
         ))
         .with_children(|parent| {
+            if let Some(heading) = &layout.heading {
+                parent.spawn((
+                    LoadingHeading,
+                    heading_role,
+                    Text::new(heading.clone()),
+                    TextFont {
+                        font: heading_role.font(fonts.as_deref()),
+                        font_size: layout.heading_font_size,
+                        ..default()
+                    },
+                    TextColor(tc),
+                ));
+            }
+
             // Title + progress text
             parent.spawn((
                 LoadingText,
@@ -271,7 +372,7 @@ fn spawn_loading_overlay(
                 Text::new(config.title.clone()),
                 TextFont {
                     font: title_role.font(fonts.as_deref()),
-                    font_size: 32.0,
+                    font_size: layout.status_font_size,
                     ..default()
                 },
                 TextColor(tc),
@@ -283,9 +384,9 @@ fn spawn_loading_overlay(
                     .spawn((
                         LoadingProgressBarTrack,
                         Node {
-                            width: Val::Px(400.0),
-                            height: Val::Px(20.0),
-                            margin: UiRect::top(Val::Px(20.0)),
+                            width: layout.bar_width,
+                            height: layout.bar_height,
+                            margin: UiRect::top(layout.bar_margin_top),
                             ..default()
                         },
                         BackgroundColor(theme.bar_background),
@@ -312,6 +413,7 @@ fn update_loading_overlay(
     mut overlay_query: Query<&mut Visibility, With<LoadingOverlay>>,
     mut text_query: Query<&mut Text, With<LoadingText>>,
     mut bar_query: Query<&mut Node, With<LoadingProgressBar>>,
+    layout: Option<Res<LoadingScreenLayout>>,
 ) {
     // Hide overlay once world is ready
     if loading_state.ready {
@@ -330,10 +432,8 @@ fn update_loading_overlay(
     if let Some(progress) = latest {
         // Update text
         if let Ok(mut text) = text_query.single_mut() {
-            *text = Text::new(format!(
-                "Loading... {}/{} chunks",
-                progress.loaded, progress.total
-            ));
+            let layout = layout.as_deref().cloned().unwrap_or_default();
+            *text = Text::new(layout.status_text(&progress));
         }
 
         // Update progress bar width
@@ -362,8 +462,10 @@ fn despawn_loading_overlay_on_ready(
 /// [`WorldLoadingState::ready`] flips to `true`, the overlay is hidden and then
 /// despawned to free the UI node tree.
 ///
-/// Customize appearance via [`LoadingScreenConfig`] (background, text, title)
-/// and [`LoadingScreenTheme`] (progress bar colors) inserted before `Startup`.
+/// Customize appearance via [`LoadingScreenConfig`] (background, text, title),
+/// [`LoadingScreenTheme`] (progress bar colors) and [`LoadingScreenLayout`]
+/// (a heading, the wording of the progress line, the size of the bar)
+/// inserted before `Startup`.
 /// The title uses [`UiFonts::display`]; unlike the other two resources, a
 /// change to [`UiFonts`] also reaches an overlay that is already spawned.
 ///
@@ -387,6 +489,7 @@ impl Plugin for LoadingScreenPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LoadingScreenConfig>();
         app.init_resource::<LoadingScreenTheme>();
+        app.init_resource::<LoadingScreenLayout>();
         register_ui_fonts(app);
         app.add_systems(Startup, spawn_loading_overlay);
         app.add_systems(
@@ -856,6 +959,7 @@ fn spawn_notification(
     };
     let item_line = (
         role,
+        ShadowedText,
         Text::new(text),
         text_font.clone(),
         TextColor(notification_color(config.text_color)),
@@ -925,6 +1029,7 @@ fn spawn_notification(
             .spawn((
                 NotificationLabel,
                 role,
+                ShadowedText,
                 Text::new(label.text.clone()),
                 text_font,
                 TextColor(notification_color(label.color)),
@@ -1093,6 +1198,7 @@ impl<I: ItemType> Default for PickupNotificationPlugin<I> {
 #[cfg(feature = "items")]
 impl<I: ItemType> Plugin for PickupNotificationPlugin<I> {
     fn build(&self, app: &mut App) {
+        text_shadow::register_ui_text_shadow(app);
         app.init_resource::<PickupNotificationConfig>();
         app.init_resource::<PickupNotificationFilter>();
         app.init_resource::<PickupNotificationLayout>();
@@ -1115,8 +1221,8 @@ impl<I: ItemType> Plugin for PickupNotificationPlugin<I> {
 
 mod pause_menu;
 pub use pause_menu::{
-    ButtonColors, PauseMenuConfig, PauseMenuPlugin, PauseMenuState, PauseMenuTheme,
-    SaveSettingsRequest,
+    ButtonColors, ButtonOutline, PauseMenuButtonOutlines, PauseMenuConfig, PauseMenuPlugin,
+    PauseMenuState, PauseMenuTheme, SaveSettingsRequest,
 };
 
 // ─── Debug Overlay ────────────────────────────────────────────────────────────
@@ -1395,6 +1501,171 @@ mod loading_screen_tests {
         assert_eq!(fills.iter(&world).count(), 0);
     }
 
+    fn progress(loaded: u32, total: u32) -> LoadingProgress {
+        LoadingProgress {
+            loaded,
+            total,
+            progress: loaded as f32 / total as f32,
+        }
+    }
+
+    /// Text and font size of every text line of the overlay, top to bottom.
+    fn lines(world: &mut World) -> Vec<(String, f32)> {
+        let mut overlay = world.query_filtered::<&Children, With<LoadingOverlay>>();
+        let children: Vec<Entity> = overlay.single(world).expect("one overlay").to_vec();
+        children
+            .into_iter()
+            .filter_map(|child| {
+                let text = world.get::<Text>(child)?;
+                let font = world.get::<TextFont>(child)?;
+                Some((text.0.clone(), font.font_size))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_default_layout_is_the_screen_as_it_always_was() {
+        let mut world = World::new();
+        world.insert_resource(LoadingScreenConfig::default());
+        world.insert_resource(LoadingScreenLayout::default());
+
+        spawn_overlay(&mut world);
+
+        assert_eq!(lines(&mut world), vec![("Loading...".to_string(), 32.0)]);
+        let (_, track) = bar_track(&mut world);
+        let node = world.get::<Node>(track).unwrap();
+        assert_eq!(node.width, Val::Px(400.0));
+        assert_eq!(node.height, Val::Px(20.0));
+        assert_eq!(node.margin, UiRect::top(Val::Px(20.0)));
+        assert_eq!(
+            LoadingScreenLayout::default().status_text(&progress(3, 12)),
+            "Loading... 3/12 chunks"
+        );
+    }
+
+    #[test]
+    fn a_heading_stays_above_the_progress_line() {
+        let mut app = loading_app();
+        app.insert_resource(LoadingScreenConfig {
+            title: "Starting".to_string(),
+            ..Default::default()
+        })
+        .insert_resource(LoadingScreenLayout {
+            heading: Some("Ceres Belt".to_string()),
+            heading_font_size: 40.0,
+            status_font_size: 16.0,
+            status_format: "{percent}%".to_string(),
+            ..Default::default()
+        })
+        .add_plugins(LoadingScreenPlugin);
+        app.update();
+
+        assert_eq!(
+            lines(app.world_mut()),
+            vec![
+                ("Ceres Belt".to_string(), 40.0),
+                ("Starting".to_string(), 16.0)
+            ]
+        );
+
+        app.world_mut().write_message(progress(1, 4));
+        app.update();
+
+        assert_eq!(
+            lines(app.world_mut()),
+            vec![("Ceres Belt".to_string(), 40.0), ("25%".to_string(), 16.0)]
+        );
+    }
+
+    #[test]
+    fn a_heading_takes_the_display_font_and_leaves_the_text_font_to_the_progress_line() {
+        let mut world = World::new();
+        world.insert_resource(LoadingScreenConfig::default());
+        world.insert_resource(UiFonts {
+            display: fonts::test_fonts::display(),
+            text: fonts::test_fonts::text(),
+        });
+        world.insert_resource(LoadingScreenLayout {
+            heading: Some("Ceres Belt".to_string()),
+            ..Default::default()
+        });
+
+        spawn_overlay(&mut world);
+
+        let mut heading = world.query_filtered::<&TextFont, With<LoadingHeading>>();
+        assert_eq!(
+            heading.single(&world).unwrap().font,
+            fonts::test_fonts::display()
+        );
+        assert_eq!(title_font(&mut world).font, fonts::test_fonts::text());
+    }
+
+    #[test]
+    fn the_progress_line_is_worded_by_the_game() {
+        let layout = LoadingScreenLayout {
+            status_format: "Cargando {loaded} de {total} ({percent}%)".to_string(),
+            ..Default::default()
+        };
+
+        assert_eq!(layout.status_text(&progress(5, 8)), "Cargando 5 de 8 (63%)");
+        // A line without numbers is a format without placeholders.
+        let fixed = LoadingScreenLayout {
+            status_format: "Please wait".to_string(),
+            ..Default::default()
+        };
+        assert_eq!(fixed.status_text(&progress(5, 8)), "Please wait");
+    }
+
+    #[test]
+    fn the_percentage_stays_between_0_and_100() {
+        let layout = LoadingScreenLayout {
+            status_format: "{percent}".to_string(),
+            ..Default::default()
+        };
+        let with = |progress: f32| LoadingProgress {
+            loaded: 0,
+            total: 0,
+            progress,
+        };
+
+        assert_eq!(layout.status_text(&with(-0.5)), "0");
+        assert_eq!(layout.status_text(&with(1.7)), "100");
+        assert_eq!(layout.status_text(&with(f32::NAN)), "0");
+    }
+
+    #[test]
+    fn the_bar_takes_the_size_of_the_layout() {
+        let mut world = World::new();
+        world.insert_resource(LoadingScreenConfig::default());
+        world.insert_resource(LoadingScreenLayout {
+            bar_width: Val::Percent(30.0),
+            bar_height: Val::Px(2.0),
+            bar_margin_top: Val::Px(8.0),
+            ..Default::default()
+        });
+
+        spawn_overlay(&mut world);
+
+        let (_, track) = bar_track(&mut world);
+        let node = world.get::<Node>(track).unwrap();
+        assert_eq!(node.width, Val::Percent(30.0));
+        assert_eq!(node.height, Val::Px(2.0));
+        assert_eq!(node.margin, UiRect::top(Val::Px(8.0)));
+    }
+
+    #[test]
+    fn the_loading_plugin_keeps_a_layout_the_game_inserted_first() {
+        let layout = LoadingScreenLayout {
+            heading: Some("Mine".to_string()),
+            ..Default::default()
+        };
+        let mut app = loading_app();
+        app.insert_resource(layout.clone())
+            .add_plugins(LoadingScreenPlugin);
+
+        assert_eq!(*app.world().resource::<LoadingScreenLayout>(), layout);
+    }
+
     fn title_font(world: &mut World) -> TextFont {
         let mut query = world.query_filtered::<&TextFont, With<LoadingText>>();
         query.single(world).expect("one loading title").clone()
@@ -1501,6 +1772,48 @@ mod pickup_notification_tests {
 
     fn line(item: DefaultItem, count: u32) -> String {
         format!("+{count} {}", item.name())
+    }
+
+    /// Number of text entities, and how many of them have a shadow.
+    fn texts_and_shadows(app: &mut App) -> (usize, usize) {
+        let world = app.world_mut();
+        let mut query = world.query::<(&Text, Option<&bevy::ui::widget::TextShadow>)>();
+        let all = query.iter(world).count();
+        let shadowed = query
+            .iter(world)
+            .filter(|(_, shadow)| shadow.is_some())
+            .count();
+        (all, shadowed)
+    }
+
+    #[test]
+    fn the_text_of_a_notification_takes_the_shared_shadow() {
+        let mut app = app();
+        app.insert_resource(UiTextShadow::default());
+        app.insert_resource(PickupNotificationLayout {
+            label: Some(PickupNotificationLabel {
+                text: "New".to_string(),
+                color: [1.0, 1.0, 1.0, 1.0],
+            }),
+            ..Default::default()
+        });
+        pick_up(&mut app, DefaultItem::IronOre, 2);
+        app.update();
+
+        let (all, shadowed) = texts_and_shadows(&mut app);
+        assert_eq!(all, 2, "the label and the item line");
+        assert_eq!(shadowed, 2);
+    }
+
+    #[test]
+    fn the_text_of_a_notification_has_no_shadow_by_default() {
+        let mut app = app();
+        pick_up(&mut app, DefaultItem::IronOre, 2);
+        app.update();
+
+        let (all, shadowed) = texts_and_shadows(&mut app);
+        assert_eq!(all, 1);
+        assert_eq!(shadowed, 0);
     }
 
     /// Root entities of the notifications on screen.

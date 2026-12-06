@@ -302,10 +302,143 @@ fn current_theme(theme: Option<Res<PauseMenuTheme>>) -> PauseMenuTheme {
     theme.as_deref().cloned().unwrap_or_default()
 }
 
+/// Border of a menu button, one color per interaction state.
+///
+/// The border is drawn inside the size the button already has, so it moves
+/// nothing, and follows [`PauseMenuTheme::corner_radius`]. For a button that
+/// is only an outline, give it a [`ButtonColors`] with transparent
+/// backgrounds as well.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ButtonOutline {
+    /// Width of the border in logical pixels. Zero or less draws nothing.
+    pub width: f32,
+    /// Border color when the button is idle.
+    pub normal: Color,
+    /// Border color when the cursor is over the button.
+    pub hovered: Color,
+    /// Border color while the button is pressed.
+    pub pressed: Color,
+}
+
+impl ButtonOutline {
+    /// An outline of one color in every interaction state.
+    pub fn solid(width: f32, color: Color) -> Self {
+        Self {
+            width,
+            normal: color,
+            hovered: color,
+            pressed: color,
+        }
+    }
+
+    /// Border color for an interaction state.
+    pub fn color(&self, interaction: Interaction) -> Color {
+        match interaction {
+            Interaction::None => self.normal,
+            Interaction::Hovered => self.hovered,
+            Interaction::Pressed => self.pressed,
+        }
+    }
+}
+
+/// Optional outlines of the pause-menu buttons.
+///
+/// [`PauseMenuPlugin`] initializes it with no outline and keeps a value the
+/// game inserted earlier. `button` is used by the buttons drawn with
+/// [`PauseMenuTheme::button`] (`Resume`, `Back`) and `secondary_button` by
+/// the ones drawn with [`PauseMenuTheme::secondary_button`]. It is read when
+/// a menu is opened.
+///
+/// ```rust,no_run
+/// use bevy::prelude::*;
+/// use voxel_framework::prelude::*;
+///
+/// let ink = Color::srgb(0.12, 0.10, 0.08);
+/// App::new()
+///     .insert_resource(PauseMenuTheme {
+///         // Secondary buttons have no fill, only a tint under the cursor.
+///         secondary_button: ButtonColors {
+///             normal: Color::NONE,
+///             hovered: ink.with_alpha(0.08),
+///             pressed: ink.with_alpha(0.16),
+///             text: ink,
+///         },
+///         ..default()
+///     })
+///     .insert_resource(PauseMenuButtonOutlines {
+///         secondary_button: Some(ButtonOutline::solid(2.0, ink)),
+///         ..default()
+///     })
+///     .add_plugins(PauseMenuPlugin);
+/// ```
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Default)]
+pub struct PauseMenuButtonOutlines {
+    /// Outline of the primary buttons. **Default: `None`.**
+    pub button: Option<ButtonOutline>,
+    /// Outline of every other button. **Default: `None`.**
+    pub secondary_button: Option<ButtonOutline>,
+}
+
+/// The outline a button was spawned with; read when its interaction changes.
+#[derive(Component, Debug, Clone, Copy)]
+struct ButtonOutlineColors(ButtonOutline);
+
+/// Sets the border color of outlined buttons for their interaction state.
+fn update_button_outlines(
+    mut buttons: Query<
+        (&Interaction, &ButtonOutlineColors, &mut BorderColor),
+        Changed<Interaction>,
+    >,
+) {
+    for (interaction, outline, mut border) in &mut buttons {
+        *border = BorderColor::all(outline.0.color(*interaction));
+    }
+}
+
+/// Gives the buttons of a menu that was just spawned their outline.
+///
+/// Runs right after the spawn system of the menu, once per kind of button.
+/// A button without an outline is left exactly as it was spawned.
+fn outline_spawned_buttons<A: Component + ThemedButton>(
+    outlines: Option<Res<PauseMenuButtonOutlines>>,
+    mut buttons: Query<(Entity, &A, &mut Node), With<Button>>,
+    mut commands: Commands,
+) {
+    let Some(outlines) = outlines else {
+        return;
+    };
+    for (entity, action, mut node) in &mut buttons {
+        let Some(outline) = action.outline(&outlines) else {
+            continue;
+        };
+        node.border = UiRect::all(Val::Px(outline.width));
+        commands.entity(entity).insert((
+            BorderColor::all(outline.normal),
+            ButtonOutlineColors(outline),
+        ));
+    }
+}
+
 /// A menu button action that knows which [`ButtonColors`] of the theme it is
 /// drawn with.
 trait ThemedButton {
     fn colors(&self, theme: &PauseMenuTheme) -> ButtonColors;
+
+    /// Whether the button is drawn with [`PauseMenuTheme::button`]; every
+    /// other button is a secondary one.
+    fn is_primary(&self) -> bool {
+        false
+    }
+
+    /// The outline of this button, when one is set and has a width.
+    fn outline(&self, outlines: &PauseMenuButtonOutlines) -> Option<ButtonOutline> {
+        let outline = if self.is_primary() {
+            outlines.button
+        } else {
+            outlines.secondary_button
+        };
+        outline.filter(|outline| outline.width > 0.0)
+    }
 }
 
 // ─── Markers ─────────────────────────────────────────────────────────────────
@@ -370,6 +503,10 @@ impl ThemedButton for PauseButton {
             PauseButton::Settings | PauseButton::Quit => theme.secondary_button,
         }
     }
+
+    fn is_primary(&self) -> bool {
+        matches!(self, PauseButton::Resume)
+    }
 }
 
 impl ThemedButton for SettingsButton {
@@ -378,6 +515,10 @@ impl ThemedButton for SettingsButton {
             SettingsButton::Back => theme.button,
             _ => theme.secondary_button,
         }
+    }
+
+    fn is_primary(&self) -> bool {
+        matches!(self, SettingsButton::Back)
     }
 }
 
@@ -517,6 +658,7 @@ impl Plugin for PauseMenuPlugin {
 
         app.init_resource::<PauseMenuConfig>();
         app.init_resource::<PauseMenuTheme>();
+        app.init_resource::<PauseMenuButtonOutlines>();
         app.init_state::<PauseMenuState>();
         app.add_message::<SaveSettingsRequest>();
         // Written by the rows of game-defined options. `register_setting`
@@ -538,16 +680,30 @@ impl Plugin for PauseMenuPlugin {
         // Paused
         app.add_systems(
             OnEnter(PauseMenuState::Paused),
-            (spawn_pause_menu, release_cursor),
+            (
+                (spawn_pause_menu, outline_spawned_buttons::<PauseButton>).chain(),
+                release_cursor,
+            ),
         );
         app.add_systems(OnExit(PauseMenuState::Paused), despawn_pause_menu);
         app.add_systems(
             Update,
             (handle_pause_buttons, escape_to_resume).run_if(in_state(PauseMenuState::Paused)),
         );
+        // Not tied to a state: it only reacts to a changed interaction of a
+        // button that has an outline.
+        app.add_systems(Update, update_button_outlines);
 
         // Settings
-        app.add_systems(OnEnter(PauseMenuState::Settings), spawn_settings_menu);
+        app.add_systems(
+            OnEnter(PauseMenuState::Settings),
+            (
+                spawn_settings_menu,
+                outline_spawned_buttons::<SettingsButton>,
+                outline_spawned_buttons::<CustomSettingButton>,
+            )
+                .chain(),
+        );
         app.add_systems(OnExit(PauseMenuState::Settings), despawn_settings_menu);
         app.add_systems(
             Update,
@@ -1752,6 +1908,217 @@ mod tests {
         world
             .run_system_once(spawn_settings_menu)
             .expect("spawn_settings_menu should run");
+    }
+
+    const OUTLINE: ButtonOutline = ButtonOutline {
+        width: 2.0,
+        normal: Color::srgb(0.9, 0.5, 0.1),
+        hovered: Color::srgb(0.9, 0.6, 0.2),
+        pressed: Color::srgb(0.9, 0.7, 0.3),
+    };
+
+    fn outline_pause_buttons(world: &mut World) {
+        world
+            .run_system_once(outline_spawned_buttons::<PauseButton>)
+            .expect("outline_spawned_buttons should run");
+    }
+
+    /// Border width and color of every pause-menu button, with whether it is
+    /// the primary one. The color is `None` for the border every Bevy node
+    /// has before anybody sets one.
+    fn pause_button_borders(world: &mut World) -> Vec<(bool, UiRect, Option<Color>)> {
+        let mut query = world.query::<(&PauseButton, &Node, &BorderColor)>();
+        query
+            .iter(world)
+            .map(|(action, node, border)| {
+                (
+                    matches!(action, PauseButton::Resume),
+                    node.border,
+                    (*border != BorderColor::default()).then_some(border.top),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn buttons_have_no_border_without_outlines() {
+        for outlines in [None, Some(PauseMenuButtonOutlines::default())] {
+            let mut world = menu_world(None);
+            if let Some(outlines) = outlines {
+                world.insert_resource(outlines);
+            }
+            open_pause_menu(&mut world);
+            outline_pause_buttons(&mut world);
+
+            let borders = pause_button_borders(&mut world);
+            assert_eq!(borders.len(), 3);
+            for (_, width, color) in borders {
+                assert_eq!(width, UiRect::ZERO);
+                assert_eq!(color, None);
+            }
+        }
+    }
+
+    #[test]
+    fn a_secondary_outline_reaches_only_the_secondary_buttons() {
+        let mut world = menu_world(None);
+        world.insert_resource(PauseMenuButtonOutlines {
+            secondary_button: Some(OUTLINE),
+            ..default()
+        });
+        open_pause_menu(&mut world);
+        outline_pause_buttons(&mut world);
+
+        let borders = pause_button_borders(&mut world);
+        assert_eq!(borders.iter().filter(|(primary, ..)| *primary).count(), 1);
+        for (primary, width, color) in borders {
+            if primary {
+                assert_eq!(width, UiRect::ZERO);
+                assert_eq!(color, None);
+            } else {
+                assert_eq!(width, UiRect::all(Val::Px(2.0)));
+                assert_eq!(color, Some(OUTLINE.normal));
+            }
+        }
+    }
+
+    #[test]
+    fn a_primary_outline_reaches_only_the_primary_button() {
+        let mut world = menu_world(None);
+        world.insert_resource(PauseMenuButtonOutlines {
+            button: Some(OUTLINE),
+            ..default()
+        });
+        open_pause_menu(&mut world);
+        outline_pause_buttons(&mut world);
+
+        for (primary, width, color) in pause_button_borders(&mut world) {
+            assert_eq!(color.is_some(), primary);
+            assert_eq!(width != UiRect::ZERO, primary);
+        }
+    }
+
+    #[test]
+    fn an_outline_does_not_change_the_size_or_the_fill_of_a_button() {
+        let sizes = |world: &mut World| -> Vec<(Val, Val, Color)> {
+            let mut query = world.query::<(&PauseButton, &Node, &BackgroundColor)>();
+            query
+                .iter(world)
+                .map(|(_, node, bg)| (node.width, node.height, bg.0))
+                .collect()
+        };
+        let mut plain = menu_world(None);
+        open_pause_menu(&mut plain);
+        let mut outlined = menu_world(None);
+        outlined.insert_resource(PauseMenuButtonOutlines {
+            button: Some(OUTLINE),
+            secondary_button: Some(OUTLINE),
+        });
+        open_pause_menu(&mut outlined);
+        outline_pause_buttons(&mut outlined);
+
+        assert_eq!(sizes(&mut plain), sizes(&mut outlined));
+    }
+
+    #[test]
+    fn an_outline_without_width_draws_nothing() {
+        let mut world = menu_world(None);
+        world.insert_resource(PauseMenuButtonOutlines {
+            button: Some(ButtonOutline::solid(0.0, Color::WHITE)),
+            secondary_button: Some(ButtonOutline::solid(-3.0, Color::WHITE)),
+        });
+        open_pause_menu(&mut world);
+        outline_pause_buttons(&mut world);
+
+        for (_, width, color) in pause_button_borders(&mut world) {
+            assert_eq!(width, UiRect::ZERO);
+            assert_eq!(color, None);
+        }
+    }
+
+    #[test]
+    fn the_settings_buttons_and_the_option_buttons_take_outlines_too() {
+        let mut world = menu_world(None);
+        let mut custom = crate::settings::CustomSettings::default();
+        custom.register(crate::settings::SettingDef::toggle(
+            "chamfer", "Chamfer", true,
+        ));
+        world.insert_resource(custom);
+        world.insert_resource(PauseMenuButtonOutlines {
+            button: Some(ButtonOutline::solid(3.0, Color::BLACK)),
+            secondary_button: Some(OUTLINE),
+        });
+        open_settings_menu(&mut world);
+        world
+            .run_system_once(outline_spawned_buttons::<SettingsButton>)
+            .unwrap();
+        world
+            .run_system_once(outline_spawned_buttons::<CustomSettingButton>)
+            .unwrap();
+
+        let mut settings = world.query::<(&SettingsButton, &Node, &BorderColor)>();
+        let mut seen = 0;
+        for (action, node, border) in settings.iter(&world) {
+            seen += 1;
+            if matches!(action, SettingsButton::Back) {
+                assert_eq!(node.border, UiRect::all(Val::Px(3.0)));
+                assert_eq!(border.top, Color::BLACK);
+            } else {
+                assert_eq!(node.border, UiRect::all(Val::Px(2.0)));
+                assert_eq!(border.top, OUTLINE.normal);
+            }
+        }
+        assert_eq!(seen, 9, "back and two arrows for each of four options");
+        let mut options = world.query::<(&CustomSettingButton, &Node, &BorderColor)>();
+        let options: Vec<_> = options.iter(&world).collect();
+        assert_eq!(options.len(), 2);
+        for (_, node, border) in options {
+            assert_eq!(node.border, UiRect::all(Val::Px(2.0)));
+            assert_eq!(border.top, OUTLINE.normal);
+        }
+    }
+
+    #[test]
+    fn an_outlined_button_takes_the_border_color_of_its_interaction_state() {
+        let mut world = World::new();
+        let spawn = |world: &mut World, state: Interaction| {
+            world
+                .spawn((
+                    Button,
+                    state,
+                    ButtonOutlineColors(OUTLINE),
+                    BorderColor::all(Color::NONE),
+                ))
+                .id()
+        };
+        let idle = spawn(&mut world, Interaction::None);
+        let hovered = spawn(&mut world, Interaction::Hovered);
+        let pressed = spawn(&mut world, Interaction::Pressed);
+
+        world.run_system_once(update_button_outlines).unwrap();
+
+        let color = |entity| world.get::<BorderColor>(entity).unwrap();
+        assert_eq!(*color(idle), BorderColor::all(OUTLINE.normal));
+        assert_eq!(*color(hovered), BorderColor::all(OUTLINE.hovered));
+        assert_eq!(*color(pressed), BorderColor::all(OUTLINE.pressed));
+    }
+
+    #[test]
+    fn the_plugin_keeps_outlines_the_game_inserted_first() {
+        let outlines = PauseMenuButtonOutlines {
+            button: Some(OUTLINE),
+            secondary_button: None,
+        };
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::state::app::StatesPlugin,
+        ))
+        .insert_resource(outlines)
+        .add_plugins(PauseMenuPlugin);
+
+        assert_eq!(*app.world().resource::<PauseMenuButtonOutlines>(), outlines);
     }
 
     /// Color of the only text entity whose content is `content`.

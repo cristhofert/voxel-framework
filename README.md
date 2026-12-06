@@ -1167,6 +1167,40 @@ app.insert_resource(LoadingScreenConfig {
 | `bar_color` | `Color::srgba(0.2, 0.7, 0.3, 1.0)` | Filled part of the progress bar |
 | `bar_background` | `Color::srgba(0.2, 0.2, 0.2, 1.0)` | Track behind it |
 
+`LoadingScreenLayout` sets the lines and the size of the bar. With a
+`heading`, the screen keeps that line on top and shows the progress under it;
+without one it has the single line it always had.
+
+```rust
+use bevy::prelude::*;
+use voxel_framework::prelude::*;
+
+App::new()
+    .insert_resource(LoadingScreenLayout {
+        heading: Some("Ceres Belt".to_string()),
+        status_format: "Charting the field... {percent}%".to_string(),
+        status_font_size: 16.0,
+        bar_width: Val::Percent(30.0),
+        bar_height: Val::Px(2.0),
+        ..default()
+    })
+    .add_plugins(LoadingScreenPlugin);
+```
+
+| `LoadingScreenLayout` field | Default | Applies to |
+|---|---|---|
+| `heading` | `None` | A line that stays above the progress line, in the display font |
+| `heading_font_size` | `32.0` | Size of the heading |
+| `status_font_size` | `32.0` | Size of the progress line |
+| `status_format` | `"Loading... {loaded}/{total} chunks"` | Text of the progress line; `{loaded}`, `{total}` and `{percent}` (0 to 100) are replaced |
+| `bar_width` | `Val::Px(400.0)` | Width of the bar |
+| `bar_height` | `Val::Px(20.0)` | Height of the bar |
+| `bar_margin_top` | `Val::Px(20.0)` | Space between the text and the bar |
+
+The progress line shows `LoadingScreenConfig::title` until the first progress
+update arrives. With a heading, the progress line uses the text font
+(`UiFonts::text`) and the heading the display font.
+
 `WorldLoadingState` is also available as a resource if you prefer polling over event handling:
 
 ```rust
@@ -1603,6 +1637,44 @@ Placement follows `PickupNotificationLayout` whenever it changes; decoration
 applies to notifications spawned afterwards. Both text lines use the same
 font (`UiFonts::text`, see [UI Fonts](#ui-fonts)) and size.
 
+## Text Shadow
+
+Text drawn straight over the scene is hard to read over bright terrain.
+Insert `UiTextShadow` and the text of the retained HUD, of the hotbar and of
+the pickup notifications gets a shadow. No plugin inserts it, so without it
+nothing changes.
+
+```rust
+use bevy::prelude::*;
+use voxel_framework::prelude::*;
+
+App::new()
+    .add_plugins(VoxelHudPlugin)
+    .insert_resource(UiTextShadow {
+        offset: Vec2::new(1.0, 1.0),               // logical pixels; y is down
+        color: Color::srgba(0.0, 0.0, 0.0, 0.75),
+    });
+```
+
+Those are also the values of `UiTextShadow::default()`. The resource can be
+inserted, changed or removed at any time and the text follows in the same
+frame. Give text of the game the same shadow with the `ShadowedText` marker:
+
+```rust
+use bevy::prelude::*;
+use voxel_framework::prelude::*;
+
+fn spawn_label(mut commands: Commands) {
+    commands.spawn((Text::new("Sector 7"), ShadowedText));
+}
+```
+
+The shadow is one copy of the glyphs behind the text; Bevy has no outline for
+UI text. Menus and the loading screen are not shadowed: their text sits on a
+background. The system that applies the shadow comes with `VoxelHudPlugin`,
+`HotbarContentPlugin` and `PickupNotificationPlugin`; marked text in an app
+with none of them gets no shadow.
+
 ## UI Fonts
 
 The `UiFonts` resource holds the fonts of the text drawn by the built-in UI
@@ -1746,6 +1818,43 @@ App::new()
 - Each option's default is the one the game registers. A game that registers nothing sees no change in the menu or in the file.
 
 The panel grows by one row per option; the menu does not scroll, so keep the list short.
+
+### Outlined buttons
+
+`PauseMenuButtonOutlines` gives the buttons a border, one color per
+interaction state. `button` is for the primary buttons (`Resume`, `Back`) and
+`secondary_button` for every other one, the same split as `PauseMenuTheme`.
+The border is drawn inside the size the button already has and follows
+`corner_radius`.
+
+```rust
+use bevy::prelude::*;
+use voxel_framework::prelude::*;
+
+let ink = Color::srgb(0.12, 0.10, 0.08);
+App::new()
+    .add_plugins(DefaultPlugins)
+    .insert_resource(PauseMenuTheme {
+        // No fill: the secondary buttons are only an outline.
+        secondary_button: ButtonColors {
+            normal: Color::NONE,
+            hovered: ink.with_alpha(0.08),
+            pressed: ink.with_alpha(0.16),
+            text: ink,
+        },
+        ..default()
+    })
+    .insert_resource(PauseMenuButtonOutlines {
+        secondary_button: Some(ButtonOutline::solid(2.0, ink)),
+        ..default()
+    })
+    .add_plugins(PauseMenuPlugin);
+```
+
+`ButtonOutline { width, normal, hovered, pressed }` sets a color per state;
+`ButtonOutline::solid(width, color)` uses one color for the three. Both
+outlines default to `None`, which is the button without a border. The
+resource is read when a menu is opened.
 
 ### Customizing the font
 

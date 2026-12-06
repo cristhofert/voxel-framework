@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Interface styling a game could not express (#98). Nothing changes on
+  screen until a game inserts or edits one of these resources.
+  - `UiTextShadow { offset, color }`: a shadow behind the text of the
+    retained HUD, the hotbar and the pickup notifications. No plugin inserts
+    it. The `ShadowedText` marker component gives text of the game the same
+    shadow.
+  - `PauseMenuButtonOutlines { button, secondary_button }` with
+    `ButtonOutline { width, normal, hovered, pressed }` and
+    `ButtonOutline::solid`: a border on the pause-menu and settings buttons,
+    inside their current size. With a transparent `ButtonColors` a button is
+    only an outline.
+  - `LoadingScreenLayout`: an optional `heading` that stays above the
+    progress line, `status_format` with `{loaded}`, `{total}` and `{percent}`,
+    font sizes, and `bar_width`, `bar_height`, `bar_margin_top`.
+    `LoadingScreenLayout::status_text` returns the line for a progress value.
+
 ## [0.13.6] - 2026-12-06
 
 ### Added

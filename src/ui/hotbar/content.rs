@@ -182,6 +182,7 @@ impl<I: ItemType> Plugin for HotbarContentPlugin<I> {
             .init_resource::<HotbarPickupPulse>()
             .insert_resource(ContentEnabled);
         register_ui_fonts(app);
+        crate::ui::text_shadow::register_ui_text_shadow(app);
         // Ensure the message is registered even if DropsPlugin<I> is not used.
         app.add_message::<ItemPickedUp<I>>()
             .add_systems(Startup, spawn_content.after(spawn_hotbar_ui))
@@ -227,6 +228,7 @@ fn spawn_content(
             .spawn((
                 SelectedName,
                 role,
+                crate::ui::ShadowedText,
                 Text::new("Empty hands"),
                 TextFont {
                     font: font.clone(),
@@ -263,6 +265,7 @@ fn spawn_content(
             parent.spawn((
                 SlotSymbol(slot.0),
                 role,
+                crate::ui::ShadowedText,
                 Text::new(""),
                 TextFont {
                     font: font.clone(),
@@ -274,6 +277,7 @@ fn spawn_content(
             parent.spawn((
                 SlotCount(slot.0),
                 role,
+                crate::ui::ShadowedText,
                 Text::new(""),
                 TextFont {
                     font: font.clone(),
@@ -472,6 +476,42 @@ mod tests {
             .resource_mut::<ItemIconPalette<DefaultItem>>()
             .register_voxel(DefaultItem::RockFragment, DefaultVoxel::Rock);
         app
+    }
+
+    /// Number of text entities, and how many of them have a shadow.
+    fn texts_and_shadows(app: &mut App) -> (usize, usize) {
+        let world = app.world_mut();
+        let mut query = world.query::<(&Text, Option<&bevy::ui::widget::TextShadow>)>();
+        let all = query.iter(world).count();
+        let shadowed = query
+            .iter(world)
+            .filter(|(_, shadow)| shadow.is_some())
+            .count();
+        (all, shadowed)
+    }
+
+    #[test]
+    fn the_text_of_the_hotbar_takes_the_shared_shadow() {
+        let mut app = app();
+        app.insert_resource(crate::ui::UiTextShadow::default());
+        app.update();
+        app.update();
+
+        let (all, shadowed) = texts_and_shadows(&mut app);
+        // The selected name and, per slot, a symbol and a count.
+        assert_eq!(all, 1 + 2 * 14);
+        assert_eq!(shadowed, all);
+    }
+
+    #[test]
+    fn the_text_of_the_hotbar_has_no_shadow_by_default() {
+        let mut app = app();
+        app.update();
+        app.update();
+
+        let (all, shadowed) = texts_and_shadows(&mut app);
+        assert!(all > 0);
+        assert_eq!(shadowed, 0);
     }
 
     fn container(app: &mut App) -> Entity {
