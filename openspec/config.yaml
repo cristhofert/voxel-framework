@@ -5,11 +5,11 @@ context: |
   Architecture: reusable library crate (no main.rs); plugins generic over `V: VoxelType`;
     chunks 16³ flat-array; greedy meshing with 2 LOD levels (threshold 200u);
     pure-function APIs for mining/placement; persistence via serde/toml/binary chunk format.
-  Cargo features: items (default), crafting (implies items), mobs, tracing, tracy.
+  Cargo features: items (default), crafting (default, implies items), mobs (default), tracing, tracy, automation.
   Testing: cargo test (no external test framework). Use `cargo check` — never `cargo build`.
-  Distribution: git repo (path/tag/branch); explicitly NOT crates.io.
+  Distribution: crates.io, with a git tag and a GitHub Release per version (see docs/releasing.md).
   Style: rustfmt defaults; conventional commits; no AI co-author lines.
-  AI workflow: hybrid SDD (openspec files in repo + engram persistence).
+  AI workflow: SDD with openspec files in the repo, written by hand (see docs/sdd/workflow.md).
 
 rules:
   proposal:
@@ -39,5 +39,6 @@ rules:
     build_command: "cargo check"
     coverage_threshold: 0
   archive:
-    - When archiving a change with public-API impact, sync README.md and CHANGELOG.md from the accepted spec.
+    - Archive after the release. Append each delta to openspec/specs/<capability>/spec.md and add archive-report.md.
+    - Check that README.md and CHANGELOG.md describe a change with public-API impact; they are updated in the change's own PR.
     - Warn before merging destructive deltas (large removals or breaking signature changes).

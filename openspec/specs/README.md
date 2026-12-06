@@ -2,11 +2,11 @@
 
 This directory is the **source of truth** for the spec'd behavior of `voxel-framework`. Each subdirectory is a **capability** (a coherent slice of public surface area), and each `spec.md` inside it states the requirements that capability must satisfy, in Given/When/Then form with RFC 2119 keywords (MUST, SHALL, SHOULD, MAY).
 
-Specs in this directory are **accepted** — they were merged here by `/sdd-archive` after the originating change was implemented and verified.
+Specs in this directory are **accepted** — they were merged here when the originating change was archived, after it was implemented, verified and released.
 
-## Capability layout (initial)
+## Capability layout
 
-We do not pre-create empty specs. As changes get archived, capability folders fill in. Expected capabilities, mapped to `src/`:
+We do not pre-create empty specs: a capability folder appears when the first change that specifies it is archived, so the folders in this directory are the list of specified capabilities. Most capabilities follow a module of `src/`:
 
 | Capability | Module | What it covers |
 |---|---|---|
@@ -23,13 +23,17 @@ We do not pre-create empty specs. As changes get archived, capability folders fi
 | `audio` | `src/audio/` | `SfxPlugin`, `SfxEvent`, `SfxRequest` |
 | `ui` | `src/ui/` | Crosshair, loading screen, hotbar UI, pickup notifications, pause menu |
 
+A capability that is narrower than a module gets its own folder (for example `skybox`, `lighting`, `edge-chamfer`, `mining-overlay`). A module without a folder here has no formal spec yet; its rustdoc is the contract.
+
 ## How specs are created and updated
 
-Don't edit files here by hand. The flow is:
+Don't edit files here outside the archive step. The flow is:
 
 1. A change creates **delta specs** in `openspec/changes/<change>/specs/<capability>/spec.md`.
-2. `/sdd-archive` merges the deltas into `openspec/specs/<capability>/spec.md`.
-3. If the change touches public docs, `/sdd-archive` also bumps `README.md` and `CHANGELOG.md`.
+2. After the change is released, whoever archives it appends the requirements of each delta to `openspec/specs/<capability>/spec.md` and updates the `Last updated by archive of ...` line of that file.
+3. `README.md` and `CHANGELOG.md` are updated in the pull request of the change itself, not at archive time.
+
+The steps are in [`docs/sdd/workflow.md`](../../docs/sdd/workflow.md#archiving).
 
 ## Existing audited docs
 

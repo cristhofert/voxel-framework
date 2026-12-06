@@ -10,17 +10,14 @@ not own a `main.rs`; a consumer game composes the framework plugins it needs.
 
 ## Source-of-truth note
 
-The active formal OpenSpec capabilities currently present under
-`openspec/specs/` are:
+The formal OpenSpec capabilities are the folders under `openspec/specs/`
+(see its [README](../openspec/specs/README.md)). They cover part of the crate:
+a capability gets a spec when the first change that specifies it is archived.
 
-- `player`
-- `items`
-
-Cross-cutting architecture such as chunk streaming, generation, meshing,
-rendering, occlusion, and persistence is currently documented primarily in
-Rustdoc and module-level docs under `src/`. Treat this document as the
-high-level architectural map and the Rust modules as the detailed runtime
-contract until those capabilities get formal specs.
+Architecture without a spec there, such as chunk streaming and occlusion, is
+documented in Rustdoc and module-level docs under `src/`. Treat this document
+as the high-level architectural map and the Rust modules as the detailed
+runtime contract for anything that has no formal spec.
 
 ## Plugin catalog overview
 

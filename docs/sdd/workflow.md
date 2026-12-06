@@ -1,76 +1,99 @@
 # SDD Workflow — `voxel-framework`
 
-> Spec-Driven Development with AI, applied to this repo. Read this once before contributing a substantial change. For trivial work, see [`conventions.md`](./conventions.md) — most fixes don't need this flow.
+> Spec-Driven Development, applied to this repo. Read this once before contributing a substantial change. For trivial work, see [`conventions.md`](./conventions.md) — most fixes don't need this flow.
 
 ## TL;DR
 
 ```
 substantial change?
   ├── no  → write the code, open a PR, done.
-  └── yes → /sdd-new <name>
-            ├── proposal.md     (intent, scope, tradeoffs)
-            ├── spec.md         (Given/When/Then + RFC 2119)
-            ├── design.md       (architecture, sequence diagrams, decisions)
-            ├── tasks.md        (numbered checklist)
-            ├── /sdd-apply      (implement, mark [x])
-            ├── /sdd-verify     (run cargo test, compare against spec)
-            └── /sdd-archive    (merge delta into openspec/specs/, bump README/CHANGELOG if needed)
+  └── yes → create openspec/changes/<name>/ and write, in this order:
+            ├── proposal.md       (intent, scope, tradeoffs)
+            ├── specs/<capability>/spec.md   (delta: Given/When/Then + RFC 2119)
+            ├── design.md         (architecture, decisions)
+            ├── tasks.md          (numbered checklist)
+            ├── implement         (mark tasks [x] as they are done)
+            ├── verify-report.md  (what was run, what was looked at, what was not checked)
+            └── after the release: archive
 ```
 
-## Backend mode: hybrid
-
-This project uses **hybrid** persistence:
-
-- **Files** (`openspec/`) — versioned in git, visible in PR diffs. The reviewer can read the spec the same way they read the code.
-- **Engram** — observations under topic keys `sdd-init/voxel-framework` and `sdd/<change>/<artifact>`. Survives context compaction; recoverable across sessions with `mem_search` + `mem_get_observation`.
-
-Both are kept in sync by the SDD skills. You shouldn't need to touch engram directly.
+There is no tool that generates these files. A person or an AI agent writes them by hand, following this document. The files in `openspec/` are the only record: they are versioned in git and reviewed in the same PR as the code.
 
 ## Phase reference
 
-| Phase | Skill | Reads | Writes (file) | Writes (engram) |
-|---|---|---|---|---|
-| explore | `sdd-explore` | nothing | `openspec/changes/<c>/exploration.md` (optional) | `sdd/<c>/explore` |
-| propose | `sdd-propose` | exploration (if exists) | `openspec/changes/<c>/proposal.md` | `sdd/<c>/proposal` |
-| spec | `sdd-spec` | proposal | `openspec/changes/<c>/specs/<cap>/spec.md` | `sdd/<c>/spec` |
-| design | `sdd-design` | proposal | `openspec/changes/<c>/design.md` | `sdd/<c>/design` |
-| tasks | `sdd-tasks` | spec + design | `openspec/changes/<c>/tasks.md` | `sdd/<c>/tasks` |
-| apply | `sdd-apply` | tasks + spec + design | updates `tasks.md` (marks `[x]`) | `sdd/<c>/apply-progress` |
-| verify | `sdd-verify` | spec + tasks | `openspec/changes/<c>/verify-report.md` | `sdd/<c>/verify-report` |
-| archive | `sdd-archive` | all artifacts | moves change folder; merges delta into `openspec/specs/<cap>/` | `sdd/<c>/archive-report` |
+`<c>` is the change folder, `openspec/changes/<change-name>/`.
 
-Slash commands map to these skills directly. `/sdd-ff` runs propose → spec → design → tasks in sequence; `/sdd-continue` picks up wherever the dependency chain has the next gap.
+| Phase | Reads | Writes |
+|---|---|---|
+| explore (optional) | the code | `<c>/exploration.md` |
+| propose | exploration, if there is one | `<c>/proposal.md` |
+| spec | proposal | `<c>/specs/<capability>/spec.md` |
+| design | proposal | `<c>/design.md` |
+| tasks | spec + design | `<c>/tasks.md` |
+| apply | tasks + spec + design | the code; marks `[x]` in `tasks.md` |
+| verify | spec + tasks | `<c>/verify-report.md` |
+| archive | all of the above | see [Archiving](#archiving) |
 
-## Closing the loop on docs (drift prevention)
+`openspec/config.yaml` holds the project context and the rules for each artifact (for example: a proposal states the impact on consumers; a design documents system order changes).
 
-When a change with **public-API impact** is archived:
+### Delta specs
 
-1. The accepted delta-spec is merged into `openspec/specs/<capability>/spec.md`.
-2. `README.md` Quick Start section is updated if any usage example changed (plugin construction, feature flags, exposed types).
-3. `CHANGELOG.md` gets a new entry describing the user-visible change.
-4. If the change introduces or alters an invariant, `docs/multiplayer-readiness.md` (or any other audited doc) is checked and updated.
+A change does not edit `openspec/specs/` directly. It writes a **delta**: a `spec.md` per affected capability that holds only the requirements the change adds or modifies.
 
-`CLAUDE.md` is **agent-facing** — it's updated only when the conventions or build commands change, not on every feature.
+```markdown
+# UI — delta for `<change-name>`
 
-## Recovering after compaction or new session
+Adds requirements for <what> to the `ui` capability.
+Existing requirements are unchanged.
 
-If your session was compacted or you're picking up a partial change:
+### Requirement: <name>
+<What the code MUST / SHOULD / MAY do.>
 
+#### Scenario: <name>
+- GIVEN <state>
+- WHEN <action>
+- THEN <result that MUST hold>
 ```
-mem_search "sdd/<change-name>/state"     # find DAG state observation
-mem_get_observation <id>                 # full state.yaml content
-```
 
-Or just read the local files: `openspec/changes/<change-name>/` is the same view, persisted to disk.
+If the delta changes or removes an existing requirement, say so in its first paragraph and name the requirement.
+
+### Verify
+
+1. Run `cargo check` and `cargo test` (never `cargo build`).
+2. Compare the result with each scenario of the delta. A scenario should be covered by a test; name the test in the report.
+3. If the change draws something, look at it: see "Verifying visual changes yourself" in [`CONTRIBUTING.md`](../../CONTRIBUTING.md).
+4. Write `verify-report.md`: the commands and their results, what was looked at, and **what was not checked**. Do not mark the verification task `[x]` without a report.
+
+## The pull request
+
+The whole change folder goes in the same PR as the code, with `README.md`, `CHANGELOG.md` (under `[Unreleased]`) and the rustdoc already updated. Public documents are not left for the archive step: the change is released from that PR.
+
+Tick "Substantial change" in the PR template and name the folder.
+
+## Archiving
+
+A change is archived after the release that contains it is published. Several changes can be archived in one doc-only PR.
+
+1. Move `openspec/changes/<name>/` to `openspec/changes/archive/YYYY-MM-DD-<name>/` (the date of the archive).
+2. For each delta, append its requirements to `openspec/specs/<capability>/spec.md`. Create the file if the capability is new (title, `## Purpose`, `## Requirements`). Apply modified or removed requirements in place. Stop and ask before a destructive delta (a large removal or a breaking signature change).
+3. Update the line `Source of truth: this file. Last updated by archive of ...` and, if the capability now covers more, its `## Purpose`.
+4. Add `archive-report.md` to the archived folder: the request or issue, the release, which spec files received how many requirements, and anything that was never verified.
+5. Check that `README.md` and `CHANGELOG.md` describe the change. If the change introduces or alters an invariant, check `docs/multiplayer-readiness.md` and any other audited doc.
+
+`CLAUDE.md`, `AGENTS.md` and `CONTRIBUTING.md` are **agent-facing**: `AGENTS.md` changes when a consumer of the crate needs to know something new; the other two only when the conventions or build commands change.
+
+## Picking up a change in progress
+
+Read `openspec/changes/<change-name>/`. `tasks.md` shows what is done; the files that exist show the phase. Check the actual state of the code and the branch before trusting an old `tasks.md`.
 
 ## Why this exists
 
-`voxel-framework` is a **library** — every public surface change ripples downstream (Starframe, future games). We've already had drift between `README.md`, `CLAUDE.md`, and the code (e.g., 3-LOD vs 2-LOD wording, stale plugin usage examples). The SDD flow exists to make that drift impossible: the change can't be archived without the spec, and the README is regenerated from the accepted spec.
+`voxel-framework` is a **library** — every public surface change ripples downstream to the games that use it. We've already had drift between `README.md`, `CLAUDE.md`, and the code (e.g., 3-LOD vs 2-LOD wording, stale plugin usage examples). The SDD flow exists to prevent that drift: the behavior is written down before the code, the PR carries both, and the accepted spec stays in `openspec/specs/`.
 
 ## Reference
 
-- Backend file convention: `~/.claude/skills/_shared/openspec-convention.md`
-- Engram naming: `~/.claude/skills/_shared/engram-convention.md`
 - What counts as "substantial" for this repo: [`conventions.md`](./conventions.md)
-- Project context (auto-detected): `openspec/config.yaml`
-- Engram topic for project context: `sdd-init/voxel-framework`
+- Project context and artifact rules: `openspec/config.yaml`
+- Changes in progress and folder layout: [`openspec/changes/README.md`](../../openspec/changes/README.md)
+- Accepted specs: [`openspec/specs/README.md`](../../openspec/specs/README.md)
+- Releasing: [`../releasing.md`](../releasing.md)
