@@ -148,15 +148,15 @@ at and what you could not check. The `automation/` directory is git-ignored.
 
 ## Spec-Driven Development (SDD)
 
-This repo uses **hybrid SDD** for substantial changes. Files in `openspec/`, observations in engram. See [`docs/sdd/workflow.md`](docs/sdd/workflow.md) for the full workflow and [`docs/sdd/conventions.md`](docs/sdd/conventions.md) for what counts as substantial.
+This repo uses **SDD** for substantial changes. The artifacts are files in `openspec/`, written by hand: no command generates them. See [`docs/sdd/workflow.md`](docs/sdd/workflow.md) for the full workflow and [`docs/sdd/conventions.md`](docs/sdd/conventions.md) for what counts as substantial.
 
 **Quick reference**:
-- Substantial change → run `/sdd-new <change-name>` then `/sdd-ff` (proposal → spec → design → tasks) → `/sdd-apply` → `/sdd-verify` → `/sdd-archive`.
+- Substantial change → create `openspec/changes/<change-name>/` and write proposal → delta spec → design → tasks, then implement, write `verify-report.md`, and archive after the release.
 - Trivial change (typo, internal refactor, doc tweak that tracks an accepted spec) → straight to PR, no SDD.
-- Engram topic keys: `sdd-init/voxel-framework` for project context; `sdd/<change>/<artifact>` for change artifacts.
-- On `/sdd-archive`, public-API changes propagate to `README.md` / `CHANGELOG.md` so docs don't drift from the spec.
+- The change folder, `README.md` and `CHANGELOG.md` go in the same PR as the code, so docs don't drift from the spec.
+- On archive, the delta specs are appended to `openspec/specs/<capability>/spec.md` and the folder moves to `openspec/changes/archive/`.
 
-When uncertain, default to substantial and start with `/sdd-explore <topic>` — exploration is cheap.
+When uncertain, default to substantial and start by exploring (an optional `exploration.md`) — exploration is cheap.
 
 ## Incoming requests
 

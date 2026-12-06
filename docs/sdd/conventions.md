@@ -4,7 +4,7 @@ When **must** a change go through SDD, and when can it skip the flow? This docum
 
 ## The rule: substantial = SDD
 
-A change is **substantial** (and MUST go through `/sdd-new` → … → `/sdd-archive`) if it touches **any** of:
+A change is **substantial** (and MUST go through the flow in [`workflow.md`](./workflow.md), from proposal to archive) if it touches **any** of:
 
 ### Public API surface
 - `src/lib.rs`, `src/prelude.rs` (re-exports, top-level types)
@@ -51,11 +51,11 @@ Skip SDD — go straight to a PR — if the change is **only** any of:
 - Test-only additions that don't change source behavior
 - Asset-only changes (sprites, audio, fonts under `src/ui/`)
 - CI / `.github/workflows/` tweaks (unless adding an SDD gate, which itself is substantial)
-- README / CHANGELOG / docs updates that **track** an already-accepted spec (these are part of `/sdd-archive`, not a separate change)
+- README / CHANGELOG / docs updates that **track** an already-accepted spec (these belong to the change that the spec came from, not to a separate one)
 
 ## When unsure
 
-If you can't tell, default to **substantial** and run `/sdd-explore <topic>` first. Exploration is cheap and produces an `exploration.md` you can throw away if the conclusion is "this is trivial."
+If you can't tell, default to **substantial** and explore first: read the code the change would touch and write what you find in `exploration.md`. Exploration is cheap, and it is a file you can throw away if the conclusion is "this is trivial."
 
 The PR template has a checkbox for exactly this. Pick one, and if a reviewer disagrees, escalate via comment — don't silently flip flags.
 
