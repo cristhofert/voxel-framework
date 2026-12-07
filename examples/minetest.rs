@@ -338,7 +338,14 @@ fn main() {
             )
                 .run_if(in_state(PauseMenuState::Playing)),
         )
-        .add_systems(Update, (update_effects_hud, handle_save_settings))
+        .add_systems(
+            Update,
+            (
+                update_effects_hud,
+                handle_save_settings,
+                attach_item_collector,
+            ),
+        )
         .run();
 }
 
@@ -362,15 +369,25 @@ fn handle_save_settings(
     }
 }
 
-/// Spawns the player's item container entity with `ContainerComponent`,
-/// `PrimaryContainer`, and `ItemCollector` so the magnet, hotbar, and crafting
-/// systems can locate it via ECS queries.
+/// Spawns the player's item container entity with `ContainerComponent` and
+/// `PrimaryContainer` so the magnet, hotbar, and crafting systems can locate
+/// it via ECS queries.
 fn spawn_player_container(mut commands: Commands) {
-    commands.spawn((
-        ContainerComponent::<DefaultItem>::new(36),
-        PrimaryContainer,
-        ItemCollector,
-    ));
+    commands.spawn((ContainerComponent::<DefaultItem>::new(36), PrimaryContainer));
+}
+
+/// Marks the player as the entity that attracts and collects drops.
+///
+/// `ItemCollector` goes on the player, not on the container: the magnet
+/// measures distances from the `Transform` of the collector, and a collector
+/// without one collects nothing.
+fn attach_item_collector(
+    mut commands: Commands,
+    players: Query<Entity, (With<Player>, Without<ItemCollector>)>,
+) {
+    for player in &players {
+        commands.entity(player).insert(ItemCollector);
+    }
 }
 
 /// Seeds the crafting registry with example recipes and the inventory with

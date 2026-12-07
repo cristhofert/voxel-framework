@@ -222,6 +222,8 @@ any other plugin.
 - Player movement keys only act while the window is focused and the cursor is
   captured, as in normal play. A window started by a script is often not
   focused, so move the camera with `camera_teleport` instead of holding `W`.
+  Gravity waits for the same condition: in such a window a grounded player
+  does not fall, so a script cannot check a fall or a landing.
 - There is one script per run and no branching. Use the remote endpoint for
   anything conditional.
 - Mouse movement and clicks at screen coordinates are not simulated.

@@ -96,7 +96,7 @@ rotation (written to `Transform` on animation completion) is authoritative state
 |---|---|---|---|
 | `thread_rng` / `rand::random` / `fastrand` | (none) | NON-ISSUE | Zero hits in `src/`. |
 | `SystemTime::now` / `Instant::now` | tests of `src/ui/hud.rs` | NON-ISSUE | Test code only: a timeout while polling asset loading. |
-| `f32::partial_cmp(..).unwrap()` | `src/world/collision.rs` (two `min_by`) | NOT REVIEWED | Picks the nearest collision; panics if a compared value is NaN. Found by the 2026-12-06 search, not analyzed. |
+| `f32::partial_cmp(..).unwrap()` | `src/world/collision.rs` (two `min_by`) | NON-ISSUE | Picks the shallowest exit from a voxel among six penetration depths. A depth is NaN only when the position being resolved is already NaN; the panic then stops a state that was broken before. Reviewed by reading on 2026-12-06. |
 | `sort_by` with `total_cmp` or string ids | `src/lighting/placed.rs`, `src/stats/mod.rs`, `src/content/mod.rs` | NON-ISSUE | Total orders: `f32::total_cmp` with a position tie-break, or ids compared as strings. |
 | `HashMap<IVec3, Entity>` loaded chunks | `ChunkManager` in `src/world/mod.rs` | NON-ISSUE | Local entity cache; iteration order never escapes to disk or wire. |
 | `HashSet<IVec3>` pending loads | `ChunkManager` in `src/world/mod.rs` | NON-ISSUE | Set membership only; processed by event-driven streaming. |
