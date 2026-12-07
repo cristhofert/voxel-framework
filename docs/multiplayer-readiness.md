@@ -5,7 +5,11 @@
 > preserve as the codebase evolves, so future multiplayer work (in a downstream
 > game, or via a layer added on top) is not blocked by avoidable design choices.
 >
-> Audited on: 2026-05-08. Commit: current working tree / local HEAD.
+> Audited on: 2026-05-08. On 2026-12-06, at 0.13.8, the searches and the
+> locations named below were run again and corrected. That was not a new
+> audit: the modules added since the audit (`stats`, `content`, `effects`,
+> `lighting`, the mob spawner, the retained HUD) were not reviewed for
+> iteration order or other sources of non-determinism.
 
 ## Why this matters
 
@@ -21,25 +25,25 @@ requirement breaks before the game even gets a packet.
 1. **Seeded generation, no OS randomness.** A repo-wide search for
    `thread_rng`, `rand::random`, `rand::rng`, and `fastrand` returned **zero
    hits** in `src/`. All generators are seeded from `WorldConfig::seed: u64`
-   (`src/world/config.rs:60`, `:194`).
-2. **Deterministic noise.** `src/noise/value.rs:39` defines `hash3(x, y, z, seed) -> f32`
-   as a pure MurmurHash3-style finalizer; `value_noise` (`:90`) and `fbm`
-   (`src/noise/fbm.rs:68`) compose `hash3` with explicit per-octave seeds
-   (`octave_seed = seed.wrapping_add(i * 7919)` at `fbm.rs:80`). No external
+   (`src/world/config.rs`).
+2. **Deterministic noise.** `src/noise/value.rs` defines `hash3(x, y, z, seed) -> f32`
+   as a pure MurmurHash3-style finalizer; `value_noise` and `fbm`
+   (`src/noise/fbm.rs`) compose `hash3` with explicit per-octave seeds
+   (`octave_seed = seed.wrapping_add(i * 7919)`). No external
    noise crates; no global state.
-3. **Deterministic asteroid generator.** `src/generator/asteroid.rs:229–258`
+3. **Deterministic asteroid generator.** `src/generator/asteroid.rs`
    derives every asteroid's position, radius, and per-asteroid seed via
    `hash3(i, axis, 0, per_seed)` where `per_seed = config.seed.wrapping_add(i * 97 + 1)`.
-   Mineral selection (`asteroid.rs:273`) uses three FBM passes with offset
+   Mineral selection uses three FBM passes with offset
    seeds (`+100`, `+200`, `+300`).
-4. **Deterministic terrain generator.** `src/generator/terrain.rs:179–321`
+4. **Deterministic terrain generator.** `src/generator/terrain.rs`
    reads `cfg.seed` for heightmap, biome (`seed + 1000`), and per-column
    feature placement via `hash3`.
 5. **Pure `ChunkGenerator` / `RegionGenerator`.** Both traits are bounded
-   `Send + Sync + 'static` (`src/generator/mod.rs:133`, `src/generator/region.rs:71`)
+   `Send + Sync + 'static` (`src/generator/mod.rs`, `src/generator/region.rs`)
    and the `generate` signature takes only `IVec3` + `&mut Chunk<V>` — no
-   Bevy `World`, no `Res`, no `Commands`. Documented at `src/generator/mod.rs:26`
-   and `:94`.
+   Bevy `World`, no `Res`, no `Commands`. Documented in the module docs of
+   `src/generator/mod.rs`.
 6. **Message-driven mutations.** Voxel changes flow through `ChunkModified`,
    `VoxelBroken`, and `VoxelPlaced` (Bevy 0.18 Message API), declared in
    `src/world/mod.rs`, `src/world/voxel_ops.rs`, `src/world/mining.rs`,
@@ -47,8 +51,9 @@ requirement breaks before the game even gets a packet.
    `world/occlusion.rs`, `world/persistence.rs`, `fragments/mod.rs`,
    `audio/mod.rs`, `items/mod.rs`. A future replicator can intercept these
    without rewriting the simulation.
-7. **Wall-clock free simulation.** Repo-wide search for `SystemTime::now`
-   and `Instant::now` in `src/` returned **zero hits**. All time-driven
+7. **Wall-clock free simulation.** A search for `SystemTime::now` and
+   `Instant::now` in `src/` returns hits only in test code (a polling
+   timeout in the tests of `src/ui/hud.rs`). All time-driven
    behavior uses Bevy's `Time` resource (per-frame delta, also seedable via
    fixed timestep).
 8. **Persistence is event-driven, not time-driven.** Binary chunk writes
@@ -90,17 +95,21 @@ rotation (written to `Transform` on animation completion) is authoritative state
 | Hit | Location | Status | Rationale |
 |---|---|---|---|
 | `thread_rng` / `rand::random` / `fastrand` | (none) | NON-ISSUE | Zero hits in `src/`. |
-| `SystemTime::now` / `Instant::now` | (none) | NON-ISSUE | Zero hits in `src/`. |
-| `f32::partial_cmp` / `sort_by` | (none) | NON-ISSUE | Zero hits in `src/`. No NaN-ordering footguns. |
-| `HashMap<IVec3, Entity>` loaded chunks | `src/world/mod.rs:252` | NON-ISSUE | Local entity cache; iteration order never escapes to disk or wire. |
-| `HashSet<IVec3>` pending loads | `src/world/mod.rs:254` | NON-ISSUE | Set membership only; processed by event-driven streaming. |
-| `HashMap<u8, …>` drop entries | `src/items/drops.rs:70` | NON-ISSUE | Lookup by id; iteration only inside roll-from-seed paths if the game wires one. Worth revisiting if a drop-roll system is added that relies on iteration order. |
-| `HashMap<String, Vec<String>>` audio map | `src/audio/mod.rs:183`, `src/world/manifest.rs:81` | NON-ISSUE | Audio is FX-only, not simulation. |
+| `SystemTime::now` / `Instant::now` | tests of `src/ui/hud.rs` | NON-ISSUE | Test code only: a timeout while polling asset loading. |
+| `f32::partial_cmp(..).unwrap()` | `src/world/collision.rs` (two `min_by`) | NOT REVIEWED | Picks the nearest collision; panics if a compared value is NaN. Found by the 2026-12-06 search, not analyzed. |
+| `sort_by` with `total_cmp` or string ids | `src/lighting/placed.rs`, `src/stats/mod.rs`, `src/content/mod.rs` | NON-ISSUE | Total orders: `f32::total_cmp` with a position tie-break, or ids compared as strings. |
+| `HashMap<IVec3, Entity>` loaded chunks | `ChunkManager` in `src/world/mod.rs` | NON-ISSUE | Local entity cache; iteration order never escapes to disk or wire. |
+| `HashSet<IVec3>` pending loads | `ChunkManager` in `src/world/mod.rs` | NON-ISSUE | Set membership only; processed by event-driven streaming. |
+| `HashMap<u8, …>` drop entries | `DropTable` in `src/items/drops.rs` | NON-ISSUE | Lookup by voxel byte; the entries of one byte are a `Vec` rolled in order from a seed made of the voxel position. |
+| `HashMap<String, Vec<String>>` audio map | `src/audio/mod.rs`, `src/world/manifest.rs` | NON-ISSUE | Audio is FX-only, not simulation. |
 | `ItemIconPalette<I>` hotbar colors | `src/ui/hotbar/content.rs` | NON-ISSUE | Explicit presentation-only lookup; no inventory mutation, iteration, persistence, or network state. |
-| `HashMap<V, [f32; 4]>` voxel palette | `src/voxel.rs:720` | NON-ISSUE | Render-side color lookup; not part of authoritative state. |
-| `HashSet` in `noise/value.rs:151` | test code | NON-ISSUE | Only collects distinct hash outputs in a determinism test. |
+| `HashMap<V, [f32; 4]>` voxel palette | `VoxelPalette` in `src/voxel.rs` | NON-ISSUE | Render-side color lookup; not part of authoritative state. |
+| `HashSet` in `noise/value.rs` | test code | NON-ISSUE | Only collects distinct hash outputs in a determinism test. |
 
-No real blockers found.
+No real blockers found in the 2026-05-08 audit. `HashMap` and `HashSet` are
+also used in `src/stats/`, `src/content/`, `src/effects/`, `src/lighting/placed.rs`,
+`src/chunk/`, `src/mesh/systems.rs`, `src/render/terrain.rs` and the UI, none
+of which that audit covered.
 
 ## Suggested CI / lint enforcement (future work)
 
