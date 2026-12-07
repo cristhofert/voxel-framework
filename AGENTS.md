@@ -196,7 +196,8 @@ of them alike, death drops included. See the README "Death and respawn" and
 
 Each built-in screen is styled through resources the game inserts; all of
 them default to the built-in look. Beyond the themes (`PauseMenuTheme`,
-`LoadingScreenTheme`, `HudTheme`, `UiFonts`): `UiTextShadow` puts a shadow
+`LoadingScreenTheme`, `HudTheme`, and `UiFonts` for the two typefaces of
+every built-in screen, the pause and settings menus included): `UiTextShadow` puts a shadow
 behind the HUD, hotbar and notification text, and behind any text of the
 game marked `ShadowedText`; `PauseMenuButtonOutlines` draws menu buttons with
 a border; `LoadingScreenLayout` adds a permanent heading, words the progress

@@ -14,17 +14,24 @@ use bevy::prelude::*;
 ///
 /// | Field     | Used by                                                        |
 /// |-----------|----------------------------------------------------------------|
-/// | `display` | Loading screen title                                           |
-/// | `text`    | Retained HUD text, hotbar item name, symbols and counts, pickup notification lines |
+/// | `display` | Loading screen title, titles of the pause menu and the settings screen |
+/// | `text`    | Retained HUD text, hotbar item name, symbols and counts, pickup notification lines, text of the pause menu and the settings screen |
 ///
 /// One retained HUD element can use another font through
 /// [`HudElementDefinition::font`](crate::ui::HudElementDefinition::font),
 /// which takes precedence over `text`.
 ///
-/// The pause menu is not affected: it keeps its own fonts in
-/// [`PauseMenuConfig`](crate::ui::PauseMenuConfig), because it falls back to
-/// the embedded NotoSans font instead of the engine default. The debug overlay
-/// always uses the engine default font.
+/// The pause menu and the settings screen follow this resource with two
+/// differences, because they fall back to the embedded NotoSans font instead
+/// of the engine default. A field left at its default handle is not used:
+/// without a `display` font the titles use the font of the menu text, and
+/// without a `text` font the menu keeps
+/// [`PauseMenuConfig::font`](crate::ui::PauseMenuConfig::font). And a
+/// `PauseMenuConfig::font` the game set itself stays the font of the menu
+/// text, whatever `text` is; the titles still use `display`. The menus read
+/// the resource when they open, and [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin)
+/// does not initialize it. The debug overlay always uses the engine default
+/// font.
 ///
 /// # Changing fonts at runtime
 ///
