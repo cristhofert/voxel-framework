@@ -277,7 +277,9 @@ pub enum PlayerMode {
     /// - WASD moves on the **world XZ plane** relative to the camera's current
     ///   yaw, ignoring pitch tilt.
     /// - `Space` jumps when [`Player::on_ground`] is `true`.
-    /// - Gravity accumulates in [`Player::vertical_velocity`] each frame.
+    /// - Gravity accumulates in [`Player::vertical_velocity`] each frame, while
+    ///   the window is focused and its cursor captured; without that the
+    ///   player does not fall (see [`player_move`]).
     /// - Mouse yaw rotates the entity around the **world Y axis** (player stays
     ///   upright); pitch rotates the view up/down and is clamped to ±89°.
     /// - Q/E roll is disabled.
@@ -1290,6 +1292,11 @@ pub fn player_look(
 ///
 /// With [`PlayerMovementConfig::wait_for_chunks`] the translation of a frame
 /// is dropped when it would put the player where a chunk is not loaded yet.
+///
+/// While [`player_input_active`] is false (the primary window is not focused,
+/// or its cursor is not captured) the system clears the velocity and does
+/// nothing else. That includes gravity: a [`PlayerMode::Grounded`] player in
+/// the air stays where it is until the window owns the input again.
 ///
 /// After translating the entity, the system writes the new world position to
 /// [`ViewerPosition`] so the chunk streaming system can load/unload chunks
