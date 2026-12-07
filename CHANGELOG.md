@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `DropLifetime`: one duration for every item lying in the world (#101).
+  While the game has inserted `DropLifetime::new(secs)`, the drops of a
+  broken voxel, of `spawn_dropped_item` and of a death with
+  `DeathDropsPlugin` all last `secs`; `DropLifetime::forever()` never
+  expires them. No plugin inserts the resource, and without it nothing
+  changes: a drop lasts `DROP_LIFETIME_SECS` (60 seconds) and the drops of a
+  death last `DeathDropsConfig::lifetime`, which is not used while a
+  `DropLifetime` exists. The value is read when a drop appears, so a change
+  applies to later drops.
+
 ## [0.13.7] - 2026-12-06
 
 ### Added

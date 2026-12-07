@@ -25,7 +25,7 @@ use bevy::prelude::*;
 
 use crate::player::{PlayerRespawned, PlayerSystems, respawn_system};
 
-use super::drops::{DROP_LIFETIME_SECS, DROP_SPAWN_VELOCITY, DroppedItem};
+use super::drops::{DROP_LIFETIME_SECS, DROP_SPAWN_VELOCITY, DroppedItem, apply_drop_lifetime};
 use super::inventory::{ContainerComponent, ItemType, PrimaryContainer};
 
 /// Lifetime and velocity of the drops a dead player leaves.
@@ -35,11 +35,17 @@ use super::inventory::{ContainerComponent, ItemType, PrimaryContainer};
 /// moves up slowly while a collector exists, so a game where the way back to
 /// the place of death is long sets a longer `lifetime` and a zero `velocity`.
 ///
+/// `lifetime` is only for drops of a death that should last differently from
+/// the others. A game that wants one duration for every item lying in the
+/// world inserts [`DropLifetime`](crate::items::DropLifetime) instead; while
+/// that resource exists, `lifetime` here is not used.
+///
 /// [`DeathDropsPlugin`] initializes it and keeps a value the game inserted
 /// earlier. It can be changed at any time; a change applies to later deaths.
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub struct DeathDropsConfig {
-    /// Seconds each drop stays in the world. **Default: `60.0`.**
+    /// Seconds each drop stays in the world. **Default: `60.0`.** Not used
+    /// while a [`DropLifetime`](crate::items::DropLifetime) exists.
     pub lifetime: f32,
     /// Velocity of each drop when it appears. **Default: `(0, 2, 0)`.**
     pub velocity: Vec3,
@@ -62,7 +68,8 @@ impl Default for DeathDropsConfig {
 /// the slot, and the slot is emptied. The capacity of the container and the
 /// hotbar selection do not change. The drops are ordinary: they are drawn,
 /// attracted, collected and expired like the drops of a broken voxel, with
-/// the lifetime and velocity of [`DeathDropsConfig`].
+/// the velocity of [`DeathDropsConfig`] and its lifetime, or the lifetime of
+/// [`DropLifetime`](crate::items::DropLifetime) when the game inserted one.
 ///
 /// The plugin reacts to the respawn, not to the death, so the player is
 /// already at its spawn point when the drops appear and does not collect them
@@ -122,15 +129,17 @@ fn drop_inventory_on_death<I: ItemType>(
             if stack.count == 0 || stack.item.is_empty() {
                 continue;
             }
-            commands.spawn((
-                DroppedItem {
-                    item: stack.item,
-                    count: stack.count,
-                    velocity: config.velocity,
-                    lifetime: config.lifetime,
-                },
-                Transform::from_translation(respawn.died_at),
-            ));
+            commands
+                .spawn((
+                    DroppedItem {
+                        item: stack.item,
+                        count: stack.count,
+                        velocity: config.velocity,
+                        lifetime: config.lifetime,
+                    },
+                    Transform::from_translation(respawn.died_at),
+                ))
+                .queue(apply_drop_lifetime::<I>);
         }
     }
 }
@@ -138,7 +147,7 @@ fn drop_inventory_on_death<I: ItemType>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::items::{DefaultItem, DropsPlugin, ItemCollector, ItemPickedUp};
+    use crate::items::{DefaultItem, DropLifetime, DropsPlugin, ItemCollector, ItemPickedUp};
     use crate::player::{Player, PlayerDamaged, PlayerHealth, PlayerPlugin};
     use crate::voxel::DefaultVoxel;
 
@@ -278,6 +287,60 @@ mod tests {
         let drop = query.single(app.world()).unwrap();
         assert_eq!(drop.velocity, Vec3::ZERO);
         assert!((600.0 - drop.lifetime).abs() < 1.0);
+    }
+
+    #[test]
+    fn a_drop_lifetime_of_the_game_applies_to_the_drops_of_a_death() {
+        let (mut app, _) = app_with_player(&[(DefaultItem::IronOre, 5)], true);
+        app.insert_resource(DropLifetime::new(900.0));
+
+        kill(&mut app);
+
+        let mut query = app.world_mut().query::<&DroppedItem<DefaultItem>>();
+        let drop = query.single(app.world()).unwrap();
+        assert!((900.0 - drop.lifetime).abs() < 1.0);
+    }
+
+    #[test]
+    fn a_drop_lifetime_of_the_game_wins_over_the_lifetime_of_the_death_config() {
+        let (mut app, _) = app_with_player(&[(DefaultItem::IronOre, 5)], true);
+        app.insert_resource(DeathDropsConfig {
+            lifetime: 600.0,
+            velocity: Vec3::ZERO,
+        });
+        app.insert_resource(DropLifetime::new(900.0));
+
+        kill(&mut app);
+
+        let mut query = app.world_mut().query::<&DroppedItem<DefaultItem>>();
+        let drop = query.single(app.world()).unwrap();
+        assert!((900.0 - drop.lifetime).abs() < 1.0);
+        // The velocity still comes from the death config.
+        assert_eq!(drop.velocity, Vec3::ZERO);
+    }
+
+    #[test]
+    fn with_a_drop_lifetime_every_drop_lasts_the_same() {
+        let (mut app, _) = app_with_player(&[(DefaultItem::IronOre, 5)], true);
+        app.insert_resource(DropLifetime::new(900.0));
+        app.world_mut()
+            .resource_mut::<crate::items::DropTable<DefaultItem>>()
+            .register(7, DefaultItem::Coal, 2, 2);
+        // Far from the respawn point, so the collector does not take it.
+        app.world_mut().write_message(crate::world::VoxelBroken {
+            chunk_coord: IVec3::ZERO,
+            local: (0, 0, 0),
+            voxel_byte: 7,
+            world_pos: DIED_AT + Vec3::X * 30.0,
+        });
+
+        kill(&mut app);
+
+        let mut query = app.world_mut().query::<&DroppedItem<DefaultItem>>();
+        let lifetimes: Vec<f32> = query.iter(app.world()).map(|drop| drop.lifetime).collect();
+        assert_eq!(lifetimes.len(), 2);
+        assert_eq!(lifetimes[0], lifetimes[1]);
+        assert!((900.0 - lifetimes[0]).abs() < 1.0);
     }
 
     #[test]

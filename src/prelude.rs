@@ -169,10 +169,10 @@ pub use crate::items::inventory::{
 #[cfg(feature = "items")]
 pub use crate::items::{
     DROP_LIFETIME_SECS, DROP_SPAWN_VELOCITY, DeathDropsConfig, DeathDropsPlugin, DefaultItem,
-    DropTable, DropTableEntry, DropVisual, DropVisualConfig, DropVisualPlugin, DroppedItem,
-    DropsPlugin, HotbarPlugin, HotbarSelectionChanged, HotbarState, Inventory, InventorySlot,
-    ItemCollector, ItemPickedUp, ItemType, MagnetConfig, load_inventory, save_inventory,
-    spawn_dropped_item,
+    DropLifetime, DropTable, DropTableEntry, DropVisual, DropVisualConfig, DropVisualPlugin,
+    DroppedItem, DropsPlugin, HotbarPlugin, HotbarSelectionChanged, HotbarState, Inventory,
+    InventorySlot, ItemCollector, ItemPickedUp, ItemType, MagnetConfig, load_inventory,
+    save_inventory, spawn_dropped_item,
 };
 
 // UI system

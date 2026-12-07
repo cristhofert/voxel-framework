@@ -301,8 +301,67 @@ impl Default for MagnetConfig {
 /// Velocity of an ordinary drop when it appears: a small upward bounce.
 pub const DROP_SPAWN_VELOCITY: Vec3 = Vec3::new(0.0, 2.0, 0.0);
 
-/// Seconds an ordinary drop stays in the world before it is despawned.
+/// Seconds an ordinary drop stays in the world before it is despawned, unless
+/// the game inserted a [`DropLifetime`].
 pub const DROP_LIFETIME_SECS: f32 = 60.0;
+
+/// How long the drops made by the framework stay in the world.
+///
+/// No plugin inserts it. While it is absent, a drop lasts
+/// [`DROP_LIFETIME_SECS`] and the drops of a death last
+/// [`DeathDropsConfig::lifetime`](crate::items::DeathDropsConfig::lifetime).
+/// While it exists, every drop the framework makes lasts `secs`, whatever
+/// left it in the world: a broken voxel, [`spawn_dropped_item`], or a death
+/// with [`DeathDropsPlugin`](crate::items::DeathDropsPlugin), whose own
+/// `lifetime` is then not used.
+///
+/// The value is read when a drop appears. Inserting, changing or removing
+/// the resource applies to later drops; a drop already in the world keeps the
+/// time it has left. A value of zero or less makes a drop disappear the first
+/// time the drops are updated.
+///
+/// A drop the game builds itself with [`DroppedItem::new`] or a struct
+/// literal is not touched: it lasts what its `lifetime` field says.
+///
+/// ```rust,no_run
+/// use bevy::prelude::*;
+/// use voxel_framework::prelude::*;
+///
+/// App::new()
+///     .add_plugins(DropsPlugin::<DefaultItem>::new())
+///     // Every item lying in the world stays for ten minutes.
+///     .insert_resource(DropLifetime::new(600.0));
+/// ```
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct DropLifetime {
+    /// Seconds a new drop stays in the world.
+    pub secs: f32,
+}
+
+impl DropLifetime {
+    /// Drops that last `secs` seconds.
+    pub const fn new(secs: f32) -> Self {
+        Self { secs }
+    }
+
+    /// Drops that stay until they are collected.
+    ///
+    /// Drops are not saved, so they still end with the session. Nothing
+    /// limits how many there are; a game that never expires drops decides
+    /// itself when there are too many.
+    pub const fn forever() -> Self {
+        Self {
+            secs: f32::INFINITY,
+        }
+    }
+}
+
+impl Default for DropLifetime {
+    fn default() -> Self {
+        Self::new(DROP_LIFETIME_SECS)
+    }
+}
 
 /// Component on a world entity representing an uncollected item drop.
 ///
@@ -340,16 +399,19 @@ pub struct DroppedItem<I: ItemType> {
     pub velocity: Vec3,
     /// Seconds remaining before the entity is automatically despawned.
     ///
-    /// Decremented each frame.  Default: `60.0`.
+    /// Decremented each frame. `f32::INFINITY` never expires. Default:
+    /// [`DROP_LIFETIME_SECS`], or [`DropLifetime`] for a drop the framework
+    /// makes.
     pub lifetime: f32,
 }
 
 impl<I: ItemType> DroppedItem<I> {
     /// An ordinary drop of `count` items: [`DROP_SPAWN_VELOCITY`] and
-    /// [`DROP_LIFETIME_SECS`], the values of a drop from a broken voxel.
+    /// [`DROP_LIFETIME_SECS`].
     ///
-    /// The fields are public; change them on the result for a drop that
-    /// should last longer or start at rest.
+    /// This does not read [`DropLifetime`]; [`spawn_dropped_item`] does. The
+    /// fields are public; change them on the result for a drop that should
+    /// last longer or start at rest.
     pub fn new(item: I, count: u32) -> Self {
         Self {
             item,
@@ -364,7 +426,9 @@ impl<I: ItemType> DroppedItem<I> {
 ///
 /// This is how the framework itself makes the drops of a broken voxel, so the
 /// result is drawn by [`DropVisualPlugin`](crate::items::DropVisualPlugin),
-/// attracted, collected and expired like them. Returns the new entity. A
+/// attracted, collected and expired like them. Returns the new entity. The
+/// drop lasts [`DROP_LIFETIME_SECS`], or what [`DropLifetime`] says when the
+/// game inserted it. A
 /// `count` of zero or an empty item gives a drop that carries nothing; do not
 /// spawn one.
 ///
@@ -382,12 +446,28 @@ pub fn spawn_dropped_item<I: ItemType>(
     count: u32,
     position: Vec3,
 ) -> Entity {
-    commands
-        .spawn((
-            DroppedItem::new(item, count),
-            Transform::from_translation(position),
-        ))
-        .id()
+    let mut drop = commands.spawn((
+        DroppedItem::new(item, count),
+        Transform::from_translation(position),
+    ));
+    drop.queue(apply_drop_lifetime::<I>);
+    drop.id()
+}
+
+/// Gives a drop that was just spawned the lifetime of [`DropLifetime`], when
+/// the game inserted one. Runs as a command right after the spawn, so a
+/// component the caller inserts afterwards replaces it.
+pub(super) fn apply_drop_lifetime<I: ItemType>(mut drop: EntityWorldMut) {
+    let Some(secs) = drop
+        .world()
+        .get_resource::<DropLifetime>()
+        .map(|lifetime| lifetime.secs)
+    else {
+        return;
+    };
+    if let Some(mut dropped) = drop.get_mut::<DroppedItem<I>>() {
+        dropped.lifetime = secs;
+    }
 }
 
 /// Tag component marking the entity that attracts and collects nearby [`DroppedItem`] entities.
@@ -621,6 +701,121 @@ mod tests {
         assert_eq!(drop.velocity, DROP_SPAWN_VELOCITY);
         assert_eq!(drop.lifetime, DROP_LIFETIME_SECS);
         assert_eq!(transform.translation, position);
+    }
+
+    /// An app with the drops plugin, a drop table that maps voxel byte 7
+    /// to two coal, and a `Time` that does not advance.
+    fn app_with_coal_table() -> App {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .add_message::<VoxelBroken>()
+            .add_plugins(DropsPlugin::<DefaultItem>::new());
+        app.world_mut()
+            .resource_mut::<DropTable<DefaultItem>>()
+            .register(7, DefaultItem::Coal, 2, 2);
+        app
+    }
+
+    fn lifetimes(app: &mut App) -> Vec<f32> {
+        let mut query = app.world_mut().query::<&DroppedItem<DefaultItem>>();
+        let mut found: Vec<f32> = query.iter(app.world()).map(|drop| drop.lifetime).collect();
+        found.sort_by(f32::total_cmp);
+        found
+    }
+
+    #[test]
+    fn no_plugin_inserts_a_drop_lifetime() {
+        let app = app_with_coal_table();
+
+        assert!(app.world().get_resource::<DropLifetime>().is_none());
+        assert_eq!(DropLifetime::default().secs, DROP_LIFETIME_SECS);
+    }
+
+    #[test]
+    fn the_drop_of_a_broken_voxel_lasts_what_the_game_chose() {
+        let mut app = app_with_coal_table();
+        app.insert_resource(DropLifetime::new(300.0));
+
+        app.world_mut()
+            .write_message(broken_voxel(Vec3::new(1.0, 2.0, 3.0), 7));
+        app.update();
+
+        assert_eq!(lifetimes(&mut app), vec![300.0]);
+    }
+
+    #[test]
+    fn a_drop_made_by_the_game_lasts_what_the_game_chose() {
+        let mut app = App::new();
+        app.insert_resource(DropLifetime::new(15.0));
+        app.add_systems(Update, |mut commands: Commands| {
+            spawn_dropped_item(&mut commands, DefaultItem::IronOre, 3, Vec3::ZERO);
+        });
+
+        app.update();
+
+        assert_eq!(lifetimes(&mut app), vec![15.0]);
+    }
+
+    #[test]
+    fn a_new_drop_lifetime_applies_to_later_drops_only() {
+        let mut app = app_with_coal_table();
+        app.world_mut()
+            .write_message(broken_voxel(Vec3::new(1.0, 2.0, 3.0), 7));
+        app.update();
+
+        app.insert_resource(DropLifetime::new(300.0));
+        app.world_mut()
+            .write_message(broken_voxel(Vec3::new(40.0, 2.0, 3.0), 7));
+        app.update();
+
+        assert_eq!(lifetimes(&mut app), vec![DROP_LIFETIME_SECS, 300.0]);
+
+        app.world_mut().remove_resource::<DropLifetime>();
+        app.world_mut()
+            .write_message(broken_voxel(Vec3::new(80.0, 2.0, 3.0), 7));
+        app.update();
+
+        assert_eq!(
+            lifetimes(&mut app),
+            vec![DROP_LIFETIME_SECS, DROP_LIFETIME_SECS, 300.0]
+        );
+    }
+
+    #[test]
+    fn a_lifetime_the_game_sets_after_the_spawn_wins() {
+        let mut app = App::new();
+        app.insert_resource(DropLifetime::new(300.0));
+        app.add_systems(Update, |mut commands: Commands| {
+            let drop = spawn_dropped_item(&mut commands, DefaultItem::IronOre, 3, Vec3::ZERO);
+            commands.entity(drop).insert(DroppedItem {
+                item: DefaultItem::IronOre,
+                count: 3,
+                velocity: Vec3::ZERO,
+                lifetime: 5.0,
+            });
+        });
+
+        app.update();
+
+        assert_eq!(lifetimes(&mut app), vec![5.0]);
+    }
+
+    #[test]
+    fn a_drop_that_lasts_forever_is_never_expired() {
+        let mut app = app_with_coal_table();
+        app.insert_resource(DropLifetime::forever());
+        app.world_mut()
+            .write_message(broken_voxel(Vec3::new(1.0, 2.0, 3.0), 7));
+        app.update();
+
+        for _ in 0..3 {
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_secs(100_000));
+            app.update();
+        }
+
+        assert_eq!(lifetimes(&mut app), vec![f32::INFINITY]);
     }
 
     #[test]
