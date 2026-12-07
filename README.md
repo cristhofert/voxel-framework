@@ -1722,8 +1722,8 @@ app.add_systems(Startup, load_fonts);
 
 | `UiFonts` field | Used by |
 |---|---|
-| `display` | Loading screen title (`LoadingScreenPlugin`) |
-| `text` | Retained HUD text (`VoxelHudPlugin`), hotbar item name, symbols and counts (`HotbarContentPlugin<I>`), pickup notification lines (`PickupNotificationPlugin<I>`) |
+| `display` | Loading screen title (`LoadingScreenPlugin`), titles of the pause menu and the settings screen (`PauseMenuPlugin`) |
+| `text` | Retained HUD text (`VoxelHudPlugin`), hotbar item name, symbols and counts (`HotbarContentPlugin<I>`), pickup notification lines (`PickupNotificationPlugin<I>`), buttons, labels and values of the pause menu and the settings screen (`PauseMenuPlugin`) |
 
 `UiFonts::uniform(font)` uses one font for both. The struct is
 `#[non_exhaustive]`, so build it with `new` or `uniform`, or change the fields
@@ -1744,9 +1744,24 @@ registry.register(
 )?;
 ```
 
-The framework only stores the handles: the game loads the fonts. The pause menu
-keeps its own fonts in `PauseMenuConfig` (see [Pause Menu](#pause-menu)), and
-the debug overlay always uses the engine default font.
+The framework only stores the handles: the game loads the fonts. The debug
+overlay always uses the engine default font.
+
+The pause menu and the settings screen follow `UiFonts` too, so the two faces
+are configured once: the titles (`PAUSED`, `SETTINGS`) use `display` and the
+buttons, labels and values use `text`. Two things differ from the other
+plugins, because the menus fall back to an embedded font and have a font
+setting of their own:
+
+- A field left at its default handle is not used. Without a `display` font the
+  titles use the font of the menu text; without a `text` font the menus keep
+  `PauseMenuConfig::font`.
+- A `PauseMenuConfig::font` the game set itself stays the font of the menu
+  text, whatever `UiFonts::text` is. The titles still use `display`.
+
+The menus read `UiFonts` when they open; a change shows the next time a menu
+is shown. The arrows of the settings screen always use
+`PauseMenuConfig::symbol_font`.
 
 ## Test Automation
 
@@ -1884,14 +1899,22 @@ resource is read when a menu is opened.
 
 ### Customizing the font
 
-Override `PauseMenuConfig` before adding the plugin:
+A game that inserts [`UiFonts`](#ui-fonts) needs nothing here: the menus use
+its `display` face for the titles and its `text` face for everything else.
+
+To give the menus a text face of their own, override `PauseMenuConfig` before
+adding the plugin. It takes precedence over `UiFonts::text` in the menus; the
+titles keep following `UiFonts::display`:
 
 ```rust
+use bevy::prelude::*;
 use voxel_framework::prelude::PauseMenuConfig;
 
 fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
     commands.insert_resource(PauseMenuConfig {
         font: asset_server.load("fonts/MyFont.ttf"),
+        // The arrows of the settings screen keep the built-in symbol font.
+        ..default()
     });
 }
 ```

@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The pause menu and the settings screen follow `UiFonts`, so a game names
+  its two typefaces once (#102). The titles (`PAUSED`, `SETTINGS`) use
+  `UiFonts::display`; buttons, labels and values use `UiFonts::text`.
+  - Visible change: a game that set `UiFonts::display` now sees it on the two
+    menu titles, which used `PauseMenuConfig::font` before.
+  - Visible change: a game that set `UiFonts::text` and left
+    `PauseMenuConfig::font` alone now gets `UiFonts::text` in the menus
+    instead of the embedded NotoSans.
+  - Nothing changes for a game without `UiFonts`, or with a field left at its
+    default handle. A `PauseMenuConfig::font` the game set itself stays the
+    font of the menu text.
+  - The menus read `UiFonts` when they open. `PauseMenuConfig::symbol_font`
+    is not affected.
+
+### Fixed
+
+- README: the `PauseMenuConfig` example under "Customizing the font" left out
+  `symbol_font` and did not compile.
+
 ## [0.13.8] - 2026-12-06
 
 ### Added

@@ -58,6 +58,7 @@ use crate::player::{Player, PlayerConfig};
 use crate::settings::{
     CustomSettings, RENDER_DISTANCE_STEP, RENDER_DISTANCE_UNLOAD_MARGIN, SettingChanged,
 };
+use crate::ui::UiFonts;
 use crate::world::{ChunkManager, WorldConfig};
 
 /// Asset path of the NotoSans font embedded into the framework binary.
@@ -184,7 +185,7 @@ impl Default for ButtonColors {
 /// ([`overlay`](Self::overlay)) that dims the scene, and a centered panel
 /// ([`panel`](Self::panel), [`panel_width`](Self::panel_width),
 /// [`panel_padding`](Self::panel_padding)) that holds the title and the
-/// controls. Fonts stay in [`PauseMenuConfig`].
+/// controls. Fonts come from [`UiFonts`] and [`PauseMenuConfig`].
 ///
 /// The theme is read when a menu is opened and when a button changes
 /// interaction state. Changing it while a menu is open restyles the buttons
@@ -562,6 +563,12 @@ pub struct PauseMenuConfig {
     /// Font handle used for every text element in both the pause menu and the
     /// settings submenu (title, button labels, slider values).
     ///
+    /// [`UiFonts`] comes first for the titles: when the game set
+    /// `UiFonts::display`, the two titles use it. For the rest of the text
+    /// this field comes first when the game set it; when it is left to the
+    /// embedded font and the game set `UiFonts::text`, the menus use
+    /// `UiFonts::text`.
+    ///
     /// Defaults to [`Handle::default()`] at construction time. [`PauseMenuPlugin`]
     /// replaces the default handle with the embedded NotoSans font during
     /// `Startup` (see `EMBEDDED_NOTO_SANS_PATH`) so games inherit a legible
@@ -713,6 +720,11 @@ impl Plugin for PauseMenuPlugin {
     }
 }
 
+/// The embedded font [`load_default_font`] put into [`PauseMenuConfig::font`],
+/// kept to tell it apart from a font the game chose.
+#[derive(Resource, Debug, Clone, PartialEq)]
+struct EmbeddedMenuFont(Handle<Font>);
+
 // ─── Default font loader ──────────────────────────────────────────────────────
 
 /// Populates [`PauseMenuConfig::font`] with the embedded NotoSans font on
@@ -723,9 +735,14 @@ impl Plugin for PauseMenuPlugin {
 /// by [`PauseMenuConfig::default()`]), we load the embedded font and overwrite
 /// the field. Games that insert their own [`PauseMenuConfig`] before this
 /// plugin — or before `Startup` runs — keep their custom handle untouched.
-fn load_default_font(mut cfg: ResMut<PauseMenuConfig>, asset_server: Res<AssetServer>) {
+fn load_default_font(
+    mut commands: Commands,
+    mut cfg: ResMut<PauseMenuConfig>,
+    asset_server: Res<AssetServer>,
+) {
     if cfg.font == Handle::default() {
         cfg.font = asset_server.load(EMBEDDED_NOTO_SANS_PATH);
+        commands.insert_resource(EmbeddedMenuFont(cfg.font.clone()));
     }
     if cfg.symbol_font == Handle::default() {
         cfg.symbol_font = asset_server.load(EMBEDDED_NOTO_SYMBOLS_PATH);
@@ -891,6 +908,38 @@ fn panel_node(theme: &PauseMenuTheme) -> (PauseMenuPanel, Node, BackgroundColor)
 
 // ─── Pause menu ───────────────────────────────────────────────────────────────
 
+/// The fonts a menu is spawned with: the font of its titles, and the config
+/// with the font of every other text.
+///
+/// [`UiFonts`] is the one place where a game names its two typefaces, and the
+/// menus follow it: titles use `display`, the rest uses `text`. A default
+/// handle in either field means "not chosen". A [`PauseMenuConfig::font`] the
+/// game set itself stays the font of the text, so a game that configured only
+/// the menu keeps what it had; the embedded font is not a choice of the game
+/// and gives way to `UiFonts::text`. Without a display font the titles use
+/// the font of the text.
+fn menu_fonts(
+    config: &PauseMenuConfig,
+    ui_fonts: Option<&UiFonts>,
+    embedded: Option<&EmbeddedMenuFont>,
+) -> (Handle<Font>, PauseMenuConfig) {
+    let chosen = |font: &Handle<Font>| *font != Handle::default();
+    let set_by_game = chosen(&config.font) && embedded.is_none_or(|e| e.0 != config.font);
+    let text = match ui_fonts {
+        Some(fonts) if !set_by_game && chosen(&fonts.text) => fonts.text.clone(),
+        _ => config.font.clone(),
+    };
+    let title = match ui_fonts {
+        Some(fonts) if chosen(&fonts.display) => fonts.display.clone(),
+        _ => text.clone(),
+    };
+    let config = PauseMenuConfig {
+        font: text,
+        symbol_font: config.symbol_font.clone(),
+    };
+    (title, config)
+}
+
 /// Spawns the pause menu overlay when entering [`PauseMenuState::Paused`].
 ///
 /// Builds a full-screen semi-transparent overlay with a centered panel that
@@ -900,8 +949,11 @@ fn spawn_pause_menu(
     mut commands: Commands,
     config: Res<PauseMenuConfig>,
     theme: Option<Res<PauseMenuTheme>>,
+    ui_fonts: Option<Res<UiFonts>>,
+    embedded: Option<Res<EmbeddedMenuFont>>,
 ) {
     let theme = current_theme(theme);
+    let (title_font, config) = menu_fonts(&config, ui_fonts.as_deref(), embedded.as_deref());
     let (node, bg) = overlay_node(&theme);
     commands
         .spawn((PauseMenuRoot, node, bg))
@@ -910,7 +962,7 @@ fn spawn_pause_menu(
                 p.spawn((
                     Text::new("PAUSED"),
                     TextFont {
-                        font: config.font.clone(),
+                        font: title_font,
                         font_size: 52.0,
                         ..default()
                     },
@@ -1018,7 +1070,9 @@ fn spawn_settings_menu(
     config: Res<PauseMenuConfig>,
     theme: Option<Res<PauseMenuTheme>>,
     custom: Option<Res<CustomSettings>>,
+    (ui_fonts, embedded): (Option<Res<UiFonts>>, Option<Res<EmbeddedMenuFont>>),
 ) {
+    let (title_font, config) = menu_fonts(&config, ui_fonts.as_deref(), embedded.as_deref());
     let fov_deg = camera_q
         .single()
         .ok()
@@ -1055,7 +1109,7 @@ fn spawn_settings_menu(
                 p.spawn((
                     Text::new("SETTINGS"),
                     TextFont {
-                        font: config.font.clone(),
+                        font: title_font,
                         font_size: 42.0,
                         ..default()
                     },
@@ -1462,6 +1516,7 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     use crate::player::player_cursor_system;
+    use crate::ui::fonts::test_fonts;
     use bevy::state::app::StatesPlugin;
     use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
@@ -2122,6 +2177,161 @@ mod tests {
     }
 
     /// Color of the only text entity whose content is `content`.
+    fn text_font(world: &mut World, content: &str) -> Handle<Font> {
+        let mut query = world.query::<(&Text, &TextFont)>();
+        let found: Vec<Handle<Font>> = query
+            .iter(world)
+            .filter(|(text, _)| text.0 == content)
+            .map(|(_, font)| font.font.clone())
+            .collect();
+        assert_eq!(found.len(), 1, "expected exactly one text {content:?}");
+        found[0].clone()
+    }
+
+    const TITLES: [&str; 2] = ["PAUSED", "SETTINGS"];
+    const BODY: [&str; 5] = ["Resume", "Settings", "Quit", "Field of View", "< Back"];
+
+    /// Opens both menus in a world with these fonts. `menu_font` is
+    /// [`PauseMenuConfig::font`]; `None` leaves the default handle.
+    fn menus_with_fonts(menu_font: Option<Handle<Font>>, ui_fonts: Option<UiFonts>) -> World {
+        let mut world = menu_world(None);
+        if let Some(font) = menu_font {
+            world.insert_resource(PauseMenuConfig {
+                font,
+                symbol_font: test_fonts::other(),
+            });
+        }
+        if let Some(fonts) = ui_fonts {
+            world.insert_resource(fonts);
+        }
+        open_pause_menu(&mut world);
+        open_settings_menu(&mut world);
+        world
+    }
+
+    fn assert_fonts(world: &mut World, title: Handle<Font>, body: Handle<Font>) {
+        for text in TITLES {
+            assert_eq!(text_font(world, text), title, "title {text}");
+        }
+        for text in BODY {
+            assert_eq!(text_font(world, text), body, "body {text}");
+        }
+    }
+
+    #[test]
+    fn without_ui_fonts_every_menu_text_uses_the_menu_font() {
+        let mut world = menus_with_fonts(Some(test_fonts::other()), None);
+
+        assert_fonts(&mut world, test_fonts::other(), test_fonts::other());
+    }
+
+    #[test]
+    fn default_ui_fonts_change_nothing_in_the_menus() {
+        let mut world = menus_with_fonts(Some(test_fonts::other()), Some(UiFonts::default()));
+
+        assert_fonts(&mut world, test_fonts::other(), test_fonts::other());
+    }
+
+    #[test]
+    fn ui_fonts_alone_set_the_title_and_the_text_of_the_menus() {
+        let fonts = UiFonts::new(test_fonts::display(), test_fonts::text());
+        let mut world = menus_with_fonts(None, Some(fonts));
+
+        assert_fonts(&mut world, test_fonts::display(), test_fonts::text());
+    }
+
+    #[test]
+    fn the_embedded_menu_font_gives_way_to_ui_fonts() {
+        let embedded = test_fonts::other();
+        let mut world = menu_world(None);
+        world.insert_resource(PauseMenuConfig {
+            font: embedded.clone(),
+            symbol_font: Handle::default(),
+        });
+        world.insert_resource(EmbeddedMenuFont(embedded));
+        world.insert_resource(UiFonts::new(test_fonts::display(), test_fonts::text()));
+
+        open_pause_menu(&mut world);
+        open_settings_menu(&mut world);
+
+        assert_fonts(&mut world, test_fonts::display(), test_fonts::text());
+    }
+
+    #[test]
+    fn a_menu_font_of_the_game_keeps_the_text_and_the_display_font_takes_the_titles() {
+        let fonts = UiFonts::new(test_fonts::display(), test_fonts::text());
+        let mut world = menus_with_fonts(Some(test_fonts::other()), Some(fonts));
+
+        assert_fonts(&mut world, test_fonts::display(), test_fonts::other());
+    }
+
+    #[test]
+    fn a_text_font_without_a_display_font_is_used_for_the_titles_too() {
+        let mut fonts = UiFonts::default();
+        fonts.text = test_fonts::text();
+        let mut world = menus_with_fonts(None, Some(fonts));
+
+        assert_fonts(&mut world, test_fonts::text(), test_fonts::text());
+    }
+
+    #[test]
+    fn a_display_font_without_a_text_font_changes_only_the_titles() {
+        let mut fonts = UiFonts::default();
+        fonts.display = test_fonts::display();
+        let mut world = menus_with_fonts(Some(test_fonts::other()), Some(fonts));
+
+        assert_fonts(&mut world, test_fonts::display(), test_fonts::other());
+    }
+
+    #[test]
+    fn ui_fonts_keep_the_size_and_color_of_the_titles_and_the_symbol_font() {
+        let fonts = UiFonts::new(test_fonts::display(), test_fonts::text());
+        let mut world = menus_with_fonts(Some(test_fonts::text()), Some(fonts));
+
+        let mut query = world.query::<(&Text, &TextFont)>();
+        let found: Vec<(String, f32, Handle<Font>)> = query
+            .iter(&world)
+            .map(|(text, font)| (text.0.clone(), font.font_size, font.font.clone()))
+            .collect();
+        let size = |content: &str| found.iter().find(|(text, ..)| text == content).unwrap().1;
+        assert_eq!(size("PAUSED"), 52.0);
+        assert_eq!(size("SETTINGS"), 42.0);
+        assert_eq!(text_color(&mut world, "PAUSED"), Color::WHITE);
+        // The arrows of the settings rows keep the symbol font.
+        let symbols = found
+            .iter()
+            .filter(|(.., font)| *font == test_fonts::other())
+            .count();
+        assert!(symbols >= 8, "{symbols} texts use the symbol font");
+        assert!(
+            found
+                .iter()
+                .filter(|(.., font)| *font == test_fonts::other())
+                .all(|(text, ..)| TITLES.iter().chain(BODY.iter()).all(|known| known != text))
+        );
+    }
+
+    #[test]
+    fn ui_fonts_removed_between_two_openings_give_the_menu_font_back() {
+        let fonts = UiFonts::new(test_fonts::display(), test_fonts::text());
+        let mut world = menu_world(None);
+        world.insert_resource(PauseMenuConfig {
+            font: test_fonts::other(),
+            symbol_font: Handle::default(),
+        });
+        world.insert_resource(fonts);
+        open_pause_menu(&mut world);
+        assert_eq!(text_font(&mut world, "PAUSED"), test_fonts::display());
+
+        world
+            .run_system_once(despawn_pause_menu)
+            .expect("despawn_pause_menu should run");
+        world.remove_resource::<UiFonts>();
+        open_pause_menu(&mut world);
+
+        assert_eq!(text_font(&mut world, "PAUSED"), test_fonts::other());
+    }
+
     fn text_color(world: &mut World, content: &str) -> Color {
         let mut query = world.query::<(&Text, &TextColor)>();
         let found: Vec<Color> = query
