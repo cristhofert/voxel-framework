@@ -187,8 +187,10 @@ respawn_at }` to react; it is sent after the player was moved.
 The inventory is untouched unless the game adds `DeathDropsPlugin<I>`
 (feature `items`, in no bundle), which leaves every stack of the
 `PrimaryContainer` at `died_at` as ordinary drops. A game makes ordinary
-drops of its own with `spawn_dropped_item`. See the README "Death and
-respawn" and "Drops made by the game" sections.
+drops of its own with `spawn_dropped_item`. Every drop lasts 60 seconds
+unless the game inserts `DropLifetime::new(secs)`, which then applies to all
+of them alike, death drops included. See the README "Death and respawn" and
+"Drops made by the game" sections.
 
 ## Styling the built-in UI
 

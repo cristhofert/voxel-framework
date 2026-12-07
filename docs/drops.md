@@ -97,6 +97,11 @@ broken voxel: `DROP_SPAWN_VELOCITY`, `DROP_LIFETIME_SECS`, same visuals, same
 collection. `DeathDropsPlugin<I>` leaves the inventory of a dead player this
 way; see the README "Drops made by the game" section.
 
+`DROP_LIFETIME_SECS` is 60 seconds. A game chooses another duration for every
+drop the framework makes (broken voxels, `spawn_dropped_item`, deaths) by
+inserting `DropLifetime::new(secs)`, or `DropLifetime::forever()`. It applies
+to drops that appear while the resource exists.
+
 Run `cargo run --example drops --no-default-features --features items` with a
 graphical display. Colored drops are initially stationary with no collector.
 Press Space to enable a collector at the center; nearby drops move toward it

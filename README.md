@@ -767,6 +767,28 @@ with more components. Both use `DROP_SPAWN_VELOCITY` (a small upward bounce)
 and `DROP_LIFETIME_SECS` (60 seconds); the fields of `DroppedItem` are public
 when a drop needs other values.
 
+#### How long drops stay
+
+`DropLifetime` is the one duration for every item lying in the world. No
+plugin inserts it; without it a drop lasts 60 seconds.
+
+```rust
+use bevy::prelude::*;
+use voxel_framework::prelude::*;
+
+App::new()
+    .add_plugins(DropsPlugin::<DefaultItem>::new())
+    // Ten minutes, whatever left the item there.
+    .insert_resource(DropLifetime::new(600.0));
+```
+
+While the resource exists it applies to the drops of a broken voxel, to
+`spawn_dropped_item` and to the drops of a death (below), so they all last
+the same. `DropLifetime::forever()` never expires a drop. The value is read
+when a drop appears: a change applies to later drops, and a drop already in
+the world keeps the time it has left. A `DroppedItem` the game spawns itself
+keeps the `lifetime` it was built with.
+
 `DeathDropsPlugin<I>` uses this for what a player carried. It is not part of
 any bundle: add it when death should cost the inventory.
 
@@ -783,6 +805,10 @@ App::new()
         velocity: Vec3::ZERO, // the default is the ordinary upward bounce
     });
 ```
+
+`DeathDropsConfig::lifetime` is for drops of a death that last differently
+from the others, and it is not used while a `DropLifetime` exists. For one
+duration everywhere, insert `DropLifetime` and leave this field alone.
 
 On each respawn, every occupied slot of the `PrimaryContainer` becomes one
 drop at the place of death and the slot is emptied; the capacity and the
