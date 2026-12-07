@@ -104,13 +104,17 @@ run framework systems, but it will not generate new chunks.
 |---|---|
 | Engine | `WorldPlugin`, `WorldConfigPlugin`, `RenderPlugin<V>`, `MeshPlugin<V>`, `OcclusionPlugin<V>`, `LoadingPlugin` |
 | World Data | `GeneratorPlugin<V>`, `MultiGeneratorPlugin<V>`, `PersistencePlugin<V>`, `WorldManifestPlugin<V, I>` |
-| Gameplay | `MiningPlugin`, `PlacementPlugin`, `PlayerPlugin<V>`, `HotbarPlugin`, `DropsPlugin<I>`, `CraftingPlugin<I>`, `MobPlugin<V>`, `StatusEffectsPlugin<E>` |
-| Default Implementation | `FragmentPlugin`, `MiningOverlayPlugin`, `SkyboxPlugin`, `SfxPlugin`, `DefaultAudioPlugin`, `UiPlugin`, `CrosshairPlugin`, `LoadingScreenPlugin`, `HotbarUiPlugin`, `PickupNotificationPlugin<I>`, `PauseMenuPlugin`, `DebugOverlayPlugin`, `DayCyclePlugin`, `SceneLightingPlugin`, `HeadlampPlugin`, `PlacedLightsPlugin` |
-| Convenience | `VoxelCorePlugin<V>`, `VoxelPlugin<V>`, `MiningInputPlugin<V, I>`, `PlacementInputPlugin<V>`, `CraftingUiPlugin<I>`, `CrosshairTargetPlugin<V>` |
+| Gameplay | `MiningPlugin`, `PlacementPlugin`, `PlayerPlugin<V>`, `HotbarPlugin`, `DropsPlugin<I>`, `DeathDropsPlugin<I>`, `CraftingPlugin<I>`, `MobPlugin<V>`, `MobSpawnerPlugin<V>`, `StatusEffectsPlugin<E>`, `VoxelContentPlugin<V>`, `ItemContentPlugin<I>`, `BlockDropContentPlugin<I>`, `VoxelStatsPlugin`, `VoxelEffectsPlugin` |
+| Default Implementation | `FragmentPlugin`, `MiningOverlayPlugin`, `SkyboxPlugin`, `SfxPlugin`, `DefaultAudioPlugin`, `UiPlugin`, `CrosshairPlugin`, `LoadingScreenPlugin`, `HotbarUiPlugin`, `HotbarContentPlugin<I>`, `PickupNotificationPlugin<I>`, `DropVisualPlugin<I>`, `PauseMenuPlugin`, `SettingsPlugin`, `VoxelHudPlugin`, `DebugOverlayPlugin`, `DayCyclePlugin`, `AmbientParticlesPlugin`, `SceneLightingPlugin`, `HeadlampPlugin`, `PlacedLightsPlugin` |
+| Convenience | `VoxelCorePlugin<V>`, `VoxelPlugin<V>`, `MiningInputPlugin<V, I>`, `PlacementInputPlugin<V>`, `CraftingUiPlugin<I>`, `CrosshairTargetPlugin<V>`, `AutomationPlugin` |
+
+This table follows the marker trait implementations in
+`src/plugin_category.rs`; the diagram above shows only part of it.
 
 Feature-gated plugins only exist when their Cargo features are enabled:
-`items` gates item/hotbar/drop UI pieces, `crafting` gates crafting and world
-manifest helpers, and `mobs` gates mob AI.
+`items` gates item/hotbar/drop pieces, `crafting` gates crafting and world
+manifest helpers, `mobs` gates mob AI and spawning, and `automation` gates
+`AutomationPlugin`.
 
 ## Compatibility and quick-start bundles
 
@@ -359,9 +363,10 @@ is not a documented public contract yet.
 
 ## Current limits / extension seams
 
-- Formal specs do not yet cover every architectural capability. Player and
-  Items are spec'd; streaming, generator, mesh, persistence, render, and
-  occlusion currently rely on Rustdoc/module docs.
+- Formal specs do not yet cover every architectural capability. The folders
+  under `openspec/specs/` are the capabilities with a spec; each one covers
+  the behavior of the changes archived into it, not the whole module.
+  Streaming and occlusion have none and rely on Rustdoc/module docs.
 - Runtime player mode switching is not a documented public feature.
 - The occlusion system hides chunks surrounded by solid neighbors; it does not
   perform general visibility determination from a camera.
@@ -384,5 +389,6 @@ is not a documented public contract yet.
 | `src/render/` | Chunk materials and render integration |
 | `src/player/` | Player plugin, modes, movement/look/collision/health |
 | `src/items/` | Inventory, hotbar, drops, pickup, item persistence |
-| `openspec/specs/player/spec.md` | Active formal Player capability spec |
-| `openspec/specs/items/spec.md` | Active formal Items capability spec |
+| `src/ui/` | Default UI: crosshair, loading screen, hotbar, notifications, pause and settings menus, retained HUD |
+| `src/plugin_category.rs` | Category marker traits and which plugin belongs to which |
+| `openspec/specs/<capability>/spec.md` | Formal spec of a capability, for example `player`, `items`, `ui` |
