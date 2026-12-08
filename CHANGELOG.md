@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CI guard for determinism (#123): `scripts/check-determinism.sh`, run by a
+  new "Determinism guard" job of the Rust CI workflow and by
+  `scripts/ci-local.sh`, fails when OS randomness (`thread_rng`,
+  `rand::random`, `rand::rng`, `fastrand`, `OsRng`) appears in `src/`, or the
+  system clock (`SystemTime::now`, `Instant::now`) in generation, chunk, noise
+  or persistence code. Repository tooling only: nothing changes for a game.
+
 ## [0.13.10] - 2026-12-07
 
 ### Fixed
