@@ -36,6 +36,10 @@ pub use runtime::{
 /// }
 /// ```
 ///
+/// The framework's own screens (pause and settings menus, hotbar, loading
+/// screen) already carry stable ids such as `pause.resume` or
+/// `settings.fov.increase`; `docs/automation.md` lists them.
+///
 /// The component is a plain label. It is compiled regardless of the
 /// `automation` feature, so tagging UI needs no `cfg`, and it does nothing on
 /// its own.

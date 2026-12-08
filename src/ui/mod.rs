@@ -83,6 +83,7 @@
 
 use bevy::prelude::*;
 
+use crate::automation::AutomationId;
 #[cfg(feature = "items")]
 use crate::items::inventory::ItemPickedUp;
 #[cfg(feature = "items")]
@@ -338,6 +339,7 @@ fn spawn_loading_overlay(
     commands
         .spawn((
             LoadingOverlay,
+            AutomationId::new("loading.screen"),
             Node {
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
@@ -354,6 +356,7 @@ fn spawn_loading_overlay(
             if let Some(heading) = &layout.heading {
                 parent.spawn((
                     LoadingHeading,
+                    AutomationId::new("loading.heading"),
                     heading_role,
                     Text::new(heading.clone()),
                     TextFont {
@@ -368,6 +371,7 @@ fn spawn_loading_overlay(
             // Title + progress text
             parent.spawn((
                 LoadingText,
+                AutomationId::new("loading.status"),
                 title_role,
                 Text::new(config.title.clone()),
                 TextFont {
@@ -383,6 +387,7 @@ fn spawn_loading_overlay(
                 parent
                     .spawn((
                         LoadingProgressBarTrack,
+                        AutomationId::new("loading.bar"),
                         Node {
                             width: layout.bar_width,
                             height: layout.bar_height,
@@ -395,6 +400,7 @@ fn spawn_loading_overlay(
                         // Fill
                         bar.spawn((
                             LoadingProgressBar,
+                            AutomationId::new("loading.bar.fill"),
                             Node {
                                 width: Val::Percent(0.0),
                                 height: Val::Percent(100.0),
@@ -1482,6 +1488,55 @@ mod loading_screen_tests {
             overlay.single(&world).expect("one overlay").0,
             Color::srgba(0.05, 0.05, 0.05, 0.95)
         );
+    }
+
+    #[test]
+    fn the_loading_screen_names_its_parts() {
+        let mut world = World::new();
+        world.insert_resource(LoadingScreenConfig::default());
+        world.insert_resource(LoadingScreenLayout {
+            heading: Some("Belt".to_string()),
+            ..Default::default()
+        });
+
+        spawn_overlay(&mut world);
+
+        let mut query = world.query::<(Entity, &crate::automation::AutomationId)>();
+        let ids: Vec<(String, Entity)> = query
+            .iter(&world)
+            .map(|(entity, id)| (id.as_str().to_string(), entity))
+            .collect();
+        let entity = |name: &str| {
+            let found: Vec<Entity> = ids
+                .iter()
+                .filter(|(id, _)| id == name)
+                .map(|(_, entity)| *entity)
+                .collect();
+            assert_eq!(found.len(), 1, "{name} must be on exactly one entity");
+            found[0]
+        };
+        assert!(
+            world
+                .get::<LoadingOverlay>(entity("loading.screen"))
+                .is_some()
+        );
+        assert!(
+            world
+                .get::<LoadingHeading>(entity("loading.heading"))
+                .is_some()
+        );
+        assert!(world.get::<LoadingText>(entity("loading.status")).is_some());
+        assert!(
+            world
+                .get::<LoadingProgressBarTrack>(entity("loading.bar"))
+                .is_some()
+        );
+        assert!(
+            world
+                .get::<LoadingProgressBar>(entity("loading.bar.fill"))
+                .is_some()
+        );
+        assert_eq!(ids.len(), 5);
     }
 
     #[test]

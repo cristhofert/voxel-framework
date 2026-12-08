@@ -95,9 +95,9 @@ script is loaded.
 [
   { "do": "wait_until", "condition": { "is": "world_ready" }, "timeout_frames": 3000 },
   { "do": "key", "key": "Escape" },
-  { "do": "wait_until", "condition": { "is": "ui_visible", "target": { "text": "Resume" } } },
+  { "do": "wait_until", "condition": { "is": "ui_visible", "target": { "id": "pause.resume" } } },
   { "do": "screenshot", "name": "pause-menu" },
-  { "do": "ui_activate", "target": { "text": "Resume" } },
+  { "do": "ui_activate", "target": { "id": "pause.resume" } },
   { "do": "quit" }
 ]
 ```
@@ -150,8 +150,9 @@ A `target` selects an element by any of:
 
 All the fields that are set must match. `ui_activate` needs exactly one
 visible, interactive match; if several elements share a text (for example the
-`<` and `>` arrows of the settings menu), it fails and says how many matched.
-Use an `id` or the `entity` number from `ui_list` in that case.
+`◀` and `▶` arrows of the settings menu), it fails and says how many matched.
+Use an `id` (see [the names of the built-in UI](#names-of-the-built-in-ui)) or
+the `entity` number from `ui_list` in that case.
 
 Text is the weakest handle: a relabeled button breaks the script. Tag your own
 UI with `AutomationId`, which is always available (no feature needed) and does
@@ -161,14 +162,46 @@ nothing by itself:
 commands.spawn((Button, Text::new("Start"), AutomationId::new("main_menu.start")));
 ```
 
-The framework's own menus are not tagged yet, so they are found by text.
+### Names of the built-in UI
+
+The framework's own screens are tagged, so scripts can use these ids instead
+of the visible text. They are stable: a rename is a breaking change for
+scripts and is announced in the changelog.
+
+| Screen | Element | Id |
+|---|---|---|
+| Pause menu | Overlay | `pause.menu` |
+| Pause menu | Buttons | `pause.resume`, `pause.settings`, `pause.quit` |
+| Settings | Overlay | `settings.menu` |
+| Settings | Back button | `settings.back` |
+| Settings | Built-in rows | `settings.<row>.decrease`, `settings.<row>.increase`, `settings.<row>.value`, where `<row>` is `fov`, `sfx_volume`, `render_distance` or `sensitivity` |
+| Settings | Options the game registered | `settings.custom.<key>.decrease`, `.increase`, `.value`, with the key given to `SettingDef` |
+| Hotbar | Root, slots (from 0) | `hotbar`, `hotbar.slot.<n>` |
+| Hotbar (item content) | Selected item name | `hotbar.selected_name` |
+| Hotbar (item content) | Symbol and count of a slot | `hotbar.slot.<n>.symbol`, `hotbar.slot.<n>.count` |
+| Loading screen | Overlay, heading, status line | `loading.screen`, `loading.heading`, `loading.status` |
+| Loading screen | Progress bar and its fill | `loading.bar`, `loading.bar.fill` |
+
+The arrows are on the buttons, so `ui_activate` presses them; a `.value` id is
+on the text that shows the current value, so a target with both `id` and
+`text` checks it:
+
+```json
+{ "do": "ui_activate", "target": { "id": "settings.fov.increase" } },
+{ "do": "wait_until", "condition": { "is": "ui_visible",
+  "target": { "id": "settings.fov.value", "text": "95°" } } }
+```
+
+The retained HUD, the crosshair and the pickup notifications are not tagged:
+the HUD only shows what the game registered, so the game names those
+elements itself.
 
 `ui_list` reports, for every button, text node and tagged node:
 
 ```json
 {
   "entity": 4294966123,
-  "id": null,
+  "id": "pause.resume",
   "kind": "button",
   "text": "Resume",
   "interactive": true,
