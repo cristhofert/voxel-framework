@@ -165,6 +165,42 @@ developer machine and not in CI; and a screenshot shows one frame, so motion
 and timing still need other evidence. Say in the verify report what you looked
 at and what you could not check. The `automation/` directory is git-ignored.
 
+## Worktrees
+
+Work happens in git worktrees, one per piece of work. The main checkout is
+only the place they are created from.
+
+1. **One worktree per piece of work.** An issue, a release, an SDD archive:
+   each gets its own worktree and branch, under `.claude/worktrees/<name>`
+   (git-ignored). Name both after the work, for example
+   `.claude/worktrees/issue-105` on `claude/issue-105-settings-values`.
+2. **The main checkout stays on `dev` and clean.** Do not edit, commit or
+   switch branches there. Update it with `git pull --ff-only`.
+3. **Do not remove a worktree or delete its branch on your own**, local or
+   remote, not even after its pull request is merged. The owner of the
+   repository asks for the cleanup. When asked, list the worktrees with the
+   state of their pull requests first.
+4. **Use the waiting time.** While one pull request waits for CI or for the
+   release preflight (about 20 minutes each), start the next piece of work in
+   another worktree. Two things do not run in parallel: `cargo` (one run at a
+   time on the machine) and steps that depend on each other, such as two
+   pull requests that edit `[Unreleased]` in `CHANGELOG.md`.
+5. **Keep a baseline for "before".** For a visual change, take the "before"
+   screenshot from a worktree on `origin/dev` (`.claude/worktrees/baseline`,
+   detached; refresh it with `git switch --detach origin/dev`) and the
+   "after" from the worktree of the change, with the same automation script.
+   Put both in the verify report or the pull request.
+6. **A publication uses its own clean worktree** at the exact commit the
+   release preflight validated: [`docs/releasing.md`](docs/releasing.md)
+   asks for a clean checkout of that commit, and the main checkout may have
+   moved on.
+
+Worktrees may share one build directory (`CARGO_TARGET_DIR`) to avoid
+compiling Bevy once per worktree. Two worktrees at the same crate version
+then reuse each other's test binary: before trusting a result, touch the
+sources (`find src tests examples -name '*.rs' -exec touch {} +`) and check
+that the number of tests run is the one you expect.
+
 ## Spec-Driven Development (SDD)
 
 This repo uses **SDD** for substantial changes. The artifacts are files in `openspec/`, written by hand: no command generates them. See [`docs/sdd/workflow.md`](docs/sdd/workflow.md) for the full workflow and [`docs/sdd/conventions.md`](docs/sdd/conventions.md) for what counts as substantial.
