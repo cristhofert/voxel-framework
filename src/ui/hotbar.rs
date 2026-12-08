@@ -1,5 +1,6 @@
 //! Optional hotbar presentation and inventory content.
 
+use crate::automation::AutomationId;
 use crate::items::HotbarState;
 use bevy::prelude::*;
 
@@ -204,6 +205,7 @@ fn spawn_hotbar_ui(
     commands
         .spawn((
             HotbarUiRoot,
+            AutomationId::new("hotbar"),
             Node {
                 width: percent(100),
                 position_type: PositionType::Absolute,
@@ -231,6 +233,7 @@ fn spawn_hotbar_ui(
                     let selected = i == hotbar.selected;
                     row.spawn((
                         HotbarSlot(i),
+                        AutomationId::new(format!("hotbar.slot.{i}")),
                         Node {
                             width: px(size),
                             min_width: px(0),
@@ -392,6 +395,35 @@ mod tests {
         assert_eq!(root.padding.left, Val::Px(16.0));
         assert_eq!(root.padding.right, Val::Px(16.0));
         assert_eq!(world.query::<&HotbarSlot>().iter(world).count(), 14);
+    }
+    #[test]
+    fn the_hotbar_names_its_root_and_slots() {
+        let mut app = App::new();
+        app.insert_resource(HotbarState::new(3))
+            .add_plugins(HotbarUiPlugin);
+        app.update();
+        let world = app.world_mut();
+        let mut query = world.query::<(
+            &crate::automation::AutomationId,
+            Has<HotbarUiRoot>,
+            Option<&HotbarSlot>,
+        )>();
+        let mut ids: Vec<String> = query
+            .iter(world)
+            .map(|(id, root, slot)| {
+                match (root, slot) {
+                    (true, _) => assert_eq!(id.as_str(), "hotbar"),
+                    (_, Some(slot)) => assert_eq!(id.as_str(), format!("hotbar.slot.{}", slot.0)),
+                    _ => panic!("unexpected id {}", id.as_str()),
+                }
+                id.as_str().to_string()
+            })
+            .collect();
+        ids.sort();
+        assert_eq!(
+            ids,
+            ["hotbar", "hotbar.slot.0", "hotbar.slot.1", "hotbar.slot.2"]
+        );
     }
     #[test]
     fn legacy_ui_needs_no_inventory_or_content_plugin() {
