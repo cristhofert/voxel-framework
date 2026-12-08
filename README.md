@@ -1747,6 +1747,30 @@ registry.register(
 The framework only stores the handles: the game loads the fonts. The debug
 overlay always uses the engine default font.
 
+### Bold, light and other weights
+
+Each text of the built-in plugins is drawn with the face of its file, whatever
+the weight of that file: a bold-only family such as `DejaVuSerif-Bold.ttf`
+works as a `display` font. The framework reads the weight class of the file
+once it is loaded and sets `TextFont::weight` to it.
+
+This matters because Bevy 0.18 asks the text engine for the family of the
+file at the weight of `TextFont::weight`, which is 400 unless it is set, and
+the engine takes a face of that family only at exactly that weight. For text
+of your own with a font whose weight is not 400, set the weight of the file,
+or the text may be drawn in another font that is already loaded:
+
+```rust
+commands.spawn((
+    Text::new("Title"),
+    TextFont {
+        font: asset_server.load("fonts/DejaVuSerif-Bold.ttf"),
+        weight: FontWeight::BOLD,
+        ..default()
+    },
+));
+```
+
 The pause menu and the settings screen follow `UiFonts` too, so the two faces
 are configured once: the titles (`PAUSED`, `SETTINGS`) use `display` and the
 buttons, labels and values use `text`. Two things differ from the other

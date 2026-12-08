@@ -60,6 +60,7 @@ use crate::settings::{
     CustomSettings, RENDER_DISTANCE_STEP, RENDER_DISTANCE_UNLOAD_MARGIN, SettingChanged,
 };
 use crate::ui::UiFonts;
+use crate::ui::fonts::{FontWeightFromFile, register_font_file_weight};
 use crate::world::{ChunkManager, WorldConfig};
 
 /// Asset path of the NotoSans font embedded into the framework binary.
@@ -668,6 +669,7 @@ impl Plugin for PauseMenuPlugin {
         embedded_asset!(app, "NotoSans-Regular.ttf");
         embedded_asset!(app, "NotoSansSymbols2-Regular.ttf");
 
+        register_font_file_weight(app);
         app.init_resource::<PauseMenuConfig>();
         app.init_resource::<PauseMenuTheme>();
         app.init_resource::<PauseMenuButtonOutlines>();
@@ -867,6 +869,7 @@ fn spawn_btn<C: Component + ThemedButton>(
         .with_children(|b| {
             b.spawn((
                 Text::new(label),
+                FontWeightFromFile,
                 TextFont {
                     font,
                     font_size: 20.0,
@@ -969,6 +972,7 @@ fn spawn_pause_menu(
             overlay.spawn(panel_node(&theme)).with_children(|p| {
                 p.spawn((
                     Text::new("PAUSED"),
+                    FontWeightFromFile,
                     TextFont {
                         font: title_font,
                         font_size: 52.0,
@@ -1124,6 +1128,7 @@ fn spawn_settings_menu(
             overlay.spawn(panel_node(&theme)).with_children(|p| {
                 p.spawn((
                     Text::new("SETTINGS"),
+                    FontWeightFromFile,
                     TextFont {
                         font: title_font,
                         font_size: 42.0,
@@ -1296,6 +1301,7 @@ fn spawn_slider_row<L: Component, D: Component + ThemedButton, I: Component + Th
 ) {
     row.spawn((
         Text::new(label),
+        FontWeightFromFile,
         TextFont {
             font: font.clone(),
             font_size: 20.0,
@@ -1341,6 +1347,7 @@ fn spawn_slider_row<L: Component, D: Component + ThemedButton, I: Component + Th
             value_marker,
             AutomationId::new(format!("{id}.value")),
             Text::new(value),
+            FontWeightFromFile,
             value_font.clone(),
             TextColor(theme.text),
             TextLayout::new_with_linebreak(LineBreak::NoWrap),
@@ -1350,6 +1357,7 @@ fn spawn_slider_row<L: Component, D: Component + ThemedButton, I: Component + Th
             cell.spawn((
                 SettingValueSizer,
                 Text::new(text.clone()),
+                FontWeightFromFile,
                 value_font.clone(),
                 TextLayout::new_with_linebreak(LineBreak::NoWrap),
                 stacked(),
@@ -2319,6 +2327,17 @@ mod tests {
         }
         for text in BODY {
             assert_eq!(text_font(world, text), body, "body {text}");
+        }
+    }
+
+    #[test]
+    fn every_menu_text_takes_the_weight_of_its_font_file() {
+        let mut world = menus_with_fonts(Some(test_fonts::other()), None);
+        let mut query = world.query::<(&Text, Has<FontWeightFromFile>)>();
+        let texts: Vec<_> = query.iter(&world).collect();
+        assert!(texts.len() > TITLES.len() + BODY.len());
+        for (text, marked) in texts {
+            assert!(marked, "{:?} is not marked", text.0);
         }
     }
 
