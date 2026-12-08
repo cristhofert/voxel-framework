@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Built-in UI text with a font whose weight is not 400 is drawn in that font
+  (#115). With `UiFonts::new(DejaVu Serif Bold, DejaVu Sans Mono)` the titles
+  were drawn in the mono face.
+  - Cause: Bevy 0.18 asks the text engine for the family of the file at the
+    weight of `TextFont::weight`, 400 by default, and the engine takes a face
+    of that family only at exactly that weight. A bold or light file was
+    skipped and a fallback face drew the text; on Linux that is the first
+    loaded font of a list that includes `Noto Sans`, `DejaVu Sans` and
+    `DejaVu Sans Mono`.
+  - The loading screen, retained HUD, hotbar, pickup notifications, pause
+    menu and settings screen now set `TextFont::weight` of their text to the
+    weight class of its font file once the font is loaded, and again when
+    the font changes or is reloaded.
+  - Text of the game is not changed. The README ("UI Fonts") shows how to set
+    the weight for it. No code changes for a game.
+
 ## [0.13.10] - 2026-12-07
 
 ### Fixed

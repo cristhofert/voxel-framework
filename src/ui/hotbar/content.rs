@@ -12,7 +12,7 @@ use crate::voxel::VoxelType;
 
 use super::{HotbarSlot, HotbarUiRoot, SlotContent, spawn_hotbar_ui};
 use crate::ui::UiFonts;
-use crate::ui::fonts::{UiFontRole, register_ui_fonts};
+use crate::ui::fonts::{FontWeightFromFile, UiFontRole, register_ui_fonts};
 
 /// Explicit item-to-icon colors in sRGB RGBA, the same space as
 /// `VoxelType::color` and `ItemType::color`. No byte-id or name inference is
@@ -228,6 +228,7 @@ fn spawn_content(
             .spawn((
                 SelectedName,
                 role,
+                FontWeightFromFile,
                 crate::ui::ShadowedText,
                 Text::new("Empty hands"),
                 TextFont {
@@ -265,6 +266,7 @@ fn spawn_content(
             parent.spawn((
                 SlotSymbol(slot.0),
                 role,
+                FontWeightFromFile,
                 crate::ui::ShadowedText,
                 Text::new(""),
                 TextFont {
@@ -277,6 +279,7 @@ fn spawn_content(
             parent.spawn((
                 SlotCount(slot.0),
                 role,
+                FontWeightFromFile,
                 crate::ui::ShadowedText,
                 Text::new(""),
                 TextFont {
@@ -1229,6 +1232,22 @@ mod tests {
             With<SlotCount>,
         )>>();
         query.iter(world).map(|font| font.font.clone()).collect()
+    }
+
+    #[test]
+    fn name_symbols_and_counts_take_the_weight_of_their_font_file() {
+        let mut app = app();
+        container(&mut app);
+        app.update();
+        let world = app.world_mut();
+        let mut query = world.query_filtered::<Has<crate::ui::fonts::FontWeightFromFile>, Or<(
+            With<SelectedName>,
+            With<SlotSymbol>,
+            With<SlotCount>,
+        )>>();
+        let marked: Vec<bool> = query.iter(world).collect();
+        assert_eq!(marked.len(), 29);
+        assert!(marked.iter().all(|marked| *marked));
     }
 
     #[test]
