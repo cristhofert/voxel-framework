@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The full table is in `docs/automation.md`. No code changes for a game
     and nothing changes on screen; `ui_list` now reports these elements with
     their id, and a game query on `AutomationId` sees them too.
+- `examples/ui_styling.rs`: the loading screen with a `LoadingScreenLayout`
+  and a retained HUD text element without a panel over bright snow, with
+  `--text-shadow` to insert `UiTextShadow::default()` and
+  `--generation-delay-ms <ms>` to keep the loading screen up. Feature-free;
+  `examples/automation/ui_styling.json` captures both (#119). No library
+  change.
 
 ### Fixed
 

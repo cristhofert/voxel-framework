@@ -269,6 +269,7 @@ does nothing:
 | `cargo run --example effect_definitions` | Headless | Inspect author-defined global/entity effects |
 | `cargo run --example hud` | Headless; feature-independent | Inspect neutral retained HUD definitions, same-frame publication, and updates |
 | `cargo run --example terrain_materials` | Graphical; display required; feature-independent | See one voxel type drawn with a game-registered material |
+| `cargo run --example ui_styling` | Graphical; display required; feature-independent | See the loading screen layout and the HUD text shadow over bright terrain |
 | `cargo run --example basic_world` | Graphical; display required; requires `items` (enabled by default) | Run the small playable asteroid example |
 | `cargo run --example minetest` | Graphical; display required; requires `items`, `crafting`, and `mobs` (enabled by default) | Run the larger integration example |
 
