@@ -50,6 +50,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Text of the game is not changed. The README ("UI Fonts") shows how to set
     the weight for it. No code changes for a game.
 
+### Fixed
+
+- Settings screen: a label wider than its column no longer wraps onto a
+  second line (#125). The label column was 200 px wide whatever the font, so
+  a registered setting with a long name, or a wide text face, broke in two
+  and made its row taller than the others.
+  - A label now stays on one line and the label column is as wide as the
+    widest label (never narrower than the 200 px it had), like the value
+    column since 0.13.10.
+  - With the default font and the built-in rows nothing moves. A longer
+    label widens the panel when `PauseMenuTheme::panel_width` is `Auto`;
+    with a fixed `panel_width` it overflows the panel instead of wrapping.
+    No code changes for a game.
+
 ## [0.13.10] - 2026-12-07
 
 ### Fixed
