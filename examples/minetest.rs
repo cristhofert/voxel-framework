@@ -12,6 +12,14 @@
 //!   F5 — Speed effect  |  F6 — Regeneration effect
 //!   F7 — Poison effect  |  F8 — Jump Boost effect
 //!   P — Haste effect
+//!
+//! The log reports every damage the player takes and every respawn, with the
+//! health left and the places of death and respawn.
+//!
+//! Built with `--features automation`, the example also accepts two flags of
+//! its own (the framework never reads the command line):
+//!   --automation <script.json>   run the steps in the file, then exit
+//!   --automation-remote <port>   serve the remote endpoint on 127.0.0.1
 
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
@@ -237,7 +245,49 @@ fn load_world_config(default_name: &str) -> WorldConfig {
         })
 }
 
-fn main() {
+/// Value that follows `flag` on the command line, if the flag is present.
+fn flag_value(flag: &str) -> Option<String> {
+    let args: Vec<String> = std::env::args().collect();
+    args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
+}
+
+/// Builds the automation plugin from this example's own `--automation` and
+/// `--automation-remote` flags. Without either flag the plugin is disabled and
+/// adds nothing to the app.
+#[cfg(feature = "automation")]
+fn automation_plugin() -> AutomationPlugin {
+    let script = flag_value("--automation");
+    let remote = flag_value("--automation-remote");
+    if script.is_none() && remote.is_none() {
+        return AutomationPlugin::disabled();
+    }
+
+    let mut config = AutomationConfig::default();
+    if let Some(path) = script {
+        config = config.with_script_file(&path).unwrap_or_else(|error| {
+            eprintln!("{error}");
+            std::process::exit(2);
+        });
+    }
+    if let Some(port) = remote {
+        let port = port.parse().unwrap_or_else(|_| {
+            eprintln!("--automation-remote needs a port number, got '{port}'");
+            std::process::exit(2);
+        });
+        config = config.with_remote(port);
+    }
+    AutomationPlugin::enabled(config)
+}
+
+/// Returns the app's exit status so a failed automation script ends the
+/// process with a non-zero code.
+fn main() -> AppExit {
+    #[cfg(not(feature = "automation"))]
+    if flag_value("--automation").is_some() || flag_value("--automation-remote").is_some() {
+        eprintln!("automation flags need the example built with `--features automation`");
+        std::process::exit(2);
+    }
+
     let mut world_config = load_world_config("minetest");
 
     let mut player_config = PlayerConfig {
@@ -261,8 +311,8 @@ fn main() {
         sfx_config.volume = saved.sfx_volume;
     }
 
-    App::new()
-        .add_plugins(DefaultPlugins)
+    let mut app = App::new();
+    app.add_plugins(DefaultPlugins)
         // ── Engine (terrain voxel type) ──────────────────────────────────────
         .add_plugins(VoxelPlugin::<DefaultTerrainVoxel>::new())
         .add_plugins(GeneratorPlugin::<DefaultTerrainVoxel>::new())
@@ -276,6 +326,8 @@ fn main() {
         // ── Mining & placement input (batteries-included) ────────────────────
         .add_plugins(MiningInputPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
         .add_plugins(DropsPlugin::<DefaultItem>::new())
+        // Draws each drop as a small cube in the item's color.
+        .add_plugins(DropVisualPlugin::<DefaultItem>::new())
         // PlacementInputPlugin maps hotbar slot N to voxel byte N+1:
         // slot 0 → Grass, slot 1 → Dirt, slot 2 → Stone, etc.
         .add_plugins(PlacementInputPlugin::<DefaultTerrainVoxel>::new())
@@ -344,9 +396,38 @@ fn main() {
                 update_effects_hud,
                 handle_save_settings,
                 attach_item_collector,
+                log_damage_and_respawn.after(PlayerSystems),
             ),
-        )
-        .run();
+        );
+
+    #[cfg(feature = "automation")]
+    app.add_plugins(automation_plugin());
+
+    app.run()
+}
+
+/// Logs every damage the player takes and every respawn.
+///
+/// It runs after `PlayerSystems`, so the health is read after the damage of
+/// the frame was applied: a lethal damage logs the full health of the
+/// respawned player.
+fn log_damage_and_respawn(
+    mut damaged: MessageReader<PlayerDamaged>,
+    mut respawned: MessageReader<PlayerRespawned>,
+    health: Res<PlayerHealth>,
+) {
+    for event in damaged.read() {
+        info!(
+            "player damaged: {:.1} (health {:.1}/{:.1})",
+            event.amount, health.health, health.max_health
+        );
+    }
+    for event in respawned.read() {
+        info!(
+            "player respawned: died at {:.1}, respawned at {:.1} (health {:.1}/{:.1})",
+            event.died_at, event.respawn_at, health.health, health.max_health
+        );
+    }
 }
 
 /// Persists current in-memory settings (FOV, volume, render distance, sensitivity)

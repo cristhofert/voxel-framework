@@ -54,6 +54,7 @@ use bevy::asset::embedded_asset;
 use bevy::prelude::*;
 
 use crate::audio::{SfxConfig, SfxEvent, SfxRequest};
+use crate::automation::AutomationId;
 use crate::player::{Player, PlayerConfig};
 use crate::settings::{
     CustomSettings, RENDER_DISTANCE_STEP, RENDER_DISTANCE_UNLOAD_MARGIN, SettingChanged,
@@ -836,10 +837,12 @@ fn escape_to_resume(
 
 // ─── Spawn helpers ────────────────────────────────────────────────────────────
 
+#[allow(clippy::too_many_arguments)]
 fn spawn_btn<C: Component + ThemedButton>(
     parent: &mut ChildSpawnerCommands,
     label: &str,
     action: C,
+    id: AutomationId,
     width: f32,
     height: f32,
     font: Handle<Font>,
@@ -849,6 +852,7 @@ fn spawn_btn<C: Component + ThemedButton>(
     parent
         .spawn((
             action,
+            id,
             Button,
             Node {
                 width: Val::Px(width),
@@ -960,7 +964,7 @@ fn spawn_pause_menu(
     let (title_font, config) = menu_fonts(&config, ui_fonts.as_deref(), embedded.as_deref());
     let (node, bg) = overlay_node(&theme);
     commands
-        .spawn((PauseMenuRoot, node, bg))
+        .spawn((PauseMenuRoot, AutomationId::new("pause.menu"), node, bg))
         .with_children(|overlay| {
             overlay.spawn(panel_node(&theme)).with_children(|p| {
                 p.spawn((
@@ -980,6 +984,7 @@ fn spawn_pause_menu(
                     p,
                     "Resume",
                     PauseButton::Resume,
+                    AutomationId::new("pause.resume"),
                     280.0,
                     52.0,
                     config.font.clone(),
@@ -989,6 +994,7 @@ fn spawn_pause_menu(
                     p,
                     "Settings",
                     PauseButton::Settings,
+                    AutomationId::new("pause.settings"),
                     280.0,
                     52.0,
                     config.font.clone(),
@@ -998,6 +1004,7 @@ fn spawn_pause_menu(
                     p,
                     "Quit",
                     PauseButton::Quit,
+                    AutomationId::new("pause.quit"),
                     280.0,
                     52.0,
                     config.font.clone(),
@@ -1107,7 +1114,12 @@ fn spawn_settings_menu(
     let theme = current_theme(theme);
     let (node, bg) = overlay_node(&theme);
     commands
-        .spawn((SettingsMenuRoot, node, bg))
+        .spawn((
+            SettingsMenuRoot,
+            AutomationId::new("settings.menu"),
+            node,
+            bg,
+        ))
         .with_children(|overlay| {
             overlay.spawn(panel_node(&theme)).with_children(|p| {
                 p.spawn((
@@ -1128,6 +1140,7 @@ fn spawn_settings_menu(
                     spawn_slider_row(
                         p,
                         "Field of View",
+                        "settings.fov",
                         format!("{fov_deg:.0}°"),
                         &["120°".to_string()],
                         FovLabel,
@@ -1141,6 +1154,7 @@ fn spawn_settings_menu(
                     spawn_slider_row(
                         p,
                         "SFX Volume",
+                        "settings.sfx_volume",
                         format!("{volume_pct:.0}%"),
                         &["100%".to_string()],
                         VolumeLabel,
@@ -1154,6 +1168,7 @@ fn spawn_settings_menu(
                     spawn_slider_row(
                         p,
                         "Render Distance",
+                        "settings.render_distance",
                         format!("{render_dist_chunks} chunks"),
                         &["32 chunks".to_string()],
                         RenderDistLabel,
@@ -1167,6 +1182,7 @@ fn spawn_settings_menu(
                     spawn_slider_row(
                         p,
                         "Sensitivity",
+                        "settings.sensitivity",
                         format!("{sensitivity_pct:.0}%"),
                         &["100%".to_string()],
                         SensitivityLabel,
@@ -1183,6 +1199,7 @@ fn spawn_settings_menu(
                         spawn_slider_row(
                             p,
                             def.label(),
+                            &format!("settings.custom.{key}"),
                             custom
                                 .as_ref()
                                 .and_then(|custom| custom.display(key))
@@ -1216,6 +1233,7 @@ fn spawn_settings_menu(
                         row,
                         "< Back",
                         SettingsButton::Back,
+                        AutomationId::new("settings.back"),
                         200.0,
                         50.0,
                         config.font.clone(),
@@ -1266,6 +1284,7 @@ fn settings_rows_node() -> Node {
 fn spawn_slider_row<L: Component, D: Component + ThemedButton, I: Component + ThemedButton>(
     row: &mut ChildSpawnerCommands,
     label: &str,
+    id: &str,
     value: String,
     widest: &[String],
     value_marker: L,
@@ -1288,7 +1307,16 @@ fn spawn_slider_row<L: Component, D: Component + ThemedButton, I: Component + Th
             ..default()
         },
     ));
-    spawn_btn(row, "\u{25C0}", dec, 44.0, 44.0, symbol_font.clone(), theme);
+    spawn_btn(
+        row,
+        "\u{25C0}",
+        dec,
+        AutomationId::new(format!("{id}.decrease")),
+        44.0,
+        44.0,
+        symbol_font.clone(),
+        theme,
+    );
     // The value cell stacks the value on top of hidden copies of the widest
     // values of the row, so the cell is as wide as the widest of them and
     // the row does not move while the player changes the value.
@@ -1311,6 +1339,7 @@ fn spawn_slider_row<L: Component, D: Component + ThemedButton, I: Component + Th
     .with_children(|cell| {
         cell.spawn((
             value_marker,
+            AutomationId::new(format!("{id}.value")),
             Text::new(value),
             value_font.clone(),
             TextColor(theme.text),
@@ -1328,7 +1357,16 @@ fn spawn_slider_row<L: Component, D: Component + ThemedButton, I: Component + Th
             ));
         }
     });
-    spawn_btn(row, "\u{25B6}", inc, 44.0, 44.0, symbol_font, theme);
+    spawn_btn(
+        row,
+        "\u{25B6}",
+        inc,
+        AutomationId::new(format!("{id}.increase")),
+        44.0,
+        44.0,
+        symbol_font,
+        theme,
+    );
 }
 
 /// Despawns the settings overlay when leaving [`PauseMenuState::Settings`].
@@ -2852,5 +2890,95 @@ mod tests {
         for pressed in [pause_pressed, settings_pressed] {
             assert_eq!(background(&world, pressed), Color::srgb(0.35, 0.35, 0.50));
         }
+    }
+
+    // ─── Automation ids ───────────────────────────────────────────────────
+
+    /// Every `AutomationId` in the world, with whether its entity is a button.
+    fn automation_ids(world: &mut World) -> Vec<(String, Entity, bool)> {
+        let mut query = world.query::<(Entity, &AutomationId, Has<Button>)>();
+        query
+            .iter(world)
+            .map(|(entity, id, button)| (id.as_str().to_string(), entity, button))
+            .collect()
+    }
+
+    /// The single entity tagged `id`, and whether it is a button.
+    fn tagged(ids: &[(String, Entity, bool)], id: &str) -> (Entity, bool) {
+        let found: Vec<_> = ids.iter().filter(|(name, ..)| name == id).collect();
+        assert_eq!(found.len(), 1, "{id} must be on exactly one entity");
+        (found[0].1, found[0].2)
+    }
+
+    #[test]
+    fn the_pause_menu_names_its_overlay_and_buttons() {
+        let mut world = menu_world(None);
+        open_pause_menu(&mut world);
+        let ids = automation_ids(&mut world);
+
+        let (overlay, _) = tagged(&ids, "pause.menu");
+        assert!(world.get::<PauseMenuRoot>(overlay).is_some());
+        for (id, expected) in [
+            ("pause.resume", "Resume"),
+            ("pause.settings", "Settings"),
+            ("pause.quit", "Quit"),
+        ] {
+            let (entity, is_button) = tagged(&ids, id);
+            assert!(is_button, "{id} must be on the button");
+            let label = world.get::<Children>(entity).unwrap()[0];
+            assert_eq!(world.get::<Text>(label).unwrap().0, expected);
+        }
+        assert_eq!(ids.len(), 4);
+    }
+
+    #[test]
+    fn the_settings_menu_names_every_arrow_and_value() {
+        let mut world = world_with_custom_options();
+        let ids = automation_ids(&mut world);
+
+        let (overlay, _) = tagged(&ids, "settings.menu");
+        assert!(world.get::<SettingsMenuRoot>(overlay).is_some());
+        assert!(tagged(&ids, "settings.back").1);
+        let rows = [
+            ("settings.fov", "90°"),
+            ("settings.sfx_volume", "100%"),
+            ("settings.render_distance", "10 chunks"),
+            ("settings.sensitivity", "100%"),
+            ("settings.custom.chamfer", "On"),
+            ("settings.custom.scale", "1.00"),
+        ];
+        for (row, value) in rows {
+            for arrow in ["decrease", "increase"] {
+                let id = format!("{row}.{arrow}");
+                assert!(tagged(&ids, &id).1, "{id} must be on the button");
+            }
+            let id = format!("{row}.value");
+            let (entity, is_button) = tagged(&ids, &id);
+            assert!(!is_button);
+            let text = &world.get::<Text>(entity).expect("a value text").0;
+            assert!(world.get::<SettingValueSizer>(entity).is_none());
+            assert_eq!(text, value, "{id}");
+        }
+        assert_eq!(ids.len(), 2 + rows.len() * 3);
+    }
+
+    #[test]
+    fn the_arrow_ids_press_the_matching_setting() {
+        let mut world = world_with_custom_options();
+        let ids = automation_ids(&mut world);
+        let (decrease, _) = tagged(&ids, "settings.fov.decrease");
+        let (increase, _) = tagged(&ids, "settings.fov.increase");
+        assert!(matches!(
+            world.get::<SettingsButton>(decrease),
+            Some(SettingsButton::FovDec)
+        ));
+        assert!(matches!(
+            world.get::<SettingsButton>(increase),
+            Some(SettingsButton::FovInc)
+        ));
+        let (custom, _) = tagged(&ids, "settings.custom.scale.increase");
+        let button = world.get::<CustomSettingButton>(custom).unwrap();
+        assert_eq!(button.key, "scale");
+        assert!(button.increase);
     }
 }

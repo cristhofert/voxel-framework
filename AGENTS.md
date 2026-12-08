@@ -157,7 +157,10 @@ camera, list the UI on screen, save screenshots and exit with a status code.
 It is inert unless the game adds it enabled, usually behind a command-line
 flag of the game's own; the framework never turns it on by itself and a
 release build without the feature contains none of it. Tag your UI with
-`AutomationId` (always available) so scripts do not depend on visible text.
+`AutomationId` (always available) so scripts do not depend on visible text;
+the built-in pause and settings menus, hotbar and loading screen already
+carry stable ids (`pause.resume`, `settings.fov.increase`, …), listed in the
+automation doc.
 
 Automation scripts are JSON files. They are a test tool, not game
 configuration, so they do not contradict the rule above that there is no JSON
