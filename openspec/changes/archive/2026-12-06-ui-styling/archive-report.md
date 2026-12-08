@@ -10,3 +10,5 @@ Never verified, from `verify-report.md`:
 - The settings screen with outlines was captured but not read.
 
 Looked at on the day of the archive, on the code of 0.13.8, with the `minetest` example and temporary code that is in no commit: two runs, with and without `UiTextShadow::default()`, over bright sand. With the resource, the name of the selected item above the hotbar and the pickup notification show a dark copy one pixel down and to the right; without it they do not.
+
+Looked at on 2026-12-08, on the code of 0.13.10, with the `ui_styling` example and `examples/automation/ui_styling.json` (#119): the loading screen at 43% and 97%, and the default shadow on a retained HUD text element without a panel over snow. See `docs/verification/loading-screen-and-hud-shadow.md`.
