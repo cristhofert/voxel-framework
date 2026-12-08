@@ -81,6 +81,8 @@ settings submenu and exits by itself. It leaves in `./automation/`:
 
 - `world.png`, `pause-menu.png`, `settings-menu.png`: screenshots.
 - `pause-menu-ui.json`: the UI elements visible in the pause menu.
+- `settings-menu-ui.json`: the same for the settings screen, hidden elements
+  included (`"visible": false`).
 - `report.json`: every step, whether it succeeded, and the error if one failed.
 
 ## Scripts

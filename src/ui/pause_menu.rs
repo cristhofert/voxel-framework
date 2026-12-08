@@ -451,6 +451,10 @@ struct SettingsMenuRoot;
 /// The centered panel of either menu; child of the overlay root.
 #[derive(Component)]
 struct PauseMenuPanel;
+/// A hidden copy of one of the widest values of a settings row. It takes room
+/// in the value cell and is never drawn.
+#[derive(Component)]
+struct SettingValueSizer;
 #[derive(Component)]
 struct FovLabel;
 #[derive(Component)]
@@ -1120,78 +1124,88 @@ fn spawn_settings_menu(
                     },
                 ));
 
-                spawn_slider_row(
-                    p,
-                    "Field of View",
-                    format!("{fov_deg:.0}°"),
-                    FovLabel,
-                    SettingsButton::FovDec,
-                    SettingsButton::FovInc,
-                    config.font.clone(),
-                    config.symbol_font.clone(),
-                    &theme,
-                );
-
-                spawn_slider_row(
-                    p,
-                    "SFX Volume",
-                    format!("{volume_pct:.0}%"),
-                    VolumeLabel,
-                    SettingsButton::VolumeDec,
-                    SettingsButton::VolumeInc,
-                    config.font.clone(),
-                    config.symbol_font.clone(),
-                    &theme,
-                );
-
-                spawn_slider_row(
-                    p,
-                    "Render Distance",
-                    format!("{render_dist_chunks} chunks"),
-                    RenderDistLabel,
-                    SettingsButton::RenderDistDec,
-                    SettingsButton::RenderDistInc,
-                    config.font.clone(),
-                    config.symbol_font.clone(),
-                    &theme,
-                );
-
-                spawn_slider_row(
-                    p,
-                    "Sensitivity",
-                    format!("{sensitivity_pct:.0}%"),
-                    SensitivityLabel,
-                    SettingsButton::SensitivityDec,
-                    SettingsButton::SensitivityInc,
-                    config.font.clone(),
-                    config.symbol_font.clone(),
-                    &theme,
-                );
-
-                // Options the game registered, in registration order.
-                for def in custom.iter().flat_map(|custom| custom.defs()) {
-                    let key = def.key();
+                p.spawn(settings_rows_node()).with_children(|p| {
                     spawn_slider_row(
                         p,
-                        def.label(),
-                        custom
-                            .as_ref()
-                            .and_then(|custom| custom.display(key))
-                            .unwrap_or_default(),
-                        CustomSettingLabel(key.to_string()),
-                        CustomSettingButton {
-                            key: key.to_string(),
-                            increase: false,
-                        },
-                        CustomSettingButton {
-                            key: key.to_string(),
-                            increase: true,
-                        },
+                        "Field of View",
+                        format!("{fov_deg:.0}°"),
+                        &["120°".to_string()],
+                        FovLabel,
+                        SettingsButton::FovDec,
+                        SettingsButton::FovInc,
                         config.font.clone(),
                         config.symbol_font.clone(),
                         &theme,
                     );
-                }
+
+                    spawn_slider_row(
+                        p,
+                        "SFX Volume",
+                        format!("{volume_pct:.0}%"),
+                        &["100%".to_string()],
+                        VolumeLabel,
+                        SettingsButton::VolumeDec,
+                        SettingsButton::VolumeInc,
+                        config.font.clone(),
+                        config.symbol_font.clone(),
+                        &theme,
+                    );
+
+                    spawn_slider_row(
+                        p,
+                        "Render Distance",
+                        format!("{render_dist_chunks} chunks"),
+                        &["32 chunks".to_string()],
+                        RenderDistLabel,
+                        SettingsButton::RenderDistDec,
+                        SettingsButton::RenderDistInc,
+                        config.font.clone(),
+                        config.symbol_font.clone(),
+                        &theme,
+                    );
+
+                    spawn_slider_row(
+                        p,
+                        "Sensitivity",
+                        format!("{sensitivity_pct:.0}%"),
+                        &["100%".to_string()],
+                        SensitivityLabel,
+                        SettingsButton::SensitivityDec,
+                        SettingsButton::SensitivityInc,
+                        config.font.clone(),
+                        config.symbol_font.clone(),
+                        &theme,
+                    );
+
+                    // Options the game registered, in registration order.
+                    for def in custom.iter().flat_map(|custom| custom.defs()) {
+                        let key = def.key();
+                        spawn_slider_row(
+                            p,
+                            def.label(),
+                            custom
+                                .as_ref()
+                                .and_then(|custom| custom.display(key))
+                                .unwrap_or_default(),
+                            &custom
+                                .as_ref()
+                                .map(|custom| custom.widest_displays(key))
+                                .unwrap_or_default(),
+                            CustomSettingLabel(key.to_string()),
+                            CustomSettingButton {
+                                key: key.to_string(),
+                                increase: false,
+                            },
+                            CustomSettingButton {
+                                key: key.to_string(),
+                                increase: true,
+                            },
+                            config.font.clone(),
+                            config.symbol_font.clone(),
+                            &theme,
+                        );
+                    }
+                });
 
                 p.spawn(Node {
                     margin: UiRect::top(Val::Px(20.0)),
@@ -1212,11 +1226,48 @@ fn spawn_settings_menu(
         });
 }
 
+/// Width of the label column of the settings rows.
+const SETTING_LABEL_WIDTH: f32 = 200.0;
+/// Narrowest the value column of the settings rows gets.
+const SETTING_VALUE_MIN_WIDTH: f32 = 80.0;
+
+/// The grid that holds every settings row: label, decrease button, value,
+/// increase button.
+///
+/// One grid for all the rows, instead of one flex row each, lets the widest
+/// value set the width of the value column for every row. A value never
+/// wraps, whatever the font, and the buttons of all rows stay aligned. Each
+/// value cell also reserves room for the widest values of its row (see
+/// [`spawn_slider_row`]), so the column keeps its width as values change. The
+/// gaps are the ones the separate rows had (12 px between columns, 14 px
+/// between rows).
+fn settings_rows_node() -> Node {
+    Node {
+        display: Display::Grid,
+        grid_template_columns: vec![
+            GridTrack::px(SETTING_LABEL_WIDTH),
+            GridTrack::auto(),
+            GridTrack::minmax(
+                MinTrackSizingFunction::Px(SETTING_VALUE_MIN_WIDTH),
+                MaxTrackSizingFunction::MaxContent,
+            ),
+            GridTrack::auto(),
+        ],
+        column_gap: Val::Px(12.0),
+        row_gap: Val::Px(14.0),
+        align_items: AlignItems::Center,
+        ..default()
+    }
+}
+
+/// Spawns the four cells of one settings row into the grid of
+/// [`settings_rows_node`].
 #[allow(clippy::too_many_arguments)]
 fn spawn_slider_row<L: Component, D: Component + ThemedButton, I: Component + ThemedButton>(
-    parent: &mut ChildSpawnerCommands,
+    row: &mut ChildSpawnerCommands,
     label: &str,
     value: String,
+    widest: &[String],
     value_marker: L,
     dec: D,
     inc: I,
@@ -1224,45 +1275,60 @@ fn spawn_slider_row<L: Component, D: Component + ThemedButton, I: Component + Th
     symbol_font: Handle<Font>,
     theme: &PauseMenuTheme,
 ) {
-    parent
-        .spawn(Node {
-            flex_direction: FlexDirection::Row,
-            align_items: AlignItems::Center,
-            column_gap: Val::Px(12.0),
+    row.spawn((
+        Text::new(label),
+        TextFont {
+            font: font.clone(),
+            font_size: 20.0,
             ..default()
-        })
-        .with_children(|row| {
-            row.spawn((
-                Text::new(label),
-                TextFont {
-                    font: font.clone(),
-                    font_size: 20.0,
-                    ..default()
-                },
-                TextColor(theme.label),
-                Node {
-                    width: Val::Px(200.0),
-                    ..default()
-                },
+        },
+        TextColor(theme.label),
+        Node {
+            width: Val::Px(SETTING_LABEL_WIDTH),
+            ..default()
+        },
+    ));
+    spawn_btn(row, "\u{25C0}", dec, 44.0, 44.0, symbol_font.clone(), theme);
+    // The value cell stacks the value on top of hidden copies of the widest
+    // values of the row, so the cell is as wide as the widest of them and
+    // the row does not move while the player changes the value.
+    let value_font = TextFont {
+        font,
+        font_size: 22.0,
+        ..default()
+    };
+    let stacked = || Node {
+        grid_row: GridPlacement::start(1),
+        grid_column: GridPlacement::start(1),
+        justify_self: JustifySelf::Center,
+        ..default()
+    };
+    row.spawn(Node {
+        display: Display::Grid,
+        justify_self: JustifySelf::Center,
+        ..default()
+    })
+    .with_children(|cell| {
+        cell.spawn((
+            value_marker,
+            Text::new(value),
+            value_font.clone(),
+            TextColor(theme.text),
+            TextLayout::new_with_linebreak(LineBreak::NoWrap),
+            stacked(),
+        ));
+        for text in widest {
+            cell.spawn((
+                SettingValueSizer,
+                Text::new(text.clone()),
+                value_font.clone(),
+                TextLayout::new_with_linebreak(LineBreak::NoWrap),
+                stacked(),
+                Visibility::Hidden,
             ));
-            spawn_btn(row, "\u{25C0}", dec, 44.0, 44.0, symbol_font.clone(), theme);
-            row.spawn((
-                value_marker,
-                Text::new(value),
-                TextFont {
-                    font: font.clone(),
-                    font_size: 22.0,
-                    ..default()
-                },
-                TextColor(theme.text),
-                Node {
-                    width: Val::Px(80.0),
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ));
-            spawn_btn(row, "\u{25B6}", inc, 44.0, 44.0, symbol_font, theme);
-        });
+        }
+    });
+    spawn_btn(row, "\u{25B6}", inc, 44.0, 44.0, symbol_font, theme);
 }
 
 /// Despawns the settings overlay when leaving [`PauseMenuState::Settings`].
@@ -2493,6 +2559,123 @@ mod tests {
         let mut buttons = world.query_filtered::<&ChildOf, With<PauseButton>>();
         let parents: Vec<Entity> = buttons.iter(&world).map(|c| c.parent()).collect();
         assert_eq!(parents, vec![panel_entity; 3]);
+    }
+
+    /// The four built-in value texts of the settings rows: wrapping rule,
+    /// the cell they are in and the node the cell is a child of.
+    fn setting_values(world: &mut World) -> Vec<(LineBreak, Entity, Entity)> {
+        let mut query = world.query_filtered::<(&TextLayout, &ChildOf), Or<(
+            With<FovLabel>,
+            With<VolumeLabel>,
+            With<RenderDistLabel>,
+            With<SensitivityLabel>,
+        )>>();
+        let cells: Vec<(LineBreak, Entity)> = query
+            .iter(world)
+            .map(|(layout, parent)| (layout.linebreak, parent.parent()))
+            .collect();
+        cells
+            .into_iter()
+            .map(|(linebreak, cell)| {
+                let rows = world.get::<ChildOf>(cell).expect("a cell has a parent");
+                (linebreak, cell, rows.parent())
+            })
+            .collect()
+    }
+
+    /// The hidden texts that reserve room in the value cell of `Marker`.
+    fn sizers_beside<Marker: Component>(world: &mut World) -> Vec<String> {
+        let mut value = world.query_filtered::<&ChildOf, With<Marker>>();
+        let cell = value.single(world).expect("one value").parent();
+        let mut sizers = world
+            .query_filtered::<(&Text, &ChildOf, &Visibility, &TextLayout, &TextFont), With<SettingValueSizer>>();
+        sizers
+            .iter(world)
+            .filter(|(_, parent, ..)| parent.parent() == cell)
+            .map(|(text, _, visibility, layout, font)| {
+                assert_eq!(*visibility, Visibility::Hidden);
+                assert_eq!(layout.linebreak, LineBreak::NoWrap);
+                assert_eq!(font.font_size, 22.0);
+                text.0.clone()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn settings_values_never_wrap_and_share_one_column() {
+        let mut world = menu_world(None);
+
+        open_settings_menu(&mut world);
+
+        let values = setting_values(&mut world);
+        assert_eq!(values.len(), 4);
+        let rows = values[0].2;
+        for (linebreak, cell, parent) in &values {
+            // A value wider than the column widens the column instead of
+            // breaking onto a second line.
+            assert_eq!(*linebreak, LineBreak::NoWrap);
+            let cell = world.get::<Node>(*cell).expect("the cell has a node");
+            assert_eq!(cell.width, Val::Auto);
+            assert_eq!(cell.justify_self, JustifySelf::Center);
+            // One grid holds every row, so the widest value sets the width
+            // of the column for all of them and the arrows stay aligned.
+            assert_eq!(*parent, rows);
+        }
+        let grid = world.get::<Node>(rows).expect("the rows have a node");
+        assert_eq!(grid.display, Display::Grid);
+        assert_eq!(
+            grid.grid_template_columns,
+            vec![
+                GridTrack::px(200.0),
+                GridTrack::auto(),
+                GridTrack::minmax(
+                    MinTrackSizingFunction::Px(80.0),
+                    MaxTrackSizingFunction::MaxContent,
+                ),
+                GridTrack::auto(),
+            ]
+        );
+        assert_eq!(grid.column_gap, Val::Px(12.0));
+        assert_eq!(grid.row_gap, Val::Px(14.0));
+        assert_eq!(grid.align_items, AlignItems::Center);
+    }
+
+    #[test]
+    fn each_settings_row_reserves_room_for_its_widest_value() {
+        let mut world = menu_world(None);
+
+        open_settings_menu(&mut world);
+
+        // The row keeps its width while the player changes the value.
+        assert_eq!(sizers_beside::<FovLabel>(&mut world), ["120°"]);
+        assert_eq!(sizers_beside::<VolumeLabel>(&mut world), ["100%"]);
+        assert_eq!(sizers_beside::<RenderDistLabel>(&mut world), ["32 chunks"]);
+        assert_eq!(sizers_beside::<SensitivityLabel>(&mut world), ["100%"]);
+    }
+
+    #[test]
+    fn the_value_of_a_registered_setting_shares_the_column_of_the_built_in_ones() {
+        let mut world = menu_world(None);
+        let mut custom = crate::settings::CustomSettings::default();
+        custom.register(crate::settings::SettingDef::toggle(
+            "wide",
+            "A wide value",
+            false,
+        ));
+        world.insert_resource(custom);
+
+        open_settings_menu(&mut world);
+
+        let rows = setting_values(&mut world)[0].2;
+        let mut query = world.query_filtered::<(&TextLayout, &ChildOf), With<CustomSettingLabel>>();
+        let (layout, parent) = query.single(&world).expect("one registered value");
+        assert_eq!(layout.linebreak, LineBreak::NoWrap);
+        let cell = parent.parent();
+        assert_eq!(world.get::<ChildOf>(cell).expect("a parent").parent(), rows);
+        assert_eq!(
+            sizers_beside::<CustomSettingLabel>(&mut world),
+            ["On", "Off"]
+        );
     }
 
     #[test]

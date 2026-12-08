@@ -10,6 +10,7 @@
   { "do": "ui_activate", "target": { "text": "Settings" } },
   { "do": "wait_until", "condition": { "is": "ui_visible", "target": { "text": "< Back" } }, "timeout_frames": 120 },
   { "do": "wait_frames", "frames": 10 },
+  { "do": "ui_list", "name": "settings-menu-ui" },
   { "do": "screenshot", "name": "settings-menu" },
   { "do": "quit" }
 ]

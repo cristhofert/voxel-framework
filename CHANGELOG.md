@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Settings screen: a value wider than its column no longer wraps onto a
+  second line (#105). The column was 80 px wide whatever the font, so the
+  built-in `10 chunks` of Render Distance broke in two and made its row
+  taller than the others.
+  - The value column is now as wide as the widest value any row can show
+    (never narrower than the 80 px it had), and a value stays on one line.
+    The rows share that column, so their buttons stay aligned.
+  - The column does not change width while the player changes a value: each
+    row reserves room for its widest value. For a registered setting that is
+    `On`/`Off` for a toggle and the smallest and largest number for a
+    stepper.
+  - Visible change: with the default font the value column is 105 px wide
+    instead of 80, so the increase buttons sit 25 px further right. No code
+    changes for a game.
+
 ## [0.13.9] - 2026-12-07
 
 ### Changed
