@@ -61,8 +61,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Text of the game is not changed. The README ("UI Fonts") shows how to set
     the weight for it. No code changes for a game.
 
-### Fixed
-
 - Settings screen: a label wider than its column no longer wraps onto a
   second line (#125). The label column was 200 px wide whatever the font, so
   a registered setting with a long name, or a wide text face, broke in two
@@ -74,6 +72,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     label widens the panel when `PauseMenuTheme::panel_width` is `Auto`;
     with a fixed `panel_width` it overflows the panel instead of wrapping.
     No code changes for a game.
+
+- The crosshair is no longer drawn over the pause menu and the settings
+  screen (#126). With the default theme the menu has no opaque panel, so the
+  crosshair showed among the settings rows.
+  - `CrosshairPlugin` hides the crosshair while `PauseMenuState` is `Paused`
+    or `Settings`, and shows it again on `Playing`, in the same frame.
+  - It writes the crosshair's visibility only when the menu state changes,
+    and never in a game without `PauseMenuPlugin`. No code changes for a
+    game.
 
 ## [0.13.10] - 2026-12-07
 
