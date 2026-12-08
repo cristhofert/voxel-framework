@@ -616,6 +616,11 @@ pub struct Player {
     /// While `false`, gravity is suppressed so the player does not fall through
     /// un-loaded terrain during world generation.
     pub(crate) world_loaded: bool,
+    /// How far [`player_move`] moved the player this frame.
+    ///
+    /// Taken (and zeroed) by [`player_resolve_collision`], which resolves the
+    /// collision along that path instead of only where it ends.
+    pub(crate) frame_motion: Vec3,
     /// `true` until the player's first landing after spawn (or respawn).
     ///
     /// Skips fall-damage on that landing so a spawn point slightly above the
@@ -669,6 +674,7 @@ impl Default for Player {
             impact_speed: 0.0,
             footstep_timer: 0.0,
             world_loaded: false,
+            frame_motion: Vec3::ZERO,
             spawn_immune: true,
             sprinting: false,
             crouching: false,
@@ -822,6 +828,7 @@ pub fn spawn_player(
             impact_speed: 0.0,
             footstep_timer: 0.0,
             world_loaded: false,
+            frame_motion: Vec3::ZERO,
             spawn_immune: true,
             sprinting: false,
             crouching: false,
@@ -1317,6 +1324,7 @@ pub fn player_move<V: VoxelType>(
         return;
     };
 
+    player.frame_motion = Vec3::ZERO;
     if !player_input_active(windows) {
         player.velocity = Vec3::ZERO;
         return;
@@ -1444,6 +1452,7 @@ pub fn player_move<V: VoxelType>(
                 if wait_for_chunks && !player_chunks_loaded(transform.translation, &manager) {
                     transform.translation = start;
                 }
+                player.frame_motion = transform.translation - start;
                 viewer.position = transform.translation;
                 return;
             }
@@ -1480,6 +1489,7 @@ pub fn player_move<V: VoxelType>(
         player.vertical_velocity = 0.0;
     }
 
+    player.frame_motion = transform.translation - start;
     // Keep the streaming origin at the player position.
     viewer.position = transform.translation;
 }
@@ -1503,6 +1513,15 @@ pub fn player_move<V: VoxelType>(
 ///
 /// The final corrected position is written back to the player transform. This
 /// system should always run **after** [`player_move`] in the same frame.
+///
+/// **Fast movement.** When [`player_move`] moved the player further than half
+/// of [`PLAYER_RADIUS`] in the frame (a long fall, a low frame rate), the
+/// steps above run several times along that movement instead of once where it
+/// ends, so the capsule stops at the first surface it meets instead of being
+/// pushed out of wherever it ended. In [`PlayerMode::Grounded`] the rest of
+/// the fall is dropped after the landing. Within each step the faces of the
+/// voxels are resolved before their edges and corners, so a flat surface
+/// pushes only along its normal.
 ///
 /// When the player arrives at a surface faster than
 /// [`PlayerMovementConfig::impact_speed_threshold`], one [`PlayerImpact`] is
@@ -1529,6 +1548,7 @@ pub fn player_resolve_collision<V: VoxelType>(
         player.velocity
     };
     let start_pos = player_tf.translation;
+    let motion = std::mem::take(&mut player.frame_motion);
     if is_grounded {
         player.on_ground = false;
         player.impact_speed = 0.0; // reset each frame; set below on landing
@@ -1554,7 +1574,17 @@ pub fn player_resolve_collision<V: VoxelType>(
         }
     }
 
-    let mut pos = player_tf.translation;
+    // A long movement is resolved in sub-steps, so the capsule never ends a
+    // step deeper in a voxel than the push-out can undo in the direction it
+    // came from. A movement shorter than one sub-step is resolved once, where
+    // it ends.
+    let sub_steps = collision_sub_steps(motion);
+    let mut step = motion / sub_steps as f32;
+    let mut pos = if sub_steps > 1 {
+        player_tf.translation - motion
+    } else {
+        player_tf.translation
+    };
     // FreeFlight: capsule spine follows entity rotation (true 6DOF).
     // Grounded: spine is always world-vertical (Vec3::Y) so the capsule stands upright.
     let up = if is_grounded {
@@ -1566,49 +1596,72 @@ pub fn player_resolve_collision<V: VoxelType>(
     let extent = half_height + PLAYER_RADIUS;
     let voxel_size = VOXEL_SIZE;
 
-    for (chunk, chunk_tf) in &chunk_q {
-        let chunk_pos = chunk_tf.translation;
-        let local = pos - chunk_pos;
+    for _ in 0..sub_steps {
+        if sub_steps > 1 {
+            pos += step;
+        }
+        let was_on_ground = player.on_ground;
+        // Faces first: once the capsule is off the face it rests or leans
+        // on, the neighboring voxels of that face no longer overlap it, so
+        // their edges do not push it along the face.
+        for faces_only in [true, false] {
+            for (chunk, chunk_tf) in &chunk_q {
+                let chunk_pos = chunk_tf.translation;
+                let local = pos - chunk_pos;
 
-        // AABB of voxels that could possibly overlap the capsule.
-        let min_vox = IVec3::new(
-            ((local.x - extent) / voxel_size).floor() as i32,
-            ((local.y - extent) / voxel_size).floor() as i32,
-            ((local.z - extent) / voxel_size).floor() as i32,
-        );
-        let max_vox = IVec3::new(
-            ((local.x + extent) / voxel_size).ceil() as i32,
-            ((local.y + extent) / voxel_size).ceil() as i32,
-            ((local.z + extent) / voxel_size).ceil() as i32,
-        );
+                // AABB of voxels that could possibly overlap the capsule.
+                let min_vox = IVec3::new(
+                    ((local.x - extent) / voxel_size).floor() as i32,
+                    ((local.y - extent) / voxel_size).floor() as i32,
+                    ((local.z - extent) / voxel_size).floor() as i32,
+                );
+                let max_vox = IVec3::new(
+                    ((local.x + extent) / voxel_size).ceil() as i32,
+                    ((local.y + extent) / voxel_size).ceil() as i32,
+                    ((local.z + extent) / voxel_size).ceil() as i32,
+                );
 
-        // Clamp to chunk bounds for the loop — is_solid_at returns false for
-        // out-of-range coords, but skipping them avoids pointless iterations.
-        let lo = min_vox.max(IVec3::ZERO);
-        let hi = max_vox.min(IVec3::splat(CHUNK_SIZE as i32 - 1));
+                // Clamp to chunk bounds for the loop — is_solid_at returns false for
+                // out-of-range coords, but skipping them avoids pointless iterations.
+                let lo = min_vox.max(IVec3::ZERO);
+                let hi = max_vox.min(IVec3::splat(CHUNK_SIZE as i32 - 1));
 
-        for vx in lo.x..=hi.x {
-            for vy in lo.y..=hi.y {
-                for vz in lo.z..=hi.z {
-                    if !chunk.is_solid_at(vx as usize, vy as usize, vz as usize) {
-                        continue;
-                    }
-                    let new_pos = push_capsule_out(pos, up, half_height, chunk_pos, vx, vy, vz);
+                for vx in lo.x..=hi.x {
+                    for vy in lo.y..=hi.y {
+                        for vz in lo.z..=hi.z {
+                            if !chunk.is_solid_at(vx as usize, vy as usize, vz as usize) {
+                                continue;
+                            }
+                            let Some((delta, is_face)) =
+                                capsule_push(pos, up, half_height, chunk_pos, vx, vy, vz)
+                            else {
+                                continue;
+                            };
+                            if faces_only && !is_face {
+                                continue;
+                            }
+                            let new_pos = pos + delta;
 
-                    // In grounded mode detect landing: a positive Y correction
-                    // means the player was pushed upward off a solid surface.
-                    if is_grounded && new_pos.y > pos.y + 0.001 {
-                        if !player.on_ground {
-                            // First contact this frame — record impact speed for fall damage.
-                            player.impact_speed = player.vertical_velocity.abs();
+                            // In grounded mode detect landing: a positive Y correction
+                            // means the player was pushed upward off a solid surface.
+                            if is_grounded && new_pos.y > pos.y + 0.001 {
+                                if !player.on_ground {
+                                    // First contact this frame — record impact speed for fall damage.
+                                    player.impact_speed = player.vertical_velocity.abs();
+                                }
+                                player.on_ground = true;
+                                player.vertical_velocity = 0.0;
+                            }
+
+                            pos = new_pos;
                         }
-                        player.on_ground = true;
-                        player.vertical_velocity = 0.0;
                     }
-
-                    pos = new_pos;
                 }
             }
+        }
+        // After the landing the rest of the fall is not applied.
+        if player.on_ground && !was_on_ground {
+            step.y = step.y.max(0.0);
         }
     }
 
@@ -1880,6 +1933,23 @@ pub fn respawn_system(
 /// A degenerate case (sphere center exactly inside the voxel) is handled by
 /// pushing along the dominant axis of the relative offset to avoid a zero-
 /// length normal.
+/// Longest movement resolved in one step: half the capsule radius, so the
+/// spine never enters a voxel it was outside of before the step.
+const COLLISION_SUB_STEP: f32 = PLAYER_RADIUS * 0.5;
+/// Upper bound of sub-steps in one frame. Above it the steps get longer.
+const MAX_COLLISION_SUB_STEPS: u32 = 64;
+
+/// Number of collision steps for a frame that moved the player by `motion`.
+fn collision_sub_steps(motion: Vec3) -> u32 {
+    let steps = (motion.length() / COLLISION_SUB_STEP).ceil();
+    if steps.is_finite() {
+        (steps as u32).clamp(1, MAX_COLLISION_SUB_STEPS)
+    } else {
+        1
+    }
+}
+
+#[cfg(test)]
 fn push_capsule_out(
     pos: Vec3,
     up: Vec3,
@@ -1889,6 +1959,21 @@ fn push_capsule_out(
     vy: i32,
     vz: i32,
 ) -> Vec3 {
+    capsule_push(pos, up, half_height, chunk_pos, vx, vy, vz).map_or(pos, |(delta, _)| pos + delta)
+}
+
+/// The push that takes the capsule out of one voxel, or `None` when they do
+/// not overlap. The flag says whether the capsule meets a face of the voxel
+/// (or is inside it) rather than one of its edges or corners.
+fn capsule_push(
+    pos: Vec3,
+    up: Vec3,
+    half_height: f32,
+    chunk_pos: Vec3,
+    vx: i32,
+    vy: i32,
+    vz: i32,
+) -> Option<(Vec3, bool)> {
     let vmin = chunk_pos + Vec3::new(vx as f32, vy as f32, vz as f32) * VOXEL_SIZE;
     let vmax = vmin + Vec3::splat(VOXEL_SIZE);
 
@@ -1913,8 +1998,10 @@ fn push_capsule_out(
     let dist_sq = diff.length_squared();
 
     if dist_sq >= PLAYER_RADIUS * PLAYER_RADIUS {
-        return pos;
+        return None;
     }
+    // A face contact separates along one axis only.
+    let is_face = diff.abs().cmpgt(Vec3::splat(1e-6)).bitmask().count_ones() <= 1;
 
     let delta = if dist_sq > f32::EPSILON {
         let dist = dist_sq.sqrt();
@@ -1933,7 +2020,7 @@ fn push_capsule_out(
         }
     };
 
-    pos + delta
+    Some((delta, is_face))
 }
 
 /// Emits [`SfxRequest`] footstep sounds when the player walks on solid ground.
@@ -3998,6 +4085,132 @@ mod tests {
 
         let p = app.world().get::<Player>(player).unwrap();
         assert_eq!(p.vertical_velocity, 0.0);
+    }
+
+    /// App running [`player_move`] and then [`player_resolve_collision`] over
+    /// one solid chunk at the origin, with a grounded player `gap` units above
+    /// its top face at `x`/`z`, falling at `fall_speed`.
+    fn falling_app(x: f32, z: f32, gap: f32, fall_speed: f32) -> (App, Entity) {
+        use crate::voxel::DefaultVoxel;
+        let (mut app, player) = movement_app(None, Vec3::ZERO);
+        app.add_systems(
+            Update,
+            player_resolve_collision::<DefaultVoxel>.after(player_move::<DefaultVoxel>),
+        );
+        app.world_mut().spawn((
+            crate::test_support::filled_chunk(DefaultVoxel::Rock),
+            Transform::default(),
+        ));
+        {
+            let mut p = app.world_mut().get_mut::<Player>(player).unwrap();
+            p.mode = PlayerMode::Grounded {
+                gravity: 20.0,
+                jump_speed: 8.0,
+            };
+            p.world_loaded = true;
+            p.vertical_velocity = -fall_speed;
+        }
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .unwrap()
+            .translation = Vec3::new(x, resting_height() + gap, z);
+        (app, player)
+    }
+
+    /// Height of a standing player's center on the top face of the chunk.
+    fn resting_height() -> f32 {
+        CHUNK_SIZE as f32 * VOXEL_SIZE + PLAYER_HALF_HEIGHT + PLAYER_RADIUS
+    }
+
+    fn advance(app: &mut App, millis: u64) {
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(millis));
+        app.update();
+    }
+
+    #[test]
+    fn a_fast_landing_in_a_long_frame_ends_on_the_surface_where_it_fell() {
+        // The speed of a 40-unit fall under gravity 20, in a frame of 12 FPS:
+        // the capsule would travel more than two voxels into the ground.
+        for (x, z) in [(8.0, 8.0), (8.6, 8.6), (8.5, 8.5), (3.25, 12.9)] {
+            let (mut app, player) = falling_app(x, z, 0.1, 28.0);
+
+            advance(&mut app, 83);
+
+            let position = app.world().get::<Transform>(player).unwrap().translation;
+            assert!(
+                (position.x - x).abs() < 1e-3 && (position.z - z).abs() < 1e-3,
+                "fell at {x}/{z}, landed at {position:?}"
+            );
+            assert!(
+                (position.y - resting_height()).abs() < 1e-2,
+                "fell at {x}/{z}, landed at {position:?}"
+            );
+            let p = app.world().get::<Player>(player).unwrap();
+            assert!(p.on_ground);
+            assert_eq!(p.vertical_velocity, 0.0);
+        }
+    }
+
+    #[test]
+    fn a_fast_flight_into_a_wall_in_a_long_frame_stops_at_the_wall() {
+        use crate::voxel::DefaultVoxel;
+        let (mut app, player) = movement_app(None, Vec3::X * 40.0);
+        app.add_systems(
+            Update,
+            player_resolve_collision::<DefaultVoxel>.after(player_move::<DefaultVoxel>),
+        );
+        app.world_mut().spawn((
+            crate::test_support::filled_chunk(DefaultVoxel::Rock),
+            Transform::default(),
+        ));
+        // In front of the chunk's -X face, level with its middle.
+        let start = Vec3::new(-1.0, 8.3, 8.0);
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .unwrap()
+            .translation = start;
+
+        advance(&mut app, 100);
+
+        let position = app.world().get::<Transform>(player).unwrap().translation;
+        assert!(
+            (position.x + PLAYER_RADIUS).abs() < 1e-3,
+            "stopped at {position:?}"
+        );
+        assert!(
+            (position.y - start.y).abs() < 1e-3 && (position.z - start.z).abs() < 1e-3,
+            "stopped at {position:?}"
+        );
+    }
+
+    #[test]
+    fn a_fast_landing_records_the_speed_of_the_fall() {
+        let (mut app, player) = falling_app(8.0, 8.0, 0.1, 28.0);
+
+        advance(&mut app, 83);
+
+        let p = app.world().get::<Player>(player).unwrap();
+        // Gravity of this frame is added before the landing.
+        assert!((p.impact_speed - (28.0 + 20.0 * 0.083)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_fast_landing_keeps_the_horizontal_movement_of_its_frame() {
+        let (mut app, player) = falling_app(4.0, 8.0, 0.1, 28.0);
+        app.world_mut().get_mut::<Player>(player).unwrap().velocity = Vec3::X * 6.0;
+
+        advance(&mut app, 83);
+
+        let position = app.world().get::<Transform>(player).unwrap().translation;
+        let speed = app.world().get::<Player>(player).unwrap().velocity.x;
+        assert!(
+            (position.x - (4.0 + speed * 0.083)).abs() < 1e-3,
+            "{position:?}"
+        );
+        assert!((position.z - 8.0).abs() < 1e-3, "{position:?}");
+        assert!((position.y - resting_height()).abs() < 1e-2, "{position:?}");
     }
 
     #[test]
