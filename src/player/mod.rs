@@ -1917,22 +1917,6 @@ pub fn respawn_system(
 
 // ─── Push helper ─────────────────────────────────────────────────────────────
 
-/// Returns the corrected capsule-center position after pushing out of a solid voxel.
-///
-/// The algorithm treats the capsule as a swept sphere along the spine segment
-/// `[pos − up*half_height, pos + up*half_height]`:
-///
-/// 1. Find the point on the spine segment closest to the voxel AABB center
-///    (clamped parametric projection, `t ∈ [0, 1]`).
-/// 2. Treat that spine point as a sphere center `sphere_c` with radius
-///    [`PLAYER_RADIUS`].
-/// 3. Find the point on the voxel AABB closest to `sphere_c`.
-/// 4. If the sphere overlaps the AABB (distance² < `PLAYER_RADIUS²`), compute
-///    the minimum translation vector and apply it to `pos`.
-///
-/// A degenerate case (sphere center exactly inside the voxel) is handled by
-/// pushing along the dominant axis of the relative offset to avoid a zero-
-/// length normal.
 /// Longest movement resolved in one step: half the capsule radius, so the
 /// spine never enters a voxel it was outside of before the step.
 const COLLISION_SUB_STEP: f32 = PLAYER_RADIUS * 0.5;
@@ -1949,6 +1933,7 @@ fn collision_sub_steps(motion: Vec3) -> u32 {
     }
 }
 
+/// The corrected capsule-center position after pushing out of one solid voxel.
 #[cfg(test)]
 fn push_capsule_out(
     pos: Vec3,
@@ -1965,6 +1950,21 @@ fn push_capsule_out(
 /// The push that takes the capsule out of one voxel, or `None` when they do
 /// not overlap. The flag says whether the capsule meets a face of the voxel
 /// (or is inside it) rather than one of its edges or corners.
+///
+/// The algorithm treats the capsule as a swept sphere along the spine segment
+/// `[pos − up*half_height, pos + up*half_height]`:
+///
+/// 1. Find the point on the spine segment closest to the voxel AABB center
+///    (clamped parametric projection, `t ∈ [0, 1]`).
+/// 2. Treat that spine point as a sphere center `sphere_c` with radius
+///    [`PLAYER_RADIUS`].
+/// 3. Find the point on the voxel AABB closest to `sphere_c`.
+/// 4. If the sphere overlaps the AABB (distance² < `PLAYER_RADIUS²`), compute
+///    the minimum translation vector.
+///
+/// A degenerate case (sphere center exactly inside the voxel) is handled by
+/// pushing along the dominant axis of the relative offset to avoid a zero-
+/// length normal.
 fn capsule_push(
     pos: Vec3,
     up: Vec3,
