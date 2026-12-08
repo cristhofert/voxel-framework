@@ -1499,6 +1499,12 @@ style falls back: `idle: None` keeps the classic cross and `targeting: None`
 shows the idle look. Styled shapes are centered on the screen; a state without
 a style keeps the classic cross exactly as `CrosshairConfig` draws it.
 
+With `PauseMenuPlugin`, the crosshair is hidden while the pause menu or the
+settings screen is open and comes back when the game returns to `Playing`.
+The plugin sets the visibility of the crosshair only in the frame the menu
+state changes, so a visibility the game sets while playing is kept until the
+menu is next opened or closed. Without `PauseMenuPlugin` it never touches it.
+
 ## Static Sky
 
 `SkyboxMode::Static` describes a sky with no day cycle: a background color and

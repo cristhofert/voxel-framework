@@ -9,6 +9,7 @@
 use bevy::prelude::*;
 
 use crate::chunk::Chunk;
+use crate::ui::PauseMenuState;
 use crate::voxel::VoxelType;
 use crate::world::ChunkManager;
 use crate::world::mining::ToolStats;
@@ -530,6 +531,31 @@ fn update_crosshair(
     }
 }
 
+/// Hides the crosshair while the pause menu or the settings screen is open,
+/// and shows it again when the game returns to `Playing`.
+///
+/// Writes only in the frame `PauseMenuState` changes, so a visibility the game
+/// sets on the crosshair while playing is kept. Does nothing when the state
+/// does not exist (no [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin)).
+fn hide_crosshair_in_menus(
+    pause: Option<Res<State<PauseMenuState>>>,
+    mut roots: Query<&mut Visibility, With<CrosshairDrawn>>,
+) {
+    let Some(pause) = pause else {
+        return;
+    };
+    if !pause.is_changed() {
+        return;
+    }
+    let wanted = match pause.get() {
+        PauseMenuState::Playing => Visibility::Inherited,
+        PauseMenuState::Paused | PauseMenuState::Settings => Visibility::Hidden,
+    };
+    for mut visibility in &mut roots {
+        visibility.set_if_neq(wanted);
+    }
+}
+
 /// Plugin that renders a fixed center-screen crosshair from UI nodes.
 ///
 /// By default the crosshair is built from four [`Node`] rectangles (left,
@@ -543,6 +569,11 @@ fn update_crosshair(
 /// while the player points at something, insert [`CrosshairStyles`] and
 /// publish [`CrosshairTarget`]. Both resources are initialized by this plugin
 /// with defaults that keep the classic cross.
+///
+/// When [`PauseMenuState`] exists, the crosshair is hidden while it is
+/// `Paused` or `Settings` and shown again when it returns to `Playing`. Its
+/// visibility is only written in the frame the state changes; without the
+/// state it is never written.
 ///
 /// # Example
 ///
@@ -570,7 +601,12 @@ impl Plugin for CrosshairPlugin {
             (CrosshairSystems::Publish, CrosshairSystems::Render).chain(),
         );
         app.add_systems(Startup, spawn_crosshair);
-        app.add_systems(Update, update_crosshair.in_set(CrosshairSystems::Render));
+        app.add_systems(
+            Update,
+            (update_crosshair, hide_crosshair_in_menus)
+                .chain()
+                .in_set(CrosshairSystems::Render),
+        );
     }
 }
 
@@ -1084,6 +1120,90 @@ mod tests {
         assert_eq!(image_node.image, image);
         assert_eq!(image_node.color, crosshair_color(WARM));
         assert_eq!(node_count(&mut app), 2);
+    }
+
+    fn menu_app(styles: CrosshairStyles) -> App {
+        let mut app = App::new();
+        app.add_plugins(bevy::state::app::StatesPlugin)
+            .init_state::<PauseMenuState>()
+            .insert_resource(styles)
+            .add_plugins(CrosshairPlugin);
+        app.update();
+        app
+    }
+
+    fn set_menu(app: &mut App, state: PauseMenuState) {
+        app.world_mut()
+            .resource_mut::<NextState<PauseMenuState>>()
+            .set(state);
+        app.update();
+    }
+
+    fn root_visibility(app: &mut App) -> Visibility {
+        let root = root(app);
+        *app.world()
+            .get::<Visibility>(root)
+            .expect("root visibility")
+    }
+
+    #[test]
+    fn crosshair_is_hidden_while_the_pause_menu_is_open() {
+        let mut app = menu_app(CrosshairStyles::default());
+        assert_eq!(root_visibility(&mut app), Visibility::Inherited);
+
+        set_menu(&mut app, PauseMenuState::Paused);
+        assert_eq!(root_visibility(&mut app), Visibility::Hidden);
+
+        set_menu(&mut app, PauseMenuState::Settings);
+        assert_eq!(root_visibility(&mut app), Visibility::Hidden);
+
+        set_menu(&mut app, PauseMenuState::Paused);
+        assert_eq!(root_visibility(&mut app), Visibility::Hidden);
+
+        set_menu(&mut app, PauseMenuState::Playing);
+        assert_eq!(root_visibility(&mut app), Visibility::Inherited);
+        assert_eq!(node_count(&mut app), 5);
+    }
+
+    #[test]
+    fn redrawn_crosshair_stays_hidden_while_the_menu_is_open() {
+        let mut app = menu_app(CrosshairStyles {
+            idle: Some(CrosshairStyle::dot(4.0)),
+            targeting: Some(CrosshairStyle::diamond(18.0)),
+        });
+        set_menu(&mut app, PauseMenuState::Paused);
+
+        set_target(&mut app, CrosshairTarget::Targeting);
+        app.update();
+        assert_eq!(root_visibility(&mut app), Visibility::Hidden);
+
+        set_menu(&mut app, PauseMenuState::Playing);
+        assert_eq!(root_visibility(&mut app), Visibility::Inherited);
+    }
+
+    #[test]
+    fn without_a_pause_menu_the_crosshair_visibility_is_left_to_the_game() {
+        let mut app = app_with(CrosshairStyles::default());
+        app.update();
+        assert_eq!(root_visibility(&mut app), Visibility::Inherited);
+
+        let root = root(&mut app);
+        app.world_mut().entity_mut(root).insert(Visibility::Hidden);
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(root_visibility(&mut app), Visibility::Hidden);
+    }
+
+    #[test]
+    fn while_playing_the_visibility_set_by_the_game_is_kept() {
+        let mut app = menu_app(CrosshairStyles::default());
+        let root = root(&mut app);
+        app.world_mut().entity_mut(root).insert(Visibility::Hidden);
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(root_visibility(&mut app), Visibility::Hidden);
     }
 
     #[test]
