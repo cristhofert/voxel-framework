@@ -244,6 +244,37 @@ registered for reflection, which covers Bevy's components such as `Transform`.
 The framework's own components are not reflected, so use the `voxel.*` methods
 for those.
 
+### Hovered and pressed buttons
+
+No step hovers a button, and `ui_activate` releases its press on the next
+frame, before a following `screenshot` step is captured. Bevy's own methods
+reach both states:
+
+1. Move the cursor over the button with `world.mutate_components` on the
+   window entity: component `bevy_window::window::Window`, path
+   `.internal.physical_cursor_position`, value `[x, y]` in physical pixels
+   (the logical `rect` of `ui_list` times `resolution.scale_factor`). Bevy's
+   UI focus system then marks the button `Hovered` every frame by itself.
+2. With the cursor over it, `world.insert_components` of
+   `{"bevy_ui::focus::Interaction": "Pressed"}` on the button. Bevy keeps a
+   pressed button pressed until the mouse is released, which never happens
+   here, so it stays pressed until its menu closes.
+
+A button whose action closes its menu, such as the pause-menu buttons, is
+drawn pressed for one frame. Send the press and a `voxel.run` screenshot at
+the same time, on two connections, so both are applied before that frame.
+
+`examples/automation/button_outlines.py` does all of this with
+`basic_world --outlines`, which outlines the menu buttons in white, yellow
+on hover and red when pressed. It checks the border color in every
+screenshot:
+
+```sh
+cargo run --example basic_world --features automation -- \
+    --outlines --automation-remote 15702
+python3 examples/automation/button_outlines.py
+```
+
 [Bevy Remote Protocol]: https://docs.rs/bevy_remote
 
 ## What the plugin touches
@@ -271,4 +302,6 @@ any other plugin.
   `minetest` example.
 - There is one script per run and no branching. Use the remote endpoint for
   anything conditional.
-- Mouse movement and clicks at screen coordinates are not simulated.
+- Mouse movement and clicks at screen coordinates are not simulated. Hover
+  and press a button through the remote endpoint instead (see "Hovered and
+  pressed buttons").

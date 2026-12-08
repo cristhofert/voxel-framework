@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The full table is in `docs/automation.md`. No code changes for a game
     and nothing changes on screen; `ui_list` now reports these elements with
     their id, and a game query on `AutomationId` sees them too.
+- `basic_world` accepts `--outlines`, which outlines the pause-menu and
+  settings buttons in one color per interaction state.
+  `examples/automation/button_outlines.py` uses it to capture and check
+  every button state through the remote endpoint (#118). `docs/automation.md`
+  explains how to hover and press a button with Bevy's remote methods.
 
 ### Fixed
 
