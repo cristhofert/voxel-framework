@@ -4,11 +4,11 @@
 
 Define the configurable presentation of the framework's default UI
 (`src/ui/`): what a game can theme and lay out, and the defaults that keep the
-built-in look, the fonts and crosshair it draws, and the settings a game can
-save and extend. Behavior of the pause state machine and cursor handling is
+built-in look, the fonts and crosshair it draws, the settings a game can
+save and extend, and the automation names of its elements. Behavior of the pause state machine and cursor handling is
 specified elsewhere or not yet specified.
 
-Source of truth: this file. Last updated by archive of `menu-fonts` on 2026-12-07.
+Source of truth: this file. Last updated by archive of `builtin-automation-ids`, `crosshair-behind-menu` and `font-file-weight` on 2026-12-08.
 
 ## Requirements
 
@@ -623,3 +623,92 @@ The font of the titles (`PAUSED`, `SETTINGS`) MUST be `UiFonts::display` when th
 - GIVEN a pause menu opened with `UiFonts::new(D, T)` and a menu font F of the game
 - WHEN the menu is closed, `UiFonts` is removed and the menu is opened again
 - THEN `PAUSED` MUST use F
+
+### Requirement: Automation names of the built-in UI
+The built-in screens MUST tag their elements with `AutomationId`, with these names, whether or not the `automation` feature is enabled:
+
+| Screen | Element | Id |
+|---|---|---|
+| Pause menu | overlay | `pause.menu` |
+| Pause menu | buttons | `pause.resume`, `pause.settings`, `pause.quit` |
+| Settings | overlay | `settings.menu` |
+| Settings | back button | `settings.back` |
+| Settings | built-in row R (`fov`, `sfx_volume`, `render_distance`, `sensitivity`) | `settings.R.decrease`, `settings.R.increase`, `settings.R.value` |
+| Settings | option registered with key K | `settings.custom.K.decrease`, `settings.custom.K.increase`, `settings.custom.K.value` |
+| Hotbar | root | `hotbar` |
+| Hotbar | slot N (from 0) | `hotbar.slot.N` |
+| Hotbar, item content | selected-item name | `hotbar.selected_name` |
+| Hotbar, item content | symbol and count of slot N | `hotbar.slot.N.symbol`, `hotbar.slot.N.count` |
+| Loading screen | overlay, heading, status line | `loading.screen`, `loading.heading`, `loading.status` |
+| Loading screen | bar and its fill | `loading.bar`, `loading.bar.fill` |
+
+Each id MUST be on exactly one entity while its screen exists. An arrow id MUST be on the button entity, so `ui_activate` presses it, and a value id MUST be on the text entity that shows the current value. The tags MUST NOT change layout, styling, or behavior.
+
+#### Scenario: Pause menu
+- GIVEN the pause menu is spawned
+- WHEN the entities with `AutomationId` are listed
+- THEN `pause.menu`, `pause.resume`, `pause.settings` and `pause.quit` MUST each appear once, the three buttons on `Button` entities
+
+#### Scenario: Settings rows
+- GIVEN the settings screen is spawned with a registered option `difficulty`
+- WHEN the entities with `AutomationId` are listed
+- THEN every built-in row and `settings.custom.difficulty` MUST have its decrease and increase ids on buttons and its value id on the text that shows the value, and `settings.back` MUST be on a button
+
+#### Scenario: Hotbar
+- GIVEN a hotbar of N slots with the item content
+- WHEN the entities with `AutomationId` are listed
+- THEN `hotbar`, `hotbar.slot.0` to `hotbar.slot.(N-1)`, their symbol and count ids, and `hotbar.selected_name` MUST each appear once
+
+#### Scenario: Loading screen
+- GIVEN the loading screen is spawned with a heading and a progress bar
+- WHEN the entities with `AutomationId` are listed
+- THEN `loading.screen`, `loading.heading`, `loading.status`, `loading.bar` and `loading.bar.fill` MUST each appear once
+
+### Requirement: Crosshair hidden while the pause menu is open
+When `PauseMenuState` exists, `CrosshairPlugin` MUST set the crosshair root to `Visibility::Hidden` in the frame the state becomes `Paused` or `Settings`, and to `Visibility::Inherited` in the frame it becomes `Playing`. A crosshair redrawn while the menu is open MUST stay hidden. The plugin MUST NOT write the visibility of the crosshair in a frame where the state did not change, and MUST NOT write it at all when `PauseMenuState` does not exist.
+
+#### Scenario: Menu opened and closed
+- GIVEN `PauseMenuState` and `CrosshairPlugin`
+- WHEN the state goes `Paused`, `Settings`, `Paused`, `Playing`
+- THEN the crosshair root MUST be hidden, hidden, hidden and then inherited, and the five crosshair nodes MUST still exist
+
+#### Scenario: Redraw while the menu is open
+- GIVEN an idle dot, a targeting diamond and the menu open
+- WHEN `CrosshairTarget` becomes `Targeting`
+- THEN the crosshair root MUST stay hidden, and MUST be inherited after the state returns to `Playing`
+
+#### Scenario: No pause menu
+- GIVEN `CrosshairPlugin` without `PauseMenuState`, and a game that hides the crosshair root
+- WHEN frames run
+- THEN the root MUST stay hidden
+
+#### Scenario: Game visibility while playing
+- GIVEN `PauseMenuState` in `Playing`, and a game that hides the crosshair root
+- WHEN frames run without a state change
+- THEN the root MUST stay hidden
+
+### Requirement: Framework text uses the weight of its font file
+Text spawned by `LoadingScreenPlugin`, `VoxelHudPlugin`, `HotbarContentPlugin`, `PickupNotificationPlugin` and `PauseMenuPlugin` MUST have its `TextFont::weight` set to the weight class of the file of its font, before the UI text of the frame is laid out, once that font asset is loaded. Until the asset is loaded the weight MUST stay as spawned. When the font of such text changes, or its asset is reloaded, the weight MUST follow the new file. For a font collection the weight MUST be the one of its last face, the face Bevy uses. A file whose weight cannot be read MUST leave the weight unchanged.
+
+The framework MUST NOT change the weight of text it did not spawn.
+
+#### Scenario: Bold file
+- GIVEN framework text spawned with a loaded font whose weight class is 700
+- WHEN a frame runs
+- THEN its `TextFont::weight` MUST be 700
+- AND the face that lays out the text MUST be the face of that file, whatever other fonts are loaded
+
+#### Scenario: Font loaded later
+- GIVEN framework text spawned with a handle whose asset is not loaded
+- WHEN a frame runs, then the asset is added with weight class 700 and a frame runs
+- THEN the weight MUST be 400 after the first frame and 700 after the second
+
+#### Scenario: Font changed
+- GIVEN framework text with a 700 file
+- WHEN its font is replaced by a 400 file and a frame runs
+- THEN its weight MUST be 400
+
+#### Scenario: Text of the game
+- GIVEN a text entity of the game with the same 700 font and the default weight
+- WHEN a frame runs
+- THEN its weight MUST stay 400
