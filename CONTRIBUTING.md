@@ -37,7 +37,8 @@ cargo run --example basic_world
 **Never run `cargo build` after changes** — `cargo check` is sufficient and much faster.
 
 `scripts/ci-local.sh` runs the checks of the GitHub "Rust CI" workflow on your
-machine: without arguments, format, check and tests; with `--full`, the whole
+machine: without arguments, the determinism guard
+(`scripts/check-determinism.sh`), format, check and tests; with `--full`, the whole
 matrix, including the MSRV lane when Rust 1.89.0 is installed.
 
 ## Architecture
