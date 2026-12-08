@@ -6,10 +6,12 @@
 > game, or via a layer added on top) is not blocked by avoidable design choices.
 >
 > Audited on: 2026-05-08. On 2026-12-06, at 0.13.8, the searches and the
-> locations named below were run again and corrected. That was not a new
-> audit: the modules added since the audit (`stats`, `content`, `effects`,
-> `lighting`, the mob spawner, the retained HUD) were not reviewed for
-> iteration order or other sources of non-determinism.
+> locations named below were run again and corrected. On 2026-12-07, at
+> 0.13.10, the modules added since the first audit were audited by reading:
+> `stats`, `content`, `effects`, `lighting/placed.rs`, `chunk`,
+> `mesh/systems.rs`, `render/terrain.rs`, the UI (retained HUD, hotbar
+> colors, pickup notifications) and the mobs, spawner included. See
+> [Audit of 2026-12-07](#audit-of-2026-12-07).
 
 ## Why this matters
 
@@ -74,7 +76,13 @@ or replicated state (chunks, voxels, mob positions, inventory):
   for advancing simulation state.
 - **Deterministic iteration.** `HashMap` / `HashSet` iteration order is
   unspecified; do not use it for generator output, persisted data, or any
-  state cross-replicated. Use `BTreeMap` or sort before serializing.
+  state cross-replicated. Use `BTreeMap` or sort before serializing. A type
+  that derives `Serialize` over a `HashMap` field writes its keys in that
+  unspecified order: give it a sorted `snapshot()` and point users to it.
+- **Stable entity order is local.** Sorting by `Entity` makes a system
+  reproducible within one process, but entity ids are allocated per process;
+  do not let them pick replicated outcomes (such as which random draw goes to
+  which player) without a game-provided stable id.
 - **Pure generators.** `ChunkGenerator::generate` and `RegionGenerator::generate`
   must remain `Send + Sync` and side-effect free. No Bevy `World`, no global
   mutables, no logging that affects state.
@@ -105,11 +113,63 @@ rotation (written to `Transform` on animation completion) is authoritative state
 | `ItemIconPalette<I>` hotbar colors | `src/ui/hotbar/content.rs` | NON-ISSUE | Explicit presentation-only lookup; no inventory mutation, iteration, persistence, or network state. |
 | `HashMap<V, [f32; 4]>` voxel palette | `VoxelPalette` in `src/voxel.rs` | NON-ISSUE | Render-side color lookup; not part of authoritative state. |
 | `HashSet` in `noise/value.rs` | test code | NON-ISSUE | Only collects distinct hash outputs in a determinism test. |
+| Derived `Serialize` over `HashMap` | `StatSet` in `src/stats/mod.rs`, `ActiveEffectSet` in `src/effects/mod.rs` | CAVEAT | The serialized key order changes from one process to the next (`std` hash maps are randomly seeded); the values and a round trip are correct. Use `snapshot()`, which sorts by id, for anything compared, hashed or sent. See the audit of 2026-12-07. |
+| Player order and seed of the mob spawner | `mob_spawner_system` in `src/mobs/spawner.rs` | CAVEAT | Seeded (`MobSpawnRules::seed`, separate from `WorldConfig::seed`) and reproducible in one process, but players are ordered by `Entity` and evaluations follow `Update` frame time. See the audit of 2026-12-07. |
+| Patrol direction from `Time::elapsed_secs` and `sin`/`cos` | `mob_ai_system` in `src/mobs/mod.rs` | CAVEAT | Mob AI and physics run in `Update` with the frame delta, so mob positions depend on frame timing; `f32` trigonometry is not guaranteed bit-identical across platforms. See the audit of 2026-12-07. |
 
-No real blockers found in the 2026-05-08 audit. `HashMap` and `HashSet` are
-also used in `src/stats/`, `src/content/`, `src/effects/`, `src/lighting/placed.rs`,
-`src/chunk/`, `src/mesh/systems.rs`, `src/render/terrain.rs` and the UI, none
-of which that audit covered.
+No real blockers found in the 2026-05-08 audit, nor in the audit of
+2026-12-07 below.
+
+## Audit of 2026-12-07
+
+Done by reading the code at 0.13.10, after
+`rg -t rust 'HashMap|HashSet'` over the modules below and the repo-wide
+searches for OS randomness and wall-clock reads (results unchanged: none in
+`src/` outside the test code already listed). No code was changed.
+
+### Findings that need attention
+
+1. **`StatSet` and `ActiveEffectSet` serialize in hash order.** Both derive
+   `Serialize`/`Deserialize` directly over a `HashMap` keyed by id
+   (`src/stats/mod.rs`, `src/effects/mod.rs`). Both are documented as usable
+   as a global `Resource` or an entity `Component`, so a game may serialize
+   them for a save or a packet. Serde writes map keys in iteration order,
+   which for `std::collections::HashMap` differs between processes: the same
+   set produces different bytes on two machines, or on two runs. Reading it
+   back gives the same set, so saves are correct, but byte comparisons,
+   checksums and diff-based replication are not. Both types already offer
+   `snapshot()`, sorted by id; that is the deterministic form. Possible
+   follow-up (not done here, it changes the order of the public `iter()`):
+   store the values in a `BTreeMap`.
+2. **Mob spawner and mob AI are reproducible only locally.**
+   `mob_spawner_system` draws from a seeded sequence (`SpawnRng`, built on
+   `hash3`) and sorts the players by `Entity` so the draws are reproducible
+   for the same inputs in one process. Across machines three things differ:
+   `Entity` ids are allocated locally, so the same player can receive another
+   player's draws; the evaluation timer and `mob_ai_system` /
+   `mob_physics_system` advance with the `Update` frame delta, not a fixed
+   timestep; and the patrol direction is
+   `sin`/`cos` of a value that includes `Time::elapsed_secs`, and `f32`
+   transcendental functions are not guaranteed bit-identical across
+   platforms. `MobSpawnRules::seed` is also independent of
+   `WorldConfig::seed`: the game sets both. A server-authoritative game that
+   runs mobs on the server only is not affected; a lockstep game would have
+   to replace these systems.
+
+### Modules reviewed, no issue
+
+| Module | Hash containers | Why it is deterministic where it matters |
+|---|---|---|
+| `src/stats/` | `StatRegistry` and `StatSet` maps, attributes, tags | Lookups by id; `ensure_registered` inserts per key, independent of order; `iter()` is documented as unspecified; every `snapshot()` sorts by id and turns attributes into a `BTreeMap` and tags into a sorted `Vec`. Only the derived `Serialize` of `StatSet` leaks the order (finding 1). |
+| `src/effects/` | `EffectRegistry` and `ActiveEffectSet` maps, attributes, tags | Same pattern as stats. `ActiveEffectSet::tick` updates every instance independently and returns the expired ones sorted by id. Only the derived `Serialize` of `ActiveEffectSet` leaks the order (finding 1). |
+| `src/content/` | Block, item and drop registries, attributes, tags | Lookups by id or by voxel/item value; the definitions do not derive `Serialize`, their snapshots are sorted. `apply_to_drop_table` writes one voxel byte per block id, and the block registry forbids two ids on one voxel, so the order cannot change the result. Minor: when several entries are invalid, `validate_blocks`, `validate_items` and `apply_to_drop_table` report whichever they reach first, and `apply_to_drop_table` may have replaced some entries before it fails; the error is correct, but which one is reported can vary between runs. |
+| `src/lighting/placed.rs` | `PlacedLights` map, two `HashSet`s in `sync_placed_lights` | `select_active_lights` ranks with `f32::total_cmp` and a voxel-position tie-break, so the active set is the same for the same records and viewer. The light entities are spawned in hash order, which only changes local entity ids of presentation entities. `PlacedLights::iter` is documented as "in no particular order"; the records are not saved by the framework, and a game that saves them through `iter` should sort them first. |
+| `src/chunk/` | None in code (one doc comment) | Flat `Vec` storage; the binary format writes voxels in index order. |
+| `src/mesh/systems.rs` | `HashSet<ChunkCoord>` in `PendingChunkMeshes` | Membership only; the order is a `Vec` in request order, re-sorted by distance (`total_cmp`) when the backlog exceeds the budget. Meshing is presentation. |
+| `src/render/terrain.rs` | `TerrainMaterials` map | Lookup by id; `ids()` sorts. Render-only. |
+| `src/ui/hud.rs` | Registry, values, asset handles, diagnostics tracker, reconciliation maps | Definitions are sorted by anchor, order and id before resolving and laying out; duplicate entities are resolved by `Entity::to_bits`; diagnostics are emitted in that sorted order; `iter()` is documented as unspecified and `snapshot()` sorts. Presentation-only. |
+| `src/ui/mod.rs` | `HashSet<I>` in `PickupNotificationSeen` | Membership only; no iteration is exposed; not persisted. |
+| `src/ui/hotbar/content.rs` | `ItemIconPalette` map | Lookup only (already listed above). |
 
 ## CI enforcement
 
