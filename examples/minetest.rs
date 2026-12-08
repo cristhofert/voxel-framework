@@ -276,6 +276,8 @@ fn main() {
         // ── Mining & placement input (batteries-included) ────────────────────
         .add_plugins(MiningInputPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
         .add_plugins(DropsPlugin::<DefaultItem>::new())
+        // Draws each drop as a small cube in the item's color.
+        .add_plugins(DropVisualPlugin::<DefaultItem>::new())
         // PlacementInputPlugin maps hotbar slot N to voxel byte N+1:
         // slot 0 → Grass, slot 1 → Dirt, slot 2 → Stone, etc.
         .add_plugins(PlacementInputPlugin::<DefaultTerrainVoxel>::new())
