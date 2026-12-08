@@ -56,5 +56,14 @@ jobs:
       # on a yanked crate, which `cargo publish --locked` would refuse.
       # Unmaintained and unsound advisories are reported as warnings only:
       # most come from Bevy's dependency tree, out of this crate's control.
+      #
+      # Ignored advisories (each needs a reason and is revisited on every
+      # Bevy upgrade; remove the flag once the tree no longer has the crate):
+      # - RUSTSEC-2026-0344, ruzstd 0.8 decompression bomb. Not in the crate's
+      #   own tree: only the dev-dependency `bevy` with default features
+      #   (examples, tests) enables `zstd_rust` for KTX2 textures. The fix is
+      #   ruzstd >= 0.9.1, which no Bevy release accepts yet (bevy_image
+      #   0.18.1 and 0.19.1 both require ^0.8). Exposure: loading an
+      #   untrusted .ktx2 asset.
       - name: Audit dependencies
-        run: cargo audit --deny yanked
+        run: cargo audit --deny yanked --ignore RUSTSEC-2026-0344

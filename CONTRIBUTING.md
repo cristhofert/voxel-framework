@@ -45,7 +45,9 @@ The "Dependency audit" workflow (`.github/workflows/audit.yml`) runs
 `cargo audit --deny yanked` on a freshly resolved lockfile every Monday and
 when `Cargo.toml` changes. A failure there means a dependency got a security
 advisory or was yanked, not that your change broke something: bump or pin the
-dependency in its own pull request. Locally: `cargo install cargo-audit`, then
+dependency in its own pull request; when no fixed version can be reached
+(an upstream crate pins the old one), add `--ignore <id>` to the workflow
+with the reason next to it. Locally: `cargo install cargo-audit`, then
 `cargo generate-lockfile && cargo audit --deny yanked`.
 
 ## Architecture
