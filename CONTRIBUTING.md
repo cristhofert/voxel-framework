@@ -41,6 +41,13 @@ machine: without arguments, the determinism guard
 (`scripts/check-determinism.sh`), format, check and tests; with `--full`, the whole
 matrix, including the MSRV lane when Rust 1.89.0 is installed.
 
+The "Dependency audit" workflow (`.github/workflows/audit.yml`) runs
+`cargo audit --deny yanked` on a freshly resolved lockfile every Monday and
+when `Cargo.toml` changes. A failure there means a dependency got a security
+advisory or was yanked, not that your change broke something: bump or pin the
+dependency in its own pull request. Locally: `cargo install cargo-audit`, then
+`cargo generate-lockfile && cargo audit --deny yanked`.
+
 ## Architecture
 
 `voxel-framework` is a reusable **Bevy 0.18** library crate. Games depend on it and compose its plugins. It is **not** a game — there is no `main.rs`.

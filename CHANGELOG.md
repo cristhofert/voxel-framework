@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Weekly dependency audit (#127): a new "Dependency audit" workflow resolves
+  a fresh lockfile and runs `cargo audit --deny yanked` against the RustSec
+  database every Monday, on changes to `Cargo.toml` and by hand. It fails on
+  a vulnerable or yanked crate anywhere in the dependency tree; Dependabot
+  alerts, now enabled for the repository, see only the direct dependencies
+  because `Cargo.lock` is not tracked. Repository tooling only: nothing
+  changes for a game.
 - CI guard for determinism (#123): `scripts/check-determinism.sh`, run by a
   new "Determinism guard" job of the Rust CI workflow and by
   `scripts/ci-local.sh`, fails when OS randomness (`thread_rng`,
