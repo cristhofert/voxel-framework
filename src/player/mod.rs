@@ -3586,6 +3586,68 @@ mod tests {
     }
 
     #[test]
+    fn damage_resistance_reduces_fall_damage() {
+        use effects::{
+            ActiveEffects, AppliedEffectModifiers, EffectModifiers, StatusEffect,
+            update_applied_modifiers,
+        };
+
+        #[derive(Clone, PartialEq)]
+        struct Resistance;
+        impl StatusEffect for Resistance {
+            fn name(&self) -> &'static str {
+                "Resistance"
+            }
+            fn modifiers(&self, _amplifier: u8) -> EffectModifiers {
+                EffectModifiers {
+                    damage_resistance: 0.5,
+                    ..Default::default()
+                }
+            }
+        }
+
+        let (mut app, player) = plugin_app_with_player(Vec3::ZERO);
+        let (max, safe) = {
+            let health = app.world().resource::<PlayerHealth>();
+            (health.max_health, health.fall_safe_speed)
+        };
+        let mut active = ActiveEffects::<Resistance>::default();
+        active.apply(Resistance, 0, 30.0);
+        app.insert_resource(active)
+            .init_resource::<AppliedEffectModifiers>();
+        {
+            let mut p = app.world_mut().get_mut::<Player>(player).unwrap();
+            p.spawn_immune = false;
+            // Four points over the safe speed: 8 points of damage before
+            // resistance, a hard landing that does not kill.
+            p.impact_speed = safe + 4.0;
+        }
+
+        let mut schedule = Schedule::default();
+        schedule.add_systems(
+            (
+                update_applied_modifiers::<Resistance>,
+                player_fall_damage,
+                health_system,
+                respawn_system,
+            )
+                .chain(),
+        );
+        schedule.run(app.world_mut());
+
+        // The message carries the full damage; resistance halves what is
+        // taken from the health.
+        let damaged: Vec<PlayerDamaged> = app
+            .world_mut()
+            .resource_mut::<Messages<PlayerDamaged>>()
+            .drain()
+            .collect();
+        assert_eq!(damaged.len(), 1);
+        assert_eq!(damaged[0].amount, 8.0);
+        assert_eq!(app.world().resource::<PlayerHealth>().health, max - 4.0);
+    }
+
+    #[test]
     fn a_respawn_works_in_an_app_without_the_player_resources() {
         let mut app = App::new();
         app.add_message::<PlayerDied>()

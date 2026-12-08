@@ -318,7 +318,8 @@ pub const DROP_LIFETIME_SECS: f32 = 60.0;
 /// The value is read when a drop appears. Inserting, changing or removing
 /// the resource applies to later drops; a drop already in the world keeps the
 /// time it has left. A value of zero or less makes a drop disappear the first
-/// time the drops are updated.
+/// time the drops are updated after it appears, whatever time has passed and
+/// before it can be collected.
 ///
 /// A drop the game builds itself with [`DroppedItem::new`] or a struct
 /// literal is not touched: it lasts what its `lifetime` field says.
@@ -816,6 +817,44 @@ mod tests {
         }
 
         assert_eq!(lifetimes(&mut app), vec![f32::INFINITY]);
+    }
+
+    #[test]
+    fn a_drop_lifetime_of_zero_or_less_removes_the_drop_at_the_first_update() {
+        for secs in [0.0, -5.0] {
+            let mut app = app_with_coal_table();
+            // A collector on the drop: expiry wins over collection.
+            let player = app
+                .world_mut()
+                .spawn((
+                    ItemCollector,
+                    Transform::from_translation(Vec3::new(1.0, 2.0, 3.0)),
+                    PrimaryContainer,
+                    ContainerComponent::<DefaultItem>::new(9),
+                ))
+                .id();
+            app.insert_resource(DropLifetime::new(secs));
+            app.world_mut()
+                .write_message(broken_voxel(Vec3::new(1.0, 2.0, 3.0), 7));
+
+            // The spawn is applied at the end of this update.
+            app.update();
+            assert_eq!(lifetimes(&mut app), vec![secs], "secs = {secs}");
+
+            // `Time` does not advance: the first update of the drops removes it.
+            app.update();
+            assert!(lifetimes(&mut app).is_empty(), "secs = {secs}");
+            let container = app
+                .world()
+                .get::<ContainerComponent<DefaultItem>>(player)
+                .unwrap();
+            assert_eq!(container.0.count_of(DefaultItem::Coal), 0, "secs = {secs}");
+            let picked = app
+                .world()
+                .resource::<Messages<ItemPickedUp<DefaultItem>>>()
+                .len();
+            assert_eq!(picked, 0, "secs = {secs}");
+        }
     }
 
     #[test]

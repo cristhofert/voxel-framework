@@ -1782,6 +1782,8 @@ cargo run --example basic_world --features automation -- \
 
 That run opens the pause menu and its settings submenu, saves three screenshots and a UI listing under `./automation/`, and exits. The script format, the remote methods and the limits are in [`docs/automation.md`](docs/automation.md).
 
+Scripts find UI elements by an `AutomationId`, which is always compiled and does nothing by itself. The framework's own screens carry stable ids (`pause.resume`, `settings.fov.increase`, `settings.custom.<key>.value`, `hotbar.slot.0`, `loading.screen`, …), listed in [`docs/automation.md`](docs/automation.md#names-of-the-built-in-ui); tag your own UI the same way so scripts do not depend on visible text.
+
 ## Pause Menu
 
 `PauseMenuPlugin` is an optional plugin that provides a full pause menu with a settings submenu. It manages its own `PauseMenuState`. `PlayerPlugin` reads it automatically; gate your own gameplay systems on it:

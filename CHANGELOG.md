@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The built-in UI carries stable `AutomationId`s, so automation scripts no
+  longer depend on visible text (#128). The arrows of the settings rows,
+  which all show the same glyphs, can now be named in a script file.
+  - Pause menu: `pause.menu`, `pause.resume`, `pause.settings`, `pause.quit`.
+  - Settings: `settings.menu`, `settings.back`, and per row
+    `settings.<row>.decrease`, `.increase` and `.value`, where `<row>` is
+    `fov`, `sfx_volume`, `render_distance`, `sensitivity`, or
+    `custom.<key>` for an option the game registered.
+  - Hotbar: `hotbar`, `hotbar.slot.<n>`; with the item content also
+    `hotbar.selected_name`, `hotbar.slot.<n>.symbol` and
+    `hotbar.slot.<n>.count`.
+  - Loading screen: `loading.screen`, `loading.heading`, `loading.status`,
+    `loading.bar`, `loading.bar.fill`.
+  - The full table is in `docs/automation.md`. No code changes for a game
+    and nothing changes on screen; `ui_list` now reports these elements with
+    their id, and a game query on `AutomationId` sees them too.
+
 ### Fixed
 
 - The crosshair is no longer drawn over the pause menu and the settings
