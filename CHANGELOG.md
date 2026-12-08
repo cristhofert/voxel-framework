@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.10] - 2026-12-07
+
 ### Fixed
 
 - Settings screen: a value wider than its column no longer wraps onto a
