@@ -274,20 +274,27 @@ impl CustomSettings {
     /// needs (at most three) for a stepper.
     pub fn display(&self, key: &str) -> Option<String> {
         let def = self.def(key)?;
-        Some(match (def.kind, self.value(key)?) {
-            (_, SettingValue::Bool(true)) => "On".to_string(),
-            (_, SettingValue::Bool(false)) => "Off".to_string(),
-            (SettingKind::Stepper { step, .. }, SettingValue::Number(value)) => {
-                let decimals = (0..3)
-                    .find(|&d| {
-                        let scaled = step * 10f32.powi(d);
-                        (scaled - scaled.round()).abs() < 1e-4
-                    })
-                    .unwrap_or(3);
-                format!("{value:.*}", decimals as usize)
+        Some(display_value(def.kind, self.value(key)?))
+    }
+
+    /// The texts of the values at the ends of an option's range: `On` and
+    /// `Off` for a toggle, the smallest and the largest number for a stepper.
+    ///
+    /// The menu reserves room for them, so the row keeps its width while the
+    /// player changes the value. Empty for a key that was never registered.
+    pub(crate) fn widest_displays(&self, key: &str) -> Vec<String> {
+        let Some(kind) = self.def(key).map(|def| def.kind) else {
+            return Vec::new();
+        };
+        let ends = match kind {
+            SettingKind::Toggle { .. } => [SettingValue::Bool(true), SettingValue::Bool(false)],
+            SettingKind::Stepper { min, max, .. } => {
+                [SettingValue::Number(min), SettingValue::Number(max)]
             }
-            (_, SettingValue::Number(value)) => value.to_string(),
-        })
+        };
+        ends.into_iter()
+            .map(|value| display_value(kind, value))
+            .collect()
     }
 
     /// The current value of every option, by key. This is what
@@ -337,6 +344,24 @@ impl RegisterSettingExt for App {
             .resource_mut::<CustomSettings>()
             .register(def);
         self
+    }
+}
+
+/// The text of one value of an option. See [`CustomSettings::display`].
+fn display_value(kind: SettingKind, value: SettingValue) -> String {
+    match (kind, value) {
+        (_, SettingValue::Bool(true)) => "On".to_string(),
+        (_, SettingValue::Bool(false)) => "Off".to_string(),
+        (SettingKind::Stepper { step, .. }, SettingValue::Number(value)) => {
+            let decimals = (0..3)
+                .find(|&d| {
+                    let scaled = step * 10f32.powi(d);
+                    (scaled - scaled.round()).abs() < 1e-4
+                })
+                .unwrap_or(3);
+            format!("{value:.*}", decimals as usize)
+        }
+        (_, SettingValue::Number(value)) => value.to_string(),
     }
 }
 
@@ -441,6 +466,17 @@ mod tests {
                 default: 2.0,
             }
         );
+    }
+
+    #[test]
+    fn widest_displays_are_the_ends_of_the_range() {
+        let mut settings = CustomSettings::default();
+        settings.register(SettingDef::toggle("chamfer", "Edge chamfer", true));
+        settings.register(SettingDef::stepper("scale", "Scale", -1.5, 10.0, 0.5, 1.0));
+
+        assert_eq!(settings.widest_displays("chamfer"), ["On", "Off"]);
+        assert_eq!(settings.widest_displays("scale"), ["-1.5", "10.0"]);
+        assert!(settings.widest_displays("missing").is_empty());
     }
 
     #[test]
