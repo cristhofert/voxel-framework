@@ -45,6 +45,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A fast landing no longer pushes the player sideways or into the ground
+  (#141). `player_resolve_collision` moved the capsule first and pushed it
+  out of the terrain afterwards: at the speed of a long fall and a low frame
+  rate the capsule ended more than a voxel deep, and the push-out went
+  sideways, in the worst case from voxel to voxel across chunks. The
+  collision is now resolved in steps of half the capsule radius along the
+  movement of the frame, and voxel faces are resolved before edges and
+  corners. Visible change: the player lands on the surface under the place it
+  fell from, and stops at a wall it flies into, at any speed and frame rate.
+  A slow movement (less than 0.3 units in a frame) is resolved once, as
+  before. No code changes for a game.
+
 - Built-in UI text with a font whose weight is not 400 is drawn in that font
   (#115). With `UiFonts::new(DejaVu Serif Bold, DejaVu Sans Mono)` the titles
   were drawn in the mono face.
