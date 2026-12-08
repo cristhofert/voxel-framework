@@ -1860,7 +1860,7 @@ App::new()
 - With `SettingsPlugin` the values are saved in the same `settings.json`, under `custom`. A saved value that is missing, of the wrong kind or outside the limits falls back to the default or the nearest limit. A saved key that is no longer registered is dropped at the next save.
 - Each option's default is the one the game registers. A game that registers nothing sees no change in the menu or in the file.
 
-The panel grows by one row per option; the menu does not scroll, so keep the list short.
+The panel grows by one row per option; the menu does not scroll, so keep the list short. Each label stays on one line: a label longer than the built-in ones widens the label column, and the panel with it when `PauseMenuTheme::panel_width` is `Auto`. With a fixed `panel_width` the row does not shrink, so a label too long for it overflows the panel.
 
 ### Outlined buttons
 
