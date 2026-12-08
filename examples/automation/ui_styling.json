@@ -1,0 +1,15 @@
+[
+  { "do": "wait_until", "condition": { "is": "ui_visible", "target": { "text": "Charting the field" } }, "timeout_frames": 600 },
+  { "do": "wait_frames", "frames": 10 },
+  { "do": "screenshot", "name": "loading-early" },
+  { "do": "ui_list", "name": "loading-early-ui" },
+  { "do": "wait_frames", "frames": 60 },
+  { "do": "screenshot", "name": "loading-mid" },
+  { "do": "ui_list", "name": "loading-mid-ui" },
+  { "do": "wait_until", "condition": { "is": "world_ready" }, "timeout_frames": 20000 },
+  { "do": "wait_until", "condition": { "is": "ui_hidden", "target": { "text": "Charting the field" } }, "timeout_frames": 600 },
+  { "do": "wait_frames", "frames": 30 },
+  { "do": "screenshot", "name": "hud" },
+  { "do": "ui_list", "name": "hud-ui" },
+  { "do": "quit" }
+]

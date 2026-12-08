@@ -283,6 +283,7 @@ cargo run --example basic_world
 | `effect_definitions` | Headless (`MinimalPlugins`) | Author-defined global/entity effects, ticking, and lifecycle messages |
 | `hud` | Headless (`MinimalPlugins`); feature-independent | Neutral text, bar, icon, and segment definitions with same-frame publication and retained updates |
 | `terrain_materials` | Graphical; display required; feature-independent | A custom palette where one voxel type is drawn with a game-registered material |
+| `ui_styling` | Graphical; display required; feature-independent | The loading screen layout and the text shadow of a retained HUD element over bright terrain |
 | `basic_world` | Graphical; display required; requires `items` (enabled by default) | Small playable asteroid world; see [`examples/basic_world.md`](examples/basic_world.md) |
 | `minetest` | Graphical; display required; requires `items`, `crafting`, and `mobs` (enabled by default) | Larger integration example, including day/night mob spawn rules |
 
@@ -1884,7 +1885,7 @@ App::new()
 - With `SettingsPlugin` the values are saved in the same `settings.json`, under `custom`. A saved value that is missing, of the wrong kind or outside the limits falls back to the default or the nearest limit. A saved key that is no longer registered is dropped at the next save.
 - Each option's default is the one the game registers. A game that registers nothing sees no change in the menu or in the file.
 
-The panel grows by one row per option; the menu does not scroll, so keep the list short.
+The panel grows by one row per option; the menu does not scroll, so keep the list short. Each label stays on one line: a label longer than the built-in ones widens the label column, and the panel with it when `PauseMenuTheme::panel_width` is `Auto`. With a fixed `panel_width` the row does not shrink, so a label too long for it overflows the panel.
 
 ### Outlined buttons
 

@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The full table is in `docs/automation.md`. No code changes for a game
     and nothing changes on screen; `ui_list` now reports these elements with
     their id, and a game query on `AutomationId` sees them too.
+- `examples/ui_styling.rs`: the loading screen with a `LoadingScreenLayout`
+  and a retained HUD text element without a panel over bright snow, with
+  `--text-shadow` to insert `UiTextShadow::default()` and
+  `--generation-delay-ms <ms>` to keep the loading screen up. Feature-free;
+  `examples/automation/ui_styling.json` captures both (#119). No library
+  change.
 - `basic_world` accepts `--outlines`, which outlines the pause-menu and
   settings buttons in one color per interaction state.
   `examples/automation/button_outlines.py` uses it to capture and check
@@ -48,6 +54,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the font changes or is reloaded.
   - Text of the game is not changed. The README ("UI Fonts") shows how to set
     the weight for it. No code changes for a game.
+
+### Fixed
+
+- Settings screen: a label wider than its column no longer wraps onto a
+  second line (#125). The label column was 200 px wide whatever the font, so
+  a registered setting with a long name, or a wide text face, broke in two
+  and made its row taller than the others.
+  - A label now stays on one line and the label column is as wide as the
+    widest label (never narrower than the 200 px it had), like the value
+    column since 0.13.10.
+  - With the default font and the built-in rows nothing moves. A longer
+    label widens the panel when `PauseMenuTheme::panel_width` is `Auto`;
+    with a fixed `panel_width` it overflows the panel instead of wrapping.
+    No code changes for a game.
 
 ## [0.13.10] - 2026-12-07
 
