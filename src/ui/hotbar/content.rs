@@ -11,6 +11,7 @@ use crate::items::{
 use crate::voxel::VoxelType;
 
 use super::{HotbarSlot, HotbarUiRoot, SlotContent, spawn_hotbar_ui};
+use crate::automation::AutomationId;
 use crate::ui::UiFonts;
 use crate::ui::fonts::{UiFontRole, register_ui_fonts};
 
@@ -227,6 +228,7 @@ fn spawn_content(
         let name = commands
             .spawn((
                 SelectedName,
+                AutomationId::new("hotbar.selected_name"),
                 role,
                 crate::ui::ShadowedText,
                 Text::new("Empty hands"),
@@ -264,6 +266,7 @@ fn spawn_content(
             ));
             parent.spawn((
                 SlotSymbol(slot.0),
+                AutomationId::new(format!("hotbar.slot.{}.symbol", slot.0)),
                 role,
                 crate::ui::ShadowedText,
                 Text::new(""),
@@ -276,6 +279,7 @@ fn spawn_content(
             ));
             parent.spawn((
                 SlotCount(slot.0),
+                AutomationId::new(format!("hotbar.slot.{}.count", slot.0)),
                 role,
                 crate::ui::ShadowedText,
                 Text::new(""),
@@ -501,6 +505,35 @@ mod tests {
         // The selected name and, per slot, a symbol and a count.
         assert_eq!(all, 1 + 2 * 14);
         assert_eq!(shadowed, all);
+    }
+
+    #[test]
+    fn the_hotbar_content_names_the_selected_item_and_each_slot_text() {
+        let mut app = app();
+        app.update();
+        app.update();
+
+        let world = app.world_mut();
+        let mut query = world.query::<(
+            &crate::automation::AutomationId,
+            Option<&SelectedName>,
+            Option<&SlotSymbol>,
+            Option<&SlotCount>,
+        )>();
+        let mut text_ids = Vec::new();
+        for (id, name, symbol, count) in query.iter(world) {
+            let expected = match (name, symbol, count) {
+                (Some(_), ..) => "hotbar.selected_name".to_string(),
+                (_, Some(symbol), _) => format!("hotbar.slot.{}.symbol", symbol.0),
+                (.., Some(count)) => format!("hotbar.slot.{}.count", count.0),
+                _ => continue,
+            };
+            assert_eq!(id.as_str(), expected);
+            text_ids.push(expected);
+        }
+        text_ids.sort();
+        text_ids.dedup();
+        assert_eq!(text_ids.len(), 1 + 2 * 14);
     }
 
     #[test]
