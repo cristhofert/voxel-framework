@@ -171,18 +171,28 @@ searches for OS randomness and wall-clock reads (results unchanged: none in
 | `src/ui/mod.rs` | `HashSet<I>` in `PickupNotificationSeen` | Membership only; no iteration is exposed; not persisted. |
 | `src/ui/hotbar/content.rs` | `ItemIconPalette` map | Lookup only (already listed above). |
 
-## Suggested CI / lint enforcement (future work)
+## CI enforcement
 
-A grep guard in CI would catch regressions:
+`scripts/check-determinism.sh` runs as the **Determinism guard** job of the
+Rust CI workflow and as the first step of `scripts/ci-local.sh`. It fails
+when:
 
-```sh
-rg -t rust 'thread_rng|rand::random' src/ && exit 1
-rg -t rust 'SystemTime::now|Instant::now' src/{generator,chunk,world/persistence.rs,noise} && exit 1
-```
+- `thread_rng`, `rand::random`, `rand::rng`, `fastrand` or `OsRng` appears
+  anywhere in `src/`;
+- `SystemTime::now` or `Instant::now` appears in `src/generator/`,
+  `src/chunk/`, `src/noise/`, `src/world/persistence.rs` or
+  `src/items/persistence.rs`.
 
-A custom Clippy lint or a small `xtask` would be cleaner long-term. Adding a
-`[lints]` section to `Cargo.toml` is intentionally **not** done in this PR —
-that is a separate decision.
+Comment lines are ignored, so documentation may name the calls. The clock
+stays allowed elsewhere, for FX timing and telemetry, as the rules above say.
+To protect a new reproducible path, add it to `reproducible_paths` in the
+script.
+
+The guard is a grep rather than a Clippy configuration: `disallowed-methods`
+in `clippy.toml` applies to the whole crate, where `Instant::now` is
+legitimate, and CI does not run Clippy. A custom lint or an `xtask` remains
+possible if the grep proves too coarse. A `[lints]` section in `Cargo.toml`
+is a separate decision and is not part of this guard.
 
 ## Out of scope
 

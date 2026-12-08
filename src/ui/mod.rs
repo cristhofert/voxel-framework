@@ -107,7 +107,7 @@ mod fonts;
 pub use fonts::UiFonts;
 
 pub(crate) mod text_shadow;
-use fonts::{UiFontRole, register_ui_fonts};
+use fonts::{FontWeightFromFile, UiFontRole, register_ui_fonts};
 pub use text_shadow::{ShadowedText, UiTextShadow};
 
 // ─── Crosshair ────────────────────────────────────────────────────────────────
@@ -358,6 +358,7 @@ fn spawn_loading_overlay(
                     LoadingHeading,
                     AutomationId::new("loading.heading"),
                     heading_role,
+                    FontWeightFromFile,
                     Text::new(heading.clone()),
                     TextFont {
                         font: heading_role.font(fonts.as_deref()),
@@ -373,6 +374,7 @@ fn spawn_loading_overlay(
                 LoadingText,
                 AutomationId::new("loading.status"),
                 title_role,
+                FontWeightFromFile,
                 Text::new(config.title.clone()),
                 TextFont {
                     font: title_role.font(fonts.as_deref()),
@@ -965,6 +967,7 @@ fn spawn_notification(
     };
     let item_line = (
         role,
+        FontWeightFromFile,
         ShadowedText,
         Text::new(text),
         text_font.clone(),
@@ -1035,6 +1038,7 @@ fn spawn_notification(
             .spawn((
                 NotificationLabel,
                 role,
+                FontWeightFromFile,
                 ShadowedText,
                 Text::new(label.text.clone()),
                 text_font,
@@ -1735,6 +1739,22 @@ mod loading_screen_tests {
     }
 
     #[test]
+    fn loading_texts_take_the_weight_of_their_font_file() {
+        let mut world = World::new();
+        world.insert_resource(LoadingScreenConfig::default());
+        world.insert_resource(LoadingScreenLayout {
+            heading: Some("Belt".to_string()),
+            ..default()
+        });
+
+        spawn_overlay(&mut world);
+
+        let mut query = world.query::<(&Text, Has<FontWeightFromFile>)>();
+        let marked: Vec<bool> = query.iter(&world).map(|(_, marked)| marked).collect();
+        assert_eq!(marked, [true, true]);
+    }
+
+    #[test]
     fn loading_title_without_a_fonts_resource_keeps_the_engine_default_font() {
         let mut world = World::new();
         world.insert_resource(LoadingScreenConfig::default());
@@ -2284,6 +2304,18 @@ mod pickup_notification_tests {
         let world = app.world_mut();
         let mut query = world.query_filtered::<&TextFont, With<Text>>();
         query.iter(world).cloned().collect()
+    }
+
+    #[test]
+    fn notification_lines_take_the_weight_of_their_font_file() {
+        let mut app = app();
+        app.insert_resource(labeled_layout());
+        pick_up(&mut app, DefaultItem::Dirt, 1);
+
+        let world = app.world_mut();
+        let mut query = world.query::<(&Text, Has<FontWeightFromFile>)>();
+        let marked: Vec<bool> = query.iter(world).map(|(_, marked)| marked).collect();
+        assert_eq!(marked, [true, true]);
     }
 
     #[test]

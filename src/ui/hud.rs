@@ -1207,6 +1207,7 @@ pub struct VoxelHudPlugin;
 impl Plugin for VoxelHudPlugin {
     fn build(&self, app: &mut App) {
         crate::ui::text_shadow::register_ui_text_shadow(app);
+        crate::ui::fonts::register_font_file_weight(app);
         app.init_resource::<HudRegistry>()
             .init_resource::<HudValueSet>()
             .init_resource::<HudTheme>()
@@ -1812,6 +1813,7 @@ fn spawn_hud_tree(commands: &mut Commands, root: Entity, id: &HudElementId, tree
                 },
                 Text::new(""),
                 TextFont::default(),
+                crate::ui::fonts::FontWeightFromFile,
                 TextColor(Color::WHITE),
                 crate::ui::ShadowedText,
                 Node::default(),
@@ -2095,10 +2097,17 @@ fn render_hud_child(
                 replace_if_changed(text, Text::new(value.clone()));
             }
             if let Some(font) = font.as_mut() {
+                // The weight is the one of the font file, set in `PostUpdate`
+                // by `apply_font_file_weight`; keeping it here avoids a write
+                // on every pass.
+                let weight = font.weight;
                 replace_if_changed(
                     font,
-                    TextFont::from_font_size(element.style.font_size)
-                        .with_font(element.style.font.clone()),
+                    TextFont {
+                        weight,
+                        ..TextFont::from_font_size(element.style.font_size)
+                            .with_font(element.style.font.clone())
+                    },
                 );
             }
             if let Some(text_color) = text_color.as_mut() {
@@ -4806,6 +4815,36 @@ mod font_tests {
             .find_map(|(kind, entity)| (kind == HudChildKind::Text).then_some(entity))
             .unwrap();
         app.world().get::<TextFont>(entity).unwrap().clone()
+    }
+
+    #[test]
+    fn the_text_of_the_hud_keeps_the_weight_of_its_font_file() {
+        let mut app = app_with(vec![text_definition("status", "value")]);
+        app.update();
+        app.update();
+        let entity = children_for(&mut app, "status")
+            .into_iter()
+            .find_map(|(kind, entity)| (kind == HudChildKind::Text).then_some(entity))
+            .unwrap();
+        assert!(
+            app.world()
+                .entity(entity)
+                .contains::<crate::ui::fonts::FontWeightFromFile>()
+        );
+
+        // What `apply_font_file_weight` writes for a bold file: the next
+        // render pass must not put the default weight back.
+        app.world_mut().get_mut::<TextFont>(entity).unwrap().weight = FontWeight::BOLD;
+        app.world_mut()
+            .resource_mut::<HudValueSet>()
+            .insert_or_replace("value", "changed");
+        app.update();
+        assert_eq!(
+            app.world().get::<Text>(entity).unwrap().0,
+            "changed",
+            "the element should have been rendered again"
+        );
+        assert_eq!(text_font(&mut app, "status").weight, FontWeight::BOLD);
     }
 
     #[test]

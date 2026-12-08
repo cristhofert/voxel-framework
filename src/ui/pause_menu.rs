@@ -60,6 +60,7 @@ use crate::settings::{
     CustomSettings, RENDER_DISTANCE_STEP, RENDER_DISTANCE_UNLOAD_MARGIN, SettingChanged,
 };
 use crate::ui::UiFonts;
+use crate::ui::fonts::{FontWeightFromFile, register_font_file_weight};
 use crate::world::{ChunkManager, WorldConfig};
 
 /// Asset path of the NotoSans font embedded into the framework binary.
@@ -275,7 +276,9 @@ pub struct PauseMenuTheme {
     pub corner_radius: f32,
     /// Width of the panel. `Val::Auto` makes it as wide as its content: 280
     /// logical pixels in the pause menu and about 400 in the settings submenu.
-    /// The content does not shrink, so a narrower value lets it overflow.
+    /// The settings submenu grows with its widest row name and value, which
+    /// stay on one line. The content does not shrink, so a narrower value
+    /// lets it overflow.
     pub panel_width: Val,
     /// Space between the edges of the panel and its content.
     pub panel_padding: UiRect,
@@ -668,6 +671,7 @@ impl Plugin for PauseMenuPlugin {
         embedded_asset!(app, "NotoSans-Regular.ttf");
         embedded_asset!(app, "NotoSansSymbols2-Regular.ttf");
 
+        register_font_file_weight(app);
         app.init_resource::<PauseMenuConfig>();
         app.init_resource::<PauseMenuTheme>();
         app.init_resource::<PauseMenuButtonOutlines>();
@@ -867,6 +871,7 @@ fn spawn_btn<C: Component + ThemedButton>(
         .with_children(|b| {
             b.spawn((
                 Text::new(label),
+                FontWeightFromFile,
                 TextFont {
                     font,
                     font_size: 20.0,
@@ -969,6 +974,7 @@ fn spawn_pause_menu(
             overlay.spawn(panel_node(&theme)).with_children(|p| {
                 p.spawn((
                     Text::new("PAUSED"),
+                    FontWeightFromFile,
                     TextFont {
                         font: title_font,
                         font_size: 52.0,
@@ -1124,6 +1130,7 @@ fn spawn_settings_menu(
             overlay.spawn(panel_node(&theme)).with_children(|p| {
                 p.spawn((
                     Text::new("SETTINGS"),
+                    FontWeightFromFile,
                     TextFont {
                         font: title_font,
                         font_size: 42.0,
@@ -1244,8 +1251,8 @@ fn spawn_settings_menu(
         });
 }
 
-/// Width of the label column of the settings rows.
-const SETTING_LABEL_WIDTH: f32 = 200.0;
+/// Narrowest the label column of the settings rows gets.
+const SETTING_LABEL_MIN_WIDTH: f32 = 200.0;
 /// Narrowest the value column of the settings rows gets.
 const SETTING_VALUE_MIN_WIDTH: f32 = 80.0;
 
@@ -1253,8 +1260,9 @@ const SETTING_VALUE_MIN_WIDTH: f32 = 80.0;
 /// increase button.
 ///
 /// One grid for all the rows, instead of one flex row each, lets the widest
-/// value set the width of the value column for every row. A value never
-/// wraps, whatever the font, and the buttons of all rows stay aligned. Each
+/// label and the widest value set the width of their columns for every row.
+/// Neither a label nor a value wraps, whatever the font or the length of a
+/// registered setting's name, and the buttons of all rows stay aligned. Each
 /// value cell also reserves room for the widest values of its row (see
 /// [`spawn_slider_row`]), so the column keeps its width as values change. The
 /// gaps are the ones the separate rows had (12 px between columns, 14 px
@@ -1263,7 +1271,10 @@ fn settings_rows_node() -> Node {
     Node {
         display: Display::Grid,
         grid_template_columns: vec![
-            GridTrack::px(SETTING_LABEL_WIDTH),
+            GridTrack::minmax(
+                MinTrackSizingFunction::Px(SETTING_LABEL_MIN_WIDTH),
+                MaxTrackSizingFunction::MaxContent,
+            ),
             GridTrack::auto(),
             GridTrack::minmax(
                 MinTrackSizingFunction::Px(SETTING_VALUE_MIN_WIDTH),
@@ -1296,16 +1307,14 @@ fn spawn_slider_row<L: Component, D: Component + ThemedButton, I: Component + Th
 ) {
     row.spawn((
         Text::new(label),
+        FontWeightFromFile,
         TextFont {
             font: font.clone(),
             font_size: 20.0,
             ..default()
         },
         TextColor(theme.label),
-        Node {
-            width: Val::Px(SETTING_LABEL_WIDTH),
-            ..default()
-        },
+        TextLayout::new_with_linebreak(LineBreak::NoWrap),
     ));
     spawn_btn(
         row,
@@ -1341,6 +1350,7 @@ fn spawn_slider_row<L: Component, D: Component + ThemedButton, I: Component + Th
             value_marker,
             AutomationId::new(format!("{id}.value")),
             Text::new(value),
+            FontWeightFromFile,
             value_font.clone(),
             TextColor(theme.text),
             TextLayout::new_with_linebreak(LineBreak::NoWrap),
@@ -1350,6 +1360,7 @@ fn spawn_slider_row<L: Component, D: Component + ThemedButton, I: Component + Th
             cell.spawn((
                 SettingValueSizer,
                 Text::new(text.clone()),
+                FontWeightFromFile,
                 value_font.clone(),
                 TextLayout::new_with_linebreak(LineBreak::NoWrap),
                 stacked(),
@@ -2323,6 +2334,17 @@ mod tests {
     }
 
     #[test]
+    fn every_menu_text_takes_the_weight_of_its_font_file() {
+        let mut world = menus_with_fonts(Some(test_fonts::other()), None);
+        let mut query = world.query::<(&Text, Has<FontWeightFromFile>)>();
+        let texts: Vec<_> = query.iter(&world).collect();
+        assert!(texts.len() > TITLES.len() + BODY.len());
+        for (text, marked) in texts {
+            assert!(marked, "{:?} is not marked", text.0);
+        }
+    }
+
+    #[test]
     fn without_ui_fonts_every_menu_text_uses_the_menu_font() {
         let mut world = menus_with_fonts(Some(test_fonts::other()), None);
 
@@ -2664,7 +2686,10 @@ mod tests {
         assert_eq!(
             grid.grid_template_columns,
             vec![
-                GridTrack::px(200.0),
+                GridTrack::minmax(
+                    MinTrackSizingFunction::Px(200.0),
+                    MaxTrackSizingFunction::MaxContent,
+                ),
                 GridTrack::auto(),
                 GridTrack::minmax(
                     MinTrackSizingFunction::Px(80.0),
@@ -2714,6 +2739,40 @@ mod tests {
             sizers_beside::<CustomSettingLabel>(&mut world),
             ["On", "Off"]
         );
+    }
+
+    #[test]
+    fn settings_labels_never_wrap_and_widen_their_column() {
+        let mut world = menu_world(None);
+        let mut custom = crate::settings::CustomSettings::default();
+        custom.register(crate::settings::SettingDef::toggle(
+            "long",
+            "A registered setting with a rather long name",
+            false,
+        ));
+        world.insert_resource(custom);
+
+        open_settings_menu(&mut world);
+
+        let rows = setting_values(&mut world)[0].2;
+        let mut query = world.query::<(&Text, &TextLayout, &Node, &ChildOf)>();
+        for label in [
+            "Field of View",
+            "SFX Volume",
+            "Render Distance",
+            "Sensitivity",
+            "A registered setting with a rather long name",
+        ] {
+            let (_, layout, node, parent) = query
+                .iter(&world)
+                .find(|(text, ..)| text.0 == label)
+                .unwrap_or_else(|| panic!("label {label} is spawned"));
+            // A label wider than the column widens the column instead of
+            // breaking onto a second line.
+            assert_eq!(layout.linebreak, LineBreak::NoWrap, "{label}");
+            assert_eq!(node.width, Val::Auto, "{label}");
+            assert_eq!(parent.parent(), rows, "{label}");
+        }
     }
 
     #[test]

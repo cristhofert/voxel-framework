@@ -3557,6 +3557,106 @@ mod tests {
         assert_eq!(died.len(), 1, "one fall is one death");
     }
 
+    /// The `TypeId` a system keeps inside a built schedule.
+    fn system_type<M>(system: impl IntoSystem<(), (), M>) -> std::any::TypeId {
+        bevy::ecs::system::System::type_id(&IntoSystem::into_system(system))
+    }
+
+    /// Builds `schedule` and returns the systems of `wanted` in the order it
+    /// runs them, and the pairs of them that touch the same data with no
+    /// order between them.
+    fn run_order_and_ambiguities(
+        schedule: &mut Schedule,
+        world: &mut World,
+        wanted: &[std::any::TypeId],
+    ) -> (Vec<std::any::TypeId>, Vec<[std::any::TypeId; 2]>) {
+        use bevy::ecs::system::System;
+        schedule.initialize(world).unwrap();
+        // The built schedule holds the systems; the graph keeps only keys.
+        let runs: Vec<_> = schedule
+            .systems()
+            .unwrap()
+            .map(|(key, system)| (key, System::type_id(&**system)))
+            .collect();
+        let type_of = |key| runs.iter().find(|(k, _)| *k == key).unwrap().1;
+        let order = runs
+            .iter()
+            .map(|(_, id)| *id)
+            .filter(|id| wanted.contains(id))
+            .collect();
+        let ambiguities = schedule
+            .graph()
+            .conflicting_systems()
+            .iter()
+            .map(|(a, b, _)| [type_of(*a), type_of(*b)])
+            .filter(|pair| pair.iter().all(|id| wanted.contains(id)))
+            .collect();
+        (order, ambiguities)
+    }
+
+    /// Damage, death and respawn of one frame, in the order `PlayerPlugin`
+    /// must run them.
+    fn death_systems_in_order() -> [std::any::TypeId; 4] {
+        [
+            system_type(player_fall_damage),
+            system_type(health_system),
+            system_type(respawn_system),
+            system_type(player_sync_viewer),
+        ]
+    }
+
+    #[test]
+    fn the_plugin_orders_damage_death_and_respawn_explicitly() {
+        // Not by running a frame: without the explicit order the scheduler
+        // may still pick the right one. Without an order the systems, which
+        // share data, are reported as ambiguous; an order that only comes
+        // from other systems of the schedule can be the wrong one, so the
+        // run order is checked too.
+        let (mut app, _) = plugin_app_with_player(Vec3::ZERO);
+        let expected = death_systems_in_order();
+
+        let mut update = app
+            .world_mut()
+            .resource_mut::<Schedules>()
+            .remove(Update)
+            .unwrap();
+
+        let (order, ambiguities) =
+            run_order_and_ambiguities(&mut update, app.world_mut(), &expected);
+
+        assert!(
+            ambiguities.is_empty(),
+            "systems of a death without an explicit order: {ambiguities:?}"
+        );
+        assert_eq!(order, expected, "systems of a death run out of order");
+    }
+
+    #[test]
+    fn the_death_systems_are_ambiguous_without_an_explicit_order() {
+        // Proves the test above can fail: each system shares data with the
+        // next one, so dropping an order between them is reported.
+        let (mut app, _) = plugin_app_with_player(Vec3::ZERO);
+        let expected = death_systems_in_order();
+        let mut schedule = Schedule::default();
+        schedule.add_systems((
+            player_fall_damage,
+            health_system,
+            respawn_system,
+            player_sync_viewer,
+        ));
+
+        let (_, ambiguities) = run_order_and_ambiguities(&mut schedule, app.world_mut(), &expected);
+
+        for pair in expected.windows(2) {
+            assert!(
+                ambiguities
+                    .iter()
+                    .any(|found| found.contains(&pair[0]) && found.contains(&pair[1])),
+                "{pair:?} share no data, so their order is not checked"
+            );
+        }
+    }
+
     #[test]
     fn a_fall_takes_its_damage_once() {
         let (mut app, player) = plugin_app_with_player(Vec3::ZERO);

@@ -20,6 +20,18 @@ permissions:
   contents: read
 
 jobs:
+  determinism:
+    name: Determinism guard
+    runs-on: ubuntu-latest
+    # A grep over src/: no Rust toolchain, no build.
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Forbid OS randomness and the clock in reproducible code
+        run: scripts/check-determinism.sh
+
   msrv:
     name: MSRV (Rust 1.89.0, library)
     runs-on: ubuntu-latest

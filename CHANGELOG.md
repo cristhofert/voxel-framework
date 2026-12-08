@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- CI guard for determinism (#123): `scripts/check-determinism.sh`, run by a
+  new "Determinism guard" job of the Rust CI workflow and by
+  `scripts/ci-local.sh`, fails when OS randomness (`thread_rng`,
+  `rand::random`, `rand::rng`, `fastrand`, `OsRng`) appears in `src/`, or the
+  system clock (`SystemTime::now`, `Instant::now`) in generation, chunk, noise
+  or persistence code. Repository tooling only: nothing changes for a game.
 - The built-in UI carries stable `AutomationId`s, so automation scripts no
   longer depend on visible text (#128). The arrows of the settings rows,
   which all show the same glyphs, can now be named in a script file.
@@ -25,6 +31,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The full table is in `docs/automation.md`. No code changes for a game
     and nothing changes on screen; `ui_list` now reports these elements with
     their id, and a game query on `AutomationId` sees them too.
+- `examples/ui_styling.rs`: the loading screen with a `LoadingScreenLayout`
+  and a retained HUD text element without a panel over bright snow, with
+  `--text-shadow` to insert `UiTextShadow::default()` and
+  `--generation-delay-ms <ms>` to keep the loading screen up. Feature-free;
+  `examples/automation/ui_styling.json` captures both (#119). No library
+  change.
+
+### Fixed
+
+- Built-in UI text with a font whose weight is not 400 is drawn in that font
+  (#115). With `UiFonts::new(DejaVu Serif Bold, DejaVu Sans Mono)` the titles
+  were drawn in the mono face.
+  - Cause: Bevy 0.18 asks the text engine for the family of the file at the
+    weight of `TextFont::weight`, 400 by default, and the engine takes a face
+    of that family only at exactly that weight. A bold or light file was
+    skipped and a fallback face drew the text; on Linux that is the first
+    loaded font of a list that includes `Noto Sans`, `DejaVu Sans` and
+    `DejaVu Sans Mono`.
+  - The loading screen, retained HUD, hotbar, pickup notifications, pause
+    menu and settings screen now set `TextFont::weight` of their text to the
+    weight class of its font file once the font is loaded, and again when
+    the font changes or is reloaded.
+  - Text of the game is not changed. The README ("UI Fonts") shows how to set
+    the weight for it. No code changes for a game.
+
+### Fixed
+
+- Settings screen: a label wider than its column no longer wraps onto a
+  second line (#125). The label column was 200 px wide whatever the font, so
+  a registered setting with a long name, or a wide text face, broke in two
+  and made its row taller than the others.
+  - A label now stays on one line and the label column is as wide as the
+    widest label (never narrower than the 200 px it had), like the value
+    column since 0.13.10.
+  - With the default font and the built-in rows nothing moves. A longer
+    label widens the panel when `PauseMenuTheme::panel_width` is `Auto`;
+    with a fixed `panel_width` it overflows the panel instead of wrapping.
+    No code changes for a game.
 
 ### Fixed
 
