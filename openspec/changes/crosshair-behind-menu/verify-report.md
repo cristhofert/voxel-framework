@@ -53,12 +53,12 @@ Vulkan. Every run reported `ok: true`.
 - After, a temporary script (open the menu, activate Resume, wait 20
   frames): the crosshair is back at the center.
 
-A first "after" run did not rebuild the example and showed the old
-behavior; it was discarded and the run repeated after touching the sources,
-with `Compiling voxel-framework` in its log. One run of the "before" pass
-stopped earlier in `basic_world::assemble_texture_array` (an image with no
-pixel data, a panic in the example's texture loading, unrelated to this
-change); the repeated run passed.
+The first "after" attempt stopped in `basic_world::assemble_texture_array`
+(an image with no pixel data: a panic in the example's texture loading,
+unrelated to this change). The second did not rebuild the example and showed
+the old behavior, so it was discarded. The third was run after touching the
+sources, with `Compiling voxel-framework` in its log; the "after" above is
+that run.
 
 ## Not checked
 
