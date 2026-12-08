@@ -8,6 +8,10 @@
 //! its own (the framework never reads the command line):
 //!   --automation <script.json>   run the steps in the file, then exit
 //!   --automation-remote <port>   serve the remote endpoint on 127.0.0.1
+//!
+//! `--outlines` draws every pause-menu and settings button with an outline of
+//! one color per interaction state: white idle, yellow under the cursor, red
+//! while pressed (see `examples/automation/button_outlines.py`).
 //! For example:
 //!   cargo run --example basic_world --features automation -- \
 //!       --automation examples/automation/pause_menu.json
@@ -70,6 +74,21 @@ fn load_world_config(default_name: &str) -> WorldConfig {
 fn flag_value(flag: &str) -> Option<String> {
     let args: Vec<String> = std::env::args().collect();
     args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
+}
+
+/// Outlines drawn by `--outlines`: a distinct color per interaction state, so
+/// a screenshot shows which state each button is in.
+fn demo_button_outlines() -> PauseMenuButtonOutlines {
+    let outline = ButtonOutline {
+        width: 3.0,
+        normal: Color::WHITE,
+        hovered: Color::srgb(1.0, 0.85, 0.0),
+        pressed: Color::srgb(1.0, 0.1, 0.1),
+    };
+    PauseMenuButtonOutlines {
+        button: Some(outline),
+        secondary_button: Some(outline),
+    }
 }
 
 /// Builds the automation plugin from this example's own `--automation` and
@@ -190,6 +209,10 @@ fn main() -> AppExit {
             Update,
             (play_sfx, assemble_texture_array, handle_save_settings),
         );
+
+    if std::env::args().any(|arg| arg == "--outlines") {
+        app.insert_resource(demo_button_outlines());
+    }
 
     #[cfg(feature = "automation")]
     app.add_plugins(automation_plugin());
