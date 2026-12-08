@@ -85,6 +85,10 @@ settings submenu and exits by itself. It leaves in `./automation/`:
   included (`"visible": false`).
 - `report.json`: every step, whether it succeeded, and the error if one failed.
 
+The `minetest` example accepts the same two flags. Its player walks with
+gravity instead of flying, and its log reports every damage and respawn of
+the player, so it is the one to use for falls and landings.
+
 ## Scripts
 
 A script is a JSON array of steps. Each step is an object whose `do` field
@@ -258,7 +262,13 @@ any other plugin.
   captured, as in normal play. A window started by a script is often not
   focused, so move the camera with `camera_teleport` instead of holding `W`.
   Gravity waits for the same condition: in such a window a grounded player
-  does not fall, so a script cannot check a fall or a landing.
+  does not fall, so a script alone cannot check a fall or a landing. The
+  plugin does not fake that input. Give the window real focus and a real
+  click from outside (on X11, `xdotool windowactivate` and a click in the
+  window), check with Bevy's `world.query` on `CursorOptions` that
+  `grab_mode` is `Locked`, then use `camera_teleport` to lift the player.
+  `docs/verification/player-fall.md` records a run done this way with the
+  `minetest` example.
 - There is one script per run and no branching. Use the remote endpoint for
   anything conditional.
 - Mouse movement and clicks at screen coordinates are not simulated.
