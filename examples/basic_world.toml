@@ -1,5 +1,5 @@
-# Configuración para examples/voxel.rs -- --world basic_world
-example    = "basic_world"
+# Template world configuration for `cargo run --example basic_world`.
+# Loaded on the first run, when ./worlds/basic_world/world.json does not exist yet.
 world_name = "basic_world"
 seed = 42
 spawn_position = [0.0, 0.0, 150.0]

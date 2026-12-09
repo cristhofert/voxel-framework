@@ -39,6 +39,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   report: which spec scenarios a test covers, what was looked at in a window
   with `visual_check` and what could not be checked (#151).
 
+### Removed
+
+- `WorldConfig::example` (#158, breaking). The field was documented as the
+  example game to run from an `examples/voxel.rs` that no longer exists, and
+  nothing read it. Code that reads `config.example` or names `example` in a
+  `WorldConfig { … }` literal must drop it. A `world.toml` that still sets
+  `example = …` keeps loading: the key is ignored like any unknown key. The
+  example TOML files no longer set it, and their header comment now names
+  the command that loads them.
+
 ## [0.13.11] - 2026-12-08
 
 ### Added
