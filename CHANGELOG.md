@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-09
+
+Breaking: `WorldConfig::example` is removed (see Removed). It is the only
+change to the public API; code that never named that field compiles
+unchanged, and existing `world.toml` files keep loading.
+
 ### Added
 
 - `hotbar_terrain` example (#149, feature `items`): hotbar icons registered
@@ -38,6 +44,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   thirteen changes of 0.13.0 and 0.13.1 that were archived without a verify
   report: which spec scenarios a test covers, what was looked at in a window
   with `visual_check` and what could not be checked (#151).
+- `README.md`, `AGENTS.md`, `llms.txt`, `docs/drops.md` and `docs/hotbar.md`
+  were read next to the code (#148). Fixed: two README sections interleaved
+  by old diffs (Sound Effects / Lighting, Static Sky / Ambient Particles),
+  examples that added a plugin the bundle already includes, a
+  `PlayerMovementConfig` example that did not compile, the `world.toml`
+  format, the player controls and settings menu tables, and the statement
+  that chunks do not stream without `ViewerPosition` (they load around the
+  origin and never follow the camera).
 
 ### Removed
 
