@@ -1883,7 +1883,7 @@ App::new()
 - **On `SaveSettingsRequest`** it writes the current values to the file. Any system may write that message.
 - A missing or unreadable file changes nothing. Values outside the menu ranges are limited to them (50–120°, 0–1, 4–32 chunks, 10–100 %).
 - The render distance is the load distance rounded to whole chunks. The settings screen shows that value and the file stores the same one, odd counts included: the default 150 world units are 9 chunks. The arrows move to the next even count up or down (9 → 10 or 8, then by two). Nothing is snapped while the player does not press them.
-- A saved render distance equal to the configured load distance leaves your unload distance as it is. A different one sets the unload distance to the load distance plus `RENDER_DISTANCE_UNLOAD_MARGIN` (32 world units), which is what the menu does.
+- A saved render distance equal to the configured load distance, in whole chunks, leaves both distances as they are: a `world.toml` with 150 world units and a saved `9` keep 150 and your unload distance. A different one sets the load distance to that many chunks and the unload distance to the load distance plus `RENDER_DISTANCE_UNLOAD_MARGIN` (32 world units), which is what the menu does.
 - Replace the `SettingsFile` resource to keep the file somewhere else.
 
 For different rules, skip the plugin and use `PersistedSettings::load`, `apply`, `capture` and `save` from your own systems.

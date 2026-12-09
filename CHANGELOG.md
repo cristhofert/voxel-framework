@@ -51,6 +51,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A saved render distance no longer replaces a load distance that is not a
+  whole number of chunks (#163). With `SettingsPlugin` and the default 150
+  world units, leaving the settings screen saved `9` chunks, and the next
+  start set the load distance to 144 and the unload distance to 176 (from
+  150 and 200) although the player had changed nothing.
+  `PersistedSettings::apply` now compares the saved count with the
+  configured distance in whole chunks, as `capture` saves it, and keeps both
+  distances when they match.
 - The settings screen shows the render distance in effect (#161). With a
   load distance that is an odd number of chunks, such as the default 150
   world units (9 chunks), the screen rounded it up to an even count (10)
