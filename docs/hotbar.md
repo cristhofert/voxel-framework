@@ -1,7 +1,7 @@
 # Inventory-backed hotbar
 
 The `items` feature enables these APIs, introduced in version 0.10.4.
-Use `voxel-framework = "=0.10.4"` to pin the immutable crate version.
+`HotbarSlotStyle` and `HotbarPickupPulse` were added in 0.13.0.
 
 ## Registration and order
 

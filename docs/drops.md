@@ -1,7 +1,8 @@
 # Collectible drops
 
-Available in `voxel-framework = "=0.10.3"`. Enable the `items` feature (included by default). Gameplay and presentation are
-separate explicit plugins:
+Introduced in 0.10.3; `DropVisualConfig` was added in 0.12.1, `spawn_dropped_item`
+in 0.13.6 and `DropLifetime` in 0.13.8. Enable the `items` feature (included by
+default). Gameplay and presentation are separate explicit plugins:
 
 ```rust,no_run
 use bevy::prelude::*;
