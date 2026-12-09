@@ -138,9 +138,6 @@ impl Default for LightingConfig {
 fn default_world_name() -> String {
     "world".to_string()
 }
-fn default_example() -> String {
-    "basic_world".to_string()
-}
 fn default_seed() -> u64 {
     42
 }
@@ -189,11 +186,6 @@ fn default_unload_distance() -> f32 {
 /// ```
 #[derive(Resource, Debug, Clone, serde::Deserialize)]
 pub struct WorldConfig {
-    /// Which example game to run when launched via `examples/voxel.rs`.
-    ///
-    /// Recognized values: `"basic_world"`, `"minetest"`.  Default: `"basic_world"`.
-    #[serde(default = "default_example")]
-    pub example: String,
     /// Name of this world, used as the folder under `worlds/` for chunk and
     /// player data storage.  Default: `"world"`.
     ///
@@ -234,7 +226,6 @@ pub struct WorldConfig {
 impl Default for WorldConfig {
     fn default() -> Self {
         Self {
-            example: "basic_world".to_string(),
             world_name: "world".to_string(),
             seed: 42,
             spawn_position: [0.0, 0.0, 0.0],
@@ -528,5 +519,41 @@ star_radius = 900.0
         assert_eq!(config.asteroids.max_radius, 50.0);
         assert_eq!(config.lighting.sun_illuminance, 20000.0);
         assert_eq!(config.lighting.ambient_brightness, 0.2);
+    }
+
+    #[test]
+    fn an_old_example_key_is_ignored() {
+        let toml = r#"
+example = "minetest"
+world_name = "survival"
+seed = 7
+"#;
+
+        let config =
+            WorldConfig::from_toml_str(toml).expect("an unknown key must not fail parsing");
+
+        assert_eq!(config.world_name, "survival");
+        assert_eq!(config.seed, 7);
+    }
+
+    #[test]
+    fn example_configurations_parse_without_an_example_key() {
+        for (name, text) in [
+            (
+                "basic_world",
+                include_str!("../../examples/basic_world.toml"),
+            ),
+            ("minetest", include_str!("../../examples/minetest.toml")),
+        ] {
+            let config = WorldConfig::from_toml_str(text)
+                .unwrap_or_else(|e| panic!("examples/{name}.toml must parse: {e}"));
+            assert_eq!(config.world_name, name);
+            assert!(
+                !text
+                    .lines()
+                    .any(|line| line.trim_start().starts_with("example")),
+                "examples/{name}.toml still sets `example`"
+            );
+        }
     }
 }

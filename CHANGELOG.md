@@ -17,6 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is not, so it looks brighter or greyer than its icon. Measurements in
   `docs/verification/hotbar-terrain.md`. No framework code changes.
 
+### Removed
+
+- `WorldConfig::example` (#158, breaking). The field was documented as the
+  example game to run from an `examples/voxel.rs` that no longer exists, and
+  nothing read it. Code that reads `config.example` or names `example` in a
+  `WorldConfig { … }` literal must drop it. A `world.toml` that still sets
+  `example = …` keeps loading: the key is ignored like any unknown key. The
+  example TOML files no longer set it, and their header comment now names
+  the command that loads them.
+
 ## [0.13.11] - 2026-12-08
 
 ### Added
