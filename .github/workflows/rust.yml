@@ -10,6 +10,17 @@ on:
     branches:
       - main
       - dev
+    # Documentation-only pull requests skip this workflow: no code, test or
+    # package step reads these files. README.md stays in because
+    # `cargo package --list` needs the package readme. If a branch ever
+    # requires these checks, a skipped run never reports and the pull request
+    # waits forever: remove this filter first.
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!openspec/**'
+      - '!**/*.md'
+      - 'README.md'
   workflow_dispatch:
 
 concurrency:
