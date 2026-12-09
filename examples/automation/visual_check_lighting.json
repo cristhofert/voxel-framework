@@ -1,0 +1,20 @@
+[
+  { "do": "wait_until", "condition": { "is": "world_ready" }, "timeout_frames": 20000 },
+  { "do": "wait_frames", "frames": 60 },
+  { "do": "screenshot", "name": "light-scene" },
+  { "do": "camera_teleport", "position": [0, 0, 40] },
+  { "do": "camera_look_at", "target": [0, 0, 0] },
+  { "do": "wait_frames", "frames": 30 },
+  { "do": "screenshot", "name": "light-headlamp-on" },
+  { "do": "key", "key": "KeyH" },
+  { "do": "wait_frames", "frames": 5 },
+  { "do": "screenshot", "name": "light-headlamp-off" },
+  { "do": "key", "key": "KeyL" },
+  { "do": "wait_frames", "frames": 10 },
+  { "do": "screenshot", "name": "light-placed" },
+  { "do": "camera_teleport", "position": [20, 10, 45] },
+  { "do": "camera_look_at", "target": [0, 0, 20] },
+  { "do": "wait_frames", "frames": 10 },
+  { "do": "screenshot", "name": "light-placed-side" },
+  { "do": "quit" }
+]
