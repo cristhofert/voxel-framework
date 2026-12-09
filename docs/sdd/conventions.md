@@ -9,7 +9,7 @@ A change is **substantial** (and MUST go through the flow in [`workflow.md`](./w
 ### Public API surface
 - `src/lib.rs`, `src/prelude.rs` (re-exports, top-level types)
 - Trait definitions: `VoxelType` (`src/voxel.rs`), `ChunkGenerator<V>` / `RegionGenerator<V>` (`src/generator/`), and any other public trait
-- Public struct fields, public enum variants, function signatures called from `examples/` or downstreams (notably Starframe)
+- Public struct fields, public enum variants, function signatures called from `examples/` or downstream games
 - Cargo features (`Cargo.toml [features]`) — any add/remove/rename, or moving items behind a feature
 
 ### Plugin and system wiring
