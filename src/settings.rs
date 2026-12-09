@@ -54,6 +54,13 @@ pub const RENDER_DISTANCE_STEP: f32 = 16.0;
 /// comes from the settings menu or from a settings file.
 pub const RENDER_DISTANCE_UNLOAD_MARGIN: f32 = 32.0;
 
+/// Render distance in whole chunks for a load distance in world units: the
+/// nearest whole chunk count, limited to `4`–`32`. The settings menu shows this
+/// value and [`PersistedSettings::capture`] saves it, so both always agree.
+pub(crate) fn render_distance_chunks(load_distance: f32) -> u32 {
+    ((load_distance / RENDER_DISTANCE_STEP).round() as i64).clamp(4, 32) as u32
+}
+
 /// User-adjustable settings persisted to `worlds/{world_name}/settings.json`.
 ///
 /// All four fields map directly to the in-game sliders exposed by
@@ -63,7 +70,7 @@ pub const RENDER_DISTANCE_UNLOAD_MARGIN: f32 = 32.0;
 /// |-------|--------|-------|
 /// | `fov_degrees` | Field of View | 50–120 |
 /// | `sfx_volume` | SFX Volume | 0.0–1.0 |
-/// | `render_distance_chunks` | Render Distance | 4–32 (even) |
+/// | `render_distance_chunks` | Render Distance | 4–32 |
 /// | `sensitivity_pct` | Mouse Sensitivity | 10–100 |
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PersistedSettings {
@@ -71,7 +78,8 @@ pub struct PersistedSettings {
     pub fov_degrees: f32,
     /// SFX volume in the range `[0.0, 1.0]`.
     pub sfx_volume: f32,
-    /// Render distance in chunks (even values only). Valid range: `4`–`32`.
+    /// Render distance in chunks. Valid range: `4`–`32`. The menu steps by
+    /// two chunks, but any value in the range is valid.
     pub render_distance_chunks: u32,
     /// Mouse sensitivity as a percentage of the default.
     /// `100` = default ("Minecraft-like" feel), `10` = slowest.
@@ -142,8 +150,7 @@ impl PersistedSettings {
         Self {
             fov_degrees: player.fov_degrees,
             sfx_volume: volume,
-            render_distance_chunks: ((load_distance / RENDER_DISTANCE_STEP).round() as i64)
-                .clamp(4, 32) as u32,
+            render_distance_chunks: render_distance_chunks(load_distance),
             sensitivity_pct: ((player.sensitivity * 100.0).round() as i64).clamp(10, 100) as u32,
         }
     }

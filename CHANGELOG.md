@@ -49,6 +49,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   example TOML files no longer set it, and their header comment now names
   the command that loads them.
 
+### Fixed
+
+- The settings screen shows the render distance in effect (#161). With a
+  load distance that is an odd number of chunks, such as the default 150
+  world units (9 chunks), the screen rounded it up to an even count (10)
+  while `PersistedSettings::capture` saved 9, and the first arrow press
+  skipped the shown value (10 → 12). The screen now shows 9, the same value
+  the file stores, and the arrows move to the next even count (9 → 10 or 8),
+  then by two as before. Nothing changes for an even count.
+
 ## [0.13.11] - 2026-12-08
 
 ### Added
