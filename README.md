@@ -104,9 +104,9 @@ collection/expiration demo. These plugins are not added by convenience bundles.
 
 - This is a framework/library, not a complete editor or standalone game. Your
   game crate still owns window setup, input choices, game state, and custom UX.
-- `basic_world` and `minetest` are graphical Bevy apps and require a working
-  display. `content_definitions`, `stats_definitions`, and
-  `effect_definitions` use `MinimalPlugins` and run headlessly in a terminal.
+- `basic_world`, `minetest` and the other graphical examples require a working
+  display. `content_definitions`, `stats_definitions`, `effect_definitions` and
+  `hud` use `MinimalPlugins` and run headlessly in a terminal.
   Headless examples and tests do not replace manual playtesting of the
   graphical runtime.
 - `ViewerPosition` must be kept in sync with your camera/player every frame; it
@@ -286,6 +286,9 @@ cargo run --example basic_world
 | `ui_styling` | Graphical; display required; feature-independent | The loading screen layout and the text shadow of a retained HUD element over bright terrain |
 | `basic_world` | Graphical; display required; requires `items` (enabled by default) | Small playable asteroid world; see [`examples/basic_world.md`](examples/basic_world.md) |
 | `minetest` | Graphical; display required; requires `items`, `crafting`, and `mobs` (enabled by default) | Larger integration example, including day/night mob spawn rules |
+| `drops` | Graphical; display required; requires `items` | Visible drops, collection and expiry; see [the drop guide](docs/drops.md) |
+| `hotbar_icons` | Graphical; display required; requires `items` | Inventory-backed hotbar icons and layout checks; see [the hotbar guide](docs/hotbar.md) |
+| `player_focus` | Graphical; display required | Diagnostic for click-to-capture, Escape and focus loss |
 
 The headless examples are the fastest way to inspect author-defined APIs without
 opening a window. The HUD, stats, and effects examples do not require optional
@@ -313,7 +316,7 @@ framework features.
 | `world/mining_overlay` | Optional `MiningOverlayPlugin`, `MiningOverlayConfig`, `MiningOverlayStage`, `mining_overlay_stage` |
 | `world/placement` | `PlacementPlugin`, `PlacementConfig`, `PlacementState`, `try_place_voxel`, `tick_placement`, `VoxelPlaced` |
 | `world/loading` | `LoadingPlugin`, `LoadingProgress`, `WorldReady`, `WorldLoadingState` |
-| `render` | Shared `StandardMaterial` for vertex-colored chunks, `RenderPlugin` |
+| `render` | `RenderPlugin`: a shared `StandardMaterial` for vertex-colored chunks, or the texture-array `ChunkMaterial` when `ChunkTextureArray` is inserted; `TerrainMaterials` for per-voxel materials |
 | `player` | 6DOF jetpack player (`PlayerPlugin`, `PlayerConfig`, capsule collision) |
 | `lighting` | Optional `SceneLightingPlugin` (fixed sun, fill light, ambient), `HeadlampPlugin` and `PlacedLightsPlugin` |
 | `ui/pause_menu` | Optional `PauseMenuPlugin` with `PauseMenuState`, `PauseMenuConfig` and `PauseMenuTheme` |
@@ -685,6 +688,7 @@ The bundled examples also support loading persisted world metadata from `worlds/
 ### world.toml format
 
 ```toml
+world_name = "world"
 seed = 42
 spawn_position = [0.0, 0.0, 0.0]
 load_distance = 150.0
@@ -699,7 +703,20 @@ max_radius = 40.0
 [lighting]
 sun_illuminance = 15000.0
 ambient_brightness = 0.1
+
+[skybox]
+mode = "starfield"   # or "color"
+star_count = 800
+star_radius = 900.0
+# background_color = [0.0, 0.0, 0.0, 1.0]   # "color" mode only
 ```
+
+Every key is optional; the values above are the defaults. `WorldConfigPlugin`
+itself applies only `load_distance` and `unload_distance` (to `ChunkManager`).
+The other keys are data for the game: `world_name` names the folder under
+`./worlds/`, `build_asteroid_generator()` reads `[asteroids]` (its own `seed`, not the top-level one),
+`build_skybox_config()` turns `[skybox]` into a `SkyboxConfig`, and `seed`,
+`spawn_position` and `[lighting]` are read by the game's own systems.
 
 `WorldConfig` is inserted as a Bevy resource after loading and can be read in any system:
 
@@ -977,9 +994,9 @@ Chunks have two discrete detail levels driven by distance from the viewer. The `
 
 When the level changes, a `ChunkModified` event is emitted so the mesh system regenerates the geometry at the new step size.
 
-**Hysteresis** prevents oscillation at boundaries: a chunk must move clearly past a threshold before the LOD level changes, avoiding rapid mesh rebuilds when the viewer hovers near a distance boundary.
+**Hysteresis** prevents oscillation at boundaries: the viewer must move 5 world units past the 200-unit threshold before the LOD level changes, avoiding rapid mesh rebuilds when the viewer hovers near a distance boundary.
 
-`compute_lod` and `lod_to_step` are available from the prelude if you need to query LOD directly:
+`compute_lod`, `compute_lod_with_hysteresis` and `lod_to_step` are public in `voxel_framework::mesh::lod` (not in the prelude) if you need to query LOD directly:
 
 ```rust
 use voxel_framework::prelude::*;
@@ -993,14 +1010,14 @@ let step: usize = voxel_framework::mesh::lod::lod_to_step(lod);
 
 `OcclusionPlugin` hides any chunk whose six face-adjacent neighbors are all fully solid. Because none of that chunk's border faces are visible, its mesh is set to `Visibility::Hidden` automatically and restored when a neighbor changes.
 
+`VoxelCorePlugin<V>` and `VoxelPlugin<V>` already include it; adding it a second time makes Bevy panic. A game that composes the engine plugins itself adds it once:
+
 ```rust
 use voxel_framework::prelude::*;
 
 App::new()
     .add_plugins(DefaultPlugins)
-    .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
-    .add_plugins(OcclusionPlugin::<DefaultVoxel>::new())
-    .run();
+    .add_plugins(OcclusionPlugin::<DefaultVoxel>::new());
 ```
 
 You can also query occlusion directly without the plugin:
@@ -1145,9 +1162,11 @@ app.insert_resource(PlacementConfig { cooldown: 0.5 });
 - `LoadingProgress` — fired every frame while loading, carries `loaded`, `total`, and `progress` (0.0–1.0).
 - `WorldReady` — fired exactly once when all chunks within `load_distance` are loaded for the first time and none of them is still waiting for its mesh (see [Meshing budget](#meshing-budget)). `LoadingProgress::progress` can therefore sit at `1.0` for a few frames before `WorldReady` arrives.
 
+`VoxelCorePlugin<V>` and `VoxelPlugin<V>` already include it. A game that
+composes the engine plugins itself adds it once:
+
 ```rust
 App::new()
-    .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
     .add_plugins(LoadingPlugin);
 ```
 
@@ -1262,6 +1281,7 @@ app.insert_resource(PlayerMovementConfig {
     acceleration: 4.0,           // default 12.0; lower = slower to reach speed
     deceleration: 2.0,           // default 7.0; lower = longer coast
     impact_speed_threshold: 3.0, // default 1.0 units/s
+    ..default()                  // wait_for_chunks: false
 });
 ```
 
@@ -1338,8 +1358,9 @@ Set `enabled` to `false` at runtime (for example from an accessibility setting) 
 | Q / E | In `FreeFlightSixDof`, roll left/right (continuous or snap, configured in the mode); in `FreeFlightAnchored`, switch the anchor to the next signed world axis (±X/±Y/±Z) with a snap animation; disabled in `Grounded` |
 | W / S | Forward / backward |
 | A / D | Strafe left / right |
-| Space | Move along local up |
-| Shift | Move along local down |
+| Space | Free flight: move along local up. `Grounded`: jump (not while crouching) |
+| Shift | Free flight: move along local down. `Grounded`: sprint (`SPRINT_MULTIPLIER`, 1.6×), only on the ground |
+| Ctrl | `Grounded`: crouch at half speed (`PlayerCrouching`); takes priority over sprint |
 | Left click in focused window | Lock cursor and enable player input |
 | Escape | Without `PauseMenuPlugin`: release cursor (if already free: close focused window). With it: open the pause menu |
 
@@ -1513,15 +1534,6 @@ any number of layers of unlit figures. The framework decides nothing about the
 look; every color, shape, size, count and timing is a value in
 `StaticSkyConfig`. The default mode is still the starfield.
 
-## Ambient Particles
-
-`AmbientParticlesPlugin` (Default Implementation, not part of any bundle)
-keeps a pool of small unlit particles in a sphere around `ViewerPosition`.
-They have no gravity and no lifetime: each one rests at a fixed place in the
-world, so the field streams past when the viewer moves. A particle that leaves
-the volume is recycled on the opposite side, and particles shrink to nothing
-near the surface of the sphere so recycling does not pop.
-
 ```rust
 use bevy::prelude::*;
 use voxel_framework::prelude::*;
@@ -1585,6 +1597,19 @@ a game can inspect or test it without a window. Animated layers use one
 material per color and group, not per figure. The sky is built once at
 startup, `world.toml` cannot describe it, and `DayCyclePlugin` overrides the
 background color when both are active.
+
+## Ambient Particles
+
+`AmbientParticlesPlugin` (Default Implementation, not part of any bundle)
+keeps a pool of small unlit particles in a sphere around `ViewerPosition`.
+They have no gravity and no lifetime: each one rests at a fixed place in the
+world, so the field streams past when the viewer moves. A particle that leaves
+the volume is recycled on the opposite side, and particles shrink to nothing
+near the surface of the sphere so recycling does not pop.
+
+```rust
+use bevy::prelude::*;
+use voxel_framework::prelude::*;
 
 App::new()
     .add_plugins(DefaultPlugins)
@@ -1839,7 +1864,7 @@ If you register the player systems by hand instead of using `PlayerPlugin`, add 
 |---|---|
 | `PauseMenuState::Playing` | Normal gameplay — menus hidden |
 | `PauseMenuState::Paused` | Pause overlay visible (Resume / Settings / Quit) |
-| `PauseMenuState::Settings` | Settings submenu (FOV, SFX volume) |
+| `PauseMenuState::Settings` | Settings submenu: FOV, SFX volume, render distance, mouse sensitivity and the options the game registered |
 
 The Settings submenu edits four values: field of view (the camera's `Projection` and `PlayerConfig::fov_degrees`), SFX volume (`SfxConfig::volume`), render distance (`WorldConfig` and `ChunkManager`) and mouse sensitivity (`PlayerConfig::sensitivity` and every live `Player`). Leaving it writes `SaveSettingsRequest`.
 
@@ -2001,28 +2026,6 @@ use voxel_framework::prelude::*;
 fn setup_audio(mut sfx: ResMut<SfxConfig>) {
     sfx.register(SfxEvent::ItemPickup, vec!["sounds/pickup.ogg"]);
     sfx.register(SfxEvent::Custom("alarm".into()), vec!["sounds/alarm.ogg"]);
-
-## Lighting
-
-Three optional Default Implementation plugins in `lighting`. No bundle adds them, and each one does nothing until the game configures it. Every color, intensity, angle and budget comes from the game.
-
-```rust
-use bevy::prelude::*;
-use voxel_framework::prelude::*;
-
-fn setup(mut commands: Commands, mut lights: ResMut<PlacedLights>) {
-    // The game decides which entity carries the headlamp.
-    commands.spawn((Camera3d::default(), Headlamp { enabled: false, range: 30.0, ..default() }));
-    // A light recorded at a voxel position.
-    lights.insert(placed_light_voxel(Vec3::new(4.2, 10.9, -2.5)), PlacedLight::default());
-}
-
-fn toggle_headlamp(keys: Res<ButtonInput<KeyCode>>, mut lamps: Query<&mut Headlamp>) {
-    if keys.just_pressed(KeyCode::KeyF) {
-        for mut lamp in &mut lamps {
-            lamp.toggle();
-        }
-    }
 }
 
 App::new()
@@ -2069,6 +2072,32 @@ Limits:
 - NaN, infinite, zero and negative cutoffs mean "no filter"; other values are clamped to `20..=20000` Hz.
 - It needs Bevy's `AudioPlugin` and `AssetPlugin` (both in `DefaultPlugins`).
 
+## Lighting
+
+Three optional Default Implementation plugins in `lighting`. No bundle adds them, and each one does nothing until the game configures it. Every color, intensity, angle and budget comes from the game.
+
+```rust
+use bevy::prelude::*;
+use voxel_framework::prelude::*;
+
+fn setup(mut commands: Commands, mut lights: ResMut<PlacedLights>) {
+    // The game decides which entity carries the headlamp.
+    commands.spawn((Camera3d::default(), Headlamp { enabled: false, range: 30.0, ..default() }));
+    // A light recorded at a voxel position.
+    lights.insert(placed_light_voxel(Vec3::new(4.2, 10.9, -2.5)), PlacedLight::default());
+}
+
+fn toggle_headlamp(keys: Res<ButtonInput<KeyCode>>, mut lamps: Query<&mut Headlamp>) {
+    if keys.just_pressed(KeyCode::KeyF) {
+        for mut lamp in &mut lamps {
+            lamp.toggle();
+        }
+    }
+}
+
+App::new()
+    .add_plugins(DefaultPlugins)
+    .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
     .insert_resource(SceneLightingConfig {
         sun: Some(SunConfig { direction: Vec3::new(-1.0, -2.0, -1.0), shadows_enabled: true, ..default() }),
         fill: Some(FillLightConfig { color: Color::srgb(0.5, 0.6, 1.0), illuminance: 300.0, direction: None }),

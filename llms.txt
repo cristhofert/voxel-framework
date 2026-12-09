@@ -4,7 +4,7 @@
 
 Release status: the current line is 0.13, published on crates.io for real Bevy consumer crates. It is not a 1.0 stability promise. It targets Bevy 0.18 and has Rust MSRV 1.89 (Bevy 0.18.1 requires 1.89.0). Public APIs and persistence format may still change across 0.x minor releases.
 
-Key mental model: implement (or use the built-in `DefaultVoxel`) the `VoxelType` trait; pick `VoxelCorePlugin` (pure engine) or `VoxelPlugin` (batteries-included); add `GeneratorPlugin` + `PersistencePlugin` opt-in with a `GeneratorResource`. Critical runtime contracts: update `ViewerPosition` every frame or nothing streams; generators run on background threads and must not touch the Bevy `World`; mining/placement are pure functions you call from your own systems.
+Key mental model: implement (or use the built-in `DefaultVoxel`) the `VoxelType` trait; compose plugins from the flat catalog, or start from a convenience bundle: `VoxelCorePlugin` (engine plus mining/placement primitives) or `VoxelPlugin` (core plus selected defaults: skybox, SFX events, fragments, UI, hotbar); add `GeneratorPlugin` + `PersistencePlugin` opt-in with a `GeneratorResource`. Critical runtime contracts: update `ViewerPosition` every frame, or chunks load only around the world origin and never follow the camera; generators run on background threads and must not touch the Bevy `World`; mining/placement are pure functions you call from your own systems.
 
 ## Stability & release status
 
