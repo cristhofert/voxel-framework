@@ -13,7 +13,7 @@ context: |
 
 rules:
   proposal:
-    - State the consumer impact — voxel-framework is a library, every public-API change ripples to Starframe and other downstreams.
+    - State the consumer impact — voxel-framework is a library, every public-API change ripples to downstream games.
     - Identify affected modules from src/ (chunk, mesh, generator, world, render, items, etc.).
     - Include rollback plan for changes touching persistence formats or public traits.
   specs:

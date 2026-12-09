@@ -1146,7 +1146,7 @@ changes, and no automatic integration or publication.
   The separate `LookMode` and `PlayerConfig::roll_mode` settings were removed;
   roll behavior is part of the 6DOF mode.
 - `RollMode::Snap` semantics: Q/E now animates to the next **world-aligned**
-  up candidate (Starframe-style click-to-orient) instead of a fixed ±90°
+  up candidate (a click-to-orient feel) instead of a fixed ±90°
   relative to the orientation at press time — correcting the horizon drift
   that 6DOF mouse look accumulates. Candidates are the 6 signed world axes
   projected perpendicular to the view: near-axis views give exactly 4 stops,
