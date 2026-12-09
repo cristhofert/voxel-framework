@@ -92,6 +92,11 @@ path = "examples/hotbar_icons.rs"
 required-features = ["items"]
 
 [[example]]
+name = "hotbar_terrain"
+path = "examples/hotbar_terrain.rs"
+required-features = ["items"]
+
+[[example]]
 name = "drops"
 path = "examples/drops.rs"
 required-features = ["items"]

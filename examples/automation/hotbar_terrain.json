@@ -1,0 +1,7 @@
+[
+  { "do": "wait_until", "condition": { "is": "world_ready" }, "timeout_frames": 20000 },
+  { "do": "wait_frames", "frames": 60 },
+  { "do": "screenshot", "name": "hotbar-terrain" },
+  { "do": "ui_list", "name": "hotbar-terrain-ui" },
+  { "do": "quit" }
+]
