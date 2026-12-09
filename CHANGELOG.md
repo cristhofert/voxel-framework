@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `hotbar_terrain` example (#149, feature `items`): hotbar icons registered
+  with `ItemIconPalette::register_voxel` in front of a wall of the same
+  voxels. `--unlit` and `--no-tonemapping` remove what the scene adds to the
+  terrain color. With both, every icon has the same pixel value as its
+  terrain; with the defaults the terrain is lit and tonemapped while the UI
+  is not, so it looks brighter or greyer than its icon. Measurements in
+  `docs/verification/hotbar-terrain.md`. No framework code changes.
+
 ## [0.13.11] - 2026-12-08
 
 ### Added
