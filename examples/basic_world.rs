@@ -12,6 +12,12 @@
 //! `--outlines` draws every pause-menu and settings button with an outline of
 //! one color per interaction state: white idle, yellow under the cursor, red
 //! while pressed (see `examples/automation/button_outlines.py`).
+//!
+//! `--game-settings` adds two options of the game's own to the settings
+//! screen, a toggle (`Sun shadows`) and a stepper (`Flight speed`), and keeps
+//! the settings with `SettingsPlugin` instead of this example's own save
+//! system, so they are saved under `custom` in `settings.json` and loaded at
+//! the next start (see `examples/automation/game_settings_change.json`).
 //! For example:
 //!   cargo run --example basic_world --features automation -- \
 //!       --automation examples/automation/pause_menu.json
@@ -175,8 +181,12 @@ fn main() -> AppExit {
     sfx_config.register(SfxEvent::PauseOpen, vec!["basic_world/audio/click1.ogg"]);
     sfx_config.register(SfxEvent::PauseClose, vec!["basic_world/audio/click1.ogg"]);
 
+    // With `--game-settings`, `SettingsPlugin` loads and saves the settings;
+    // otherwise this example does it by hand.
+    let game_settings = std::env::args().any(|arg| arg == "--game-settings");
+
     // Apply persisted settings if available
-    if let Some(saved) = PersistedSettings::load(&world_config.world_name) {
+    if !game_settings && let Some(saved) = PersistedSettings::load(&world_config.world_name) {
         player_config.fov_degrees = saved.fov_degrees;
         player_config.sensitivity = (saved.sensitivity_pct.clamp(10, 100) as f32) / 100.0;
         world_config.load_distance = (saved.render_distance_chunks as f32) * 16.0;
@@ -184,6 +194,7 @@ fn main() -> AppExit {
         sfx_config.volume = saved.sfx_volume;
     }
 
+    let world_name = world_config.world_name.clone();
     let mut app = App::new();
     app.add_plugins(DefaultPlugins)
         .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
@@ -205,10 +216,23 @@ fn main() -> AppExit {
         .insert_resource(world_config)
         .insert_resource(player_config)
         .add_systems(Startup, setup)
-        .add_systems(
-            Update,
-            (play_sfx, assemble_texture_array, handle_save_settings),
-        );
+        .add_systems(Update, (play_sfx, assemble_texture_array));
+
+    if game_settings {
+        app.add_plugins(SettingsPlugin::with_world(world_name))
+            .register_setting(SettingDef::toggle("sun_shadows", "Sun shadows", true))
+            .register_setting(SettingDef::stepper(
+                "flight_speed",
+                "Flight speed",
+                8.0,
+                32.0,
+                4.0,
+                16.0,
+            ))
+            .add_systems(Update, apply_game_settings);
+    } else {
+        app.add_systems(Update, handle_save_settings);
+    }
 
     if std::env::args().any(|arg| arg == "--outlines") {
         app.insert_resource(demo_button_outlines());
@@ -237,6 +261,33 @@ fn handle_save_settings(
             sensitivity_pct: (player_config.sensitivity * 100.0).round() as u32,
         };
         settings.save(&world_config.world_name);
+    }
+}
+
+/// Applies the options registered with `--game-settings` when the player
+/// changes them, and at startup when the saved value is not the default.
+fn apply_game_settings(
+    mut changed: MessageReader<SettingChanged>,
+    settings: Res<CustomSettings>,
+    mut lights: Query<&mut DirectionalLight>,
+    mut players: Query<&mut Player>,
+) {
+    for change in changed.read() {
+        match change.key.as_str() {
+            "sun_shadows" => {
+                let on = settings.bool("sun_shadows").unwrap_or(true);
+                for mut light in &mut lights {
+                    light.shadows_enabled = on;
+                }
+            }
+            "flight_speed" => {
+                let speed = settings.number("flight_speed").unwrap_or(16.0);
+                for mut player in &mut players {
+                    player.speed = speed;
+                }
+            }
+            _ => {}
+        }
     }
 }
 
