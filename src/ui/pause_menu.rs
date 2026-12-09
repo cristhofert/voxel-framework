@@ -58,6 +58,7 @@ use crate::automation::AutomationId;
 use crate::player::{Player, PlayerConfig};
 use crate::settings::{
     CustomSettings, RENDER_DISTANCE_STEP, RENDER_DISTANCE_UNLOAD_MARGIN, SettingChanged,
+    render_distance_chunks,
 };
 use crate::ui::UiFonts;
 use crate::ui::fonts::{FontWeightFromFile, register_font_file_weight};
@@ -1102,16 +1103,10 @@ fn spawn_settings_menu(
         })
         .unwrap_or(90.0);
     let volume_pct = sfx_config.volume * 100.0;
+    // The value in effect, as `PersistedSettings::capture` saves it.
     let render_dist_chunks = world_config
         .as_ref()
-        .map(|wc| ((wc.load_distance / RENDER_DISTANCE_STEP).round() as i32).clamp(4, 32))
-        .unwrap_or(10);
-    // Round to nearest even
-    let render_dist_chunks = if render_dist_chunks % 2 == 0 {
-        render_dist_chunks
-    } else {
-        render_dist_chunks + 1
-    };
+        .map_or(10, |wc| render_distance_chunks(wc.load_distance));
     let sensitivity_pct = player_config
         .as_ref()
         .map(|pc| ((pc.sensitivity * 100.0).round() as i32).clamp(10, 100))
@@ -1399,8 +1394,9 @@ fn despawn_settings_menu(mut commands: Commands, q: Query<Entity, With<SettingsM
 ///   [`PlayerConfig::fov_degrees`].
 /// - `VolumeInc` / `VolumeDec`: changes [`SfxConfig::volume`] by ±0.1 (clamped
 ///   `0.0`–`1.0`) and updates [`VolumeLabel`] text.
-/// - `RenderDistInc` / `RenderDistDec`: changes [`WorldConfig::load_distance`] by
-///   ±2 chunks (clamped `4`–`32`) and updates [`RenderDistLabel`] text and
+/// - `RenderDistInc` / `RenderDistDec`: moves [`WorldConfig::load_distance`] to
+///   the next even chunk count up or down (±2 chunks from an even count,
+///   clamped `4`–`32`) and updates [`RenderDistLabel`] text and
 ///   [`ChunkManager`] distances.
 /// - `SensitivityInc` / `SensitivityDec`: changes [`PlayerConfig::sensitivity`] by
 ///   ±1% (clamped `10`–`100`), applies it to every live [`Player`] so mouse
@@ -1601,18 +1597,18 @@ fn step_volume(current: f32, increase: bool) -> f32 {
     (current + delta).clamp(0.0, 1.0)
 }
 
-/// Next render distance in chunks: the current `load_distance` is rounded to
-/// whole chunks, clamped to `4`–`32` and bumped to even, then moved ±2 chunks
-/// and clamped again.
-fn step_render_distance_chunks(load_distance: f32, increase: bool) -> i32 {
-    let current = ((load_distance / RENDER_DISTANCE_STEP).round() as i32).clamp(4, 32);
-    let current = if current % 2 == 0 {
-        current
+/// Next render distance in chunks: the current `load_distance` in whole
+/// chunks (see [`render_distance_chunks`]) moves to the next even count up or
+/// down, so an odd value reaches its even neighbor and an even one moves by
+/// two, clamped to `4`–`32`.
+fn step_render_distance_chunks(load_distance: f32, increase: bool) -> u32 {
+    let current = render_distance_chunks(load_distance);
+    let next = if increase {
+        (current / 2 + 1) * 2
     } else {
-        current + 1
+        (current - 1) / 2 * 2
     };
-    let delta = if increase { 2 } else { -2 };
-    (current + delta).clamp(4, 32)
+    next.clamp(4, 32)
 }
 
 /// Next mouse sensitivity in percent: ±1%, clamped to `10`–`100`.
@@ -1627,6 +1623,7 @@ fn step_sensitivity_pct(sensitivity: f32, increase: bool) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::PersistedSettings;
     use bevy::ecs::message::Messages;
     use bevy::ecs::system::RunSystemOnce;
 
@@ -1802,14 +1799,34 @@ mod tests {
 
     #[test]
     fn render_distance_steps_by_two_chunks_within_limits() {
-        // Default load distance is 150 units ≈ 9.4 chunks → 9 → bumped to 10.
-        assert_eq!(step_render_distance_chunks(150.0, true), 12);
+        // Default load distance is 150 units ≈ 9.4 chunks, shown as 9: the
+        // arrows move to the even neighbor first.
+        assert_eq!(step_render_distance_chunks(150.0, true), 10);
         assert_eq!(step_render_distance_chunks(150.0, false), 8);
         assert_eq!(step_render_distance_chunks(8.0 * 16.0, true), 10);
+        assert_eq!(step_render_distance_chunks(8.0 * 16.0, false), 6);
+        assert_eq!(step_render_distance_chunks(31.0 * 16.0, true), 32);
+        assert_eq!(step_render_distance_chunks(5.0 * 16.0, false), 4);
         assert_eq!(step_render_distance_chunks(32.0 * 16.0, true), 32);
         assert_eq!(step_render_distance_chunks(4.0 * 16.0, false), 4);
         // Values outside the slider range are clamped first.
         assert_eq!(step_render_distance_chunks(1000.0 * 16.0, false), 30);
+    }
+
+    #[test]
+    fn the_settings_menu_shows_the_render_distance_that_is_saved() {
+        let mut world = menu_world(None);
+        let config = WorldConfig::default();
+        assert_eq!(config.load_distance, 150.0);
+        world.insert_resource(config.clone());
+
+        open_settings_menu(&mut world);
+
+        let mut labels = world.query_filtered::<&Text, With<RenderDistLabel>>();
+        let shown: Vec<String> = labels.iter(&world).map(|t| t.0.clone()).collect();
+        let saved = PersistedSettings::capture(None, Some(&config), None);
+        assert_eq!(saved.render_distance_chunks, 9);
+        assert_eq!(shown, ["9 chunks"]);
     }
 
     #[test]
