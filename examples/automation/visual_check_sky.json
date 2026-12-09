@@ -1,0 +1,21 @@
+[
+  { "do": "wait_until", "condition": { "is": "world_ready" }, "timeout_frames": 20000 },
+  { "do": "wait_frames", "frames": 60 },
+  { "do": "screenshot", "name": "sky-asteroid" },
+  { "do": "camera_look_at", "target": [300, 400, -940] },
+  { "do": "wait_frames", "frames": 10 },
+  { "do": "screenshot", "name": "sky-cap" },
+  { "do": "camera_look_at", "target": [-1000, 60, 60] },
+  { "do": "wait_frames", "frames": 10 },
+  { "do": "screenshot", "name": "sky-band-a" },
+  { "do": "wait_frames", "frames": 45 },
+  { "do": "screenshot", "name": "sky-band-b" },
+  { "do": "camera_look_at", "target": [0, 1000, 60] },
+  { "do": "wait_frames", "frames": 10 },
+  { "do": "screenshot", "name": "sky-zenith" },
+  { "do": "camera_teleport", "position": [0, 0, 200] },
+  { "do": "camera_look_at", "target": [0, 0, 0] },
+  { "do": "wait_frames", "frames": 30 },
+  { "do": "screenshot", "name": "sky-moved" },
+  { "do": "quit" }
+]

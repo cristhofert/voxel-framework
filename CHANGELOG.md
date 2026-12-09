@@ -24,6 +24,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `examples/automation/game_settings_check.json` reads the saved values at
   the next start. The run is recorded in
   `docs/verification/game-settings.md` (#150). No library change.
+- `examples/visual_check.rs`: an asteroid field with the player where each
+  flag turns on one optional presentation feature of the 0.13 line
+  (`--particles`, `--asteroid-classes`, `--camera-response`, `--crosshair`,
+  `--mining-overlay`, `--hotbar-style`, `--lighting`, `--static-sky`,
+  `--font-display <file>`, `--font-text <file>`), with automation scripts
+  `examples/automation/visual_check_*.json`. Requires `items`. No library
+  change.
+
+### Documentation
+
+- `docs/verification/0.13.0-and-0.13.1.md` records the verification of the
+  thirteen changes of 0.13.0 and 0.13.1 that were archived without a verify
+  report: which spec scenarios a test covers, what was looked at in a window
+  with `visual_check` and what could not be checked (#151).
 
 ## [0.13.11] - 2026-12-08
 

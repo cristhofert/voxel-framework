@@ -123,6 +123,11 @@ name = "terrain_materials"
 path = "examples/terrain_materials.rs"
 
 [[example]]
+name = "visual_check"
+path = "examples/visual_check.rs"
+required-features = ["items"]
+
+[[example]]
 name = "minetest"
 path = "examples/minetest.rs"
 required-features = ["items", "crafting", "mobs"]

@@ -142,7 +142,7 @@ The library depends on bevy with `default-features = false` and only enables: `b
 
 ### Example features
 
-Examples gate on features: `basic_world` requires `items`; `minetest` requires `items,crafting,mobs`.
+Examples gate on features: `basic_world` and `visual_check` require `items`; `minetest` requires `items,crafting,mobs`.
 
 ## Verifying visual changes yourself
 
@@ -155,7 +155,11 @@ cargo run --example basic_world --features automation -- \
     --automation examples/automation/pause_menu.json
 ```
 
-1. Write or reuse a script under `examples/automation/`. Open the screen you
+1. Write or reuse a script under `examples/automation/`. To look at an
+   optional presentation feature that no other example turns on (particles,
+   static sky, lighting, crosshair styles, mining overlay, hotbar style, fonts,
+   camera response), use `visual_check` and its flags with the
+   `visual_check_*.json` scripts. Open the screen you
    changed with `key` / `ui_activate`, wait for it with `wait_until`, then
    `screenshot` and `ui_list`. Step reference: [`docs/automation.md`](docs/automation.md).
 2. Run it. The process exits by itself; a non-zero status means a step failed.
