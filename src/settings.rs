@@ -161,10 +161,14 @@ impl PersistedSettings {
     /// field of view or volume that is not a finite number is skipped.
     ///
     /// The render distance is written to [`WorldConfig`] and [`ChunkManager`]
-    /// only when it differs from the load distance already configured. The
-    /// unload distance then becomes the load distance plus
+    /// only when it differs from the load distance already configured,
+    /// compared in whole chunks as [`PersistedSettings::capture`] saves it:
+    /// a configured 150 world units and a saved `9` are equal. The unload
+    /// distance then becomes the load distance plus
     /// [`RENDER_DISTANCE_UNLOAD_MARGIN`]. A saved value equal to the
-    /// configured one leaves a custom unload distance as it is.
+    /// configured one leaves both distances as they are, including a custom
+    /// unload distance and a load distance that is not a whole number of
+    /// chunks.
     pub fn apply(
         &self,
         player: Option<&mut PlayerConfig>,
@@ -191,7 +195,12 @@ impl PersistedSettings {
             (None, Some(manager)) => Some(manager.load_distance),
             (None, None) => None,
         };
-        if configured == Some(load) {
+        // The file holds whole chunks, as `capture` saves them. A count equal
+        // to the configured distance in whole chunks means the player did not
+        // change it, so a distance that is not a whole number of chunks (150
+        // units, saved as 9) is kept instead of becoming 144.
+        let saved_chunks = self.render_distance_chunks.clamp(4, 32);
+        if configured.is_some_and(|d| render_distance_chunks(d) == saved_chunks) {
             return;
         }
         if let Some(world) = world {
@@ -559,6 +568,51 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_count_equal_to_the_configured_one_rounded_keeps_both_distances() {
+        // 150 units are 9.375 chunks; `capture` saves 9 for them.
+        let mut world = WorldConfig {
+            load_distance: 150.0,
+            unload_distance: 200.0,
+            ..default()
+        };
+        let mut manager = ChunkManager::new(150.0, 200.0);
+        let file = PersistedSettings {
+            render_distance_chunks: 9,
+            ..saved()
+        };
+
+        file.apply(None, Some(&mut world), Some(&mut manager), None);
+
+        assert_eq!((world.load_distance, world.unload_distance), (150.0, 200.0));
+        assert_eq!(
+            (manager.load_distance, manager.unload_distance),
+            (150.0, 200.0)
+        );
+    }
+
+    #[test]
+    fn a_saved_count_different_from_the_configured_one_replaces_both_distances() {
+        let mut world = WorldConfig {
+            load_distance: 150.0,
+            unload_distance: 200.0,
+            ..default()
+        };
+        let mut manager = ChunkManager::new(150.0, 200.0);
+        let file = PersistedSettings {
+            render_distance_chunks: 10,
+            ..saved()
+        };
+
+        file.apply(None, Some(&mut world), Some(&mut manager), None);
+
+        assert_eq!((world.load_distance, world.unload_distance), (160.0, 192.0));
+        assert_eq!(
+            (manager.load_distance, manager.unload_distance),
+            (160.0, 192.0)
+        );
+    }
+
+    #[test]
     fn a_save_request_writes_the_current_values() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = settings_app(dir.path());
@@ -580,6 +634,32 @@ mod tests {
         assert_eq!(written.sfx_volume, 0.7);
         assert_eq!(written.render_distance_chunks, 20);
         assert_eq!(written.sensitivity_pct, 35);
+    }
+
+    #[test]
+    fn saving_unchanged_settings_keeps_the_configured_distances_at_the_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut first = settings_app(dir.path());
+        first.update();
+        first.world_mut().write_message(SaveSettingsRequest);
+        first.update();
+        let written = PersistedSettings::load_from(&dir.path().join("settings.json")).unwrap();
+        assert_eq!(
+            written.render_distance_chunks, 9,
+            "150 units are saved as 9 chunks"
+        );
+
+        let mut second = settings_app(dir.path());
+        second.update();
+
+        let world = second.world().resource::<WorldConfig>();
+        assert_eq!((world.load_distance, world.unload_distance), (150.0, 200.0));
+        let manager = second.world().resource::<ChunkManager>();
+        let default = ChunkManager::default();
+        assert_eq!(
+            (manager.load_distance, manager.unload_distance),
+            (default.load_distance, default.unload_distance)
+        );
     }
 
     #[test]
