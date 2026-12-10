@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The `minetest` and `basic_world` examples keep a load distance that is not a
+  whole number of chunks. Each had its own code to save and apply the
+  settings, which set the load distance to the saved count times 16 and the
+  unload distance to that plus 32: with the 150 and 200 world units of
+  `minetest`, the second start ran with 144 and 176. Both now use
+  `SettingsPlugin`, and `--game-settings` of `basic_world` only adds its two
+  options. Examples only: no library change (#167).
 - The `minetest` and `basic_world` examples no longer show text in Spanish:
   the label of the voxel in view (`Looking at: …`), the title of the
   inventory panel and the message printed when a world's TOML file cannot be

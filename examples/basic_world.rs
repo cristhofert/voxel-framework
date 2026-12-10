@@ -14,10 +14,9 @@
 //! while pressed (see `examples/automation/button_outlines.py`).
 //!
 //! `--game-settings` adds two options of the game's own to the settings
-//! screen, a toggle (`Sun shadows`) and a stepper (`Flight speed`), and keeps
-//! the settings with `SettingsPlugin` instead of this example's own save
-//! system, so they are saved under `custom` in `settings.json` and loaded at
-//! the next start (see `examples/automation/game_settings_change.json`).
+//! screen, a toggle (`Sun shadows`) and a stepper (`Flight speed`).
+//! `SettingsPlugin`, which keeps the settings of this example, saves them
+//! under `custom` in `settings.json` and loads them at the next start (see `examples/automation/game_settings_change.json`).
 //! For example:
 //!   cargo run --example basic_world --features automation -- \
 //!       --automation examples/automation/pause_menu.json
@@ -134,11 +133,11 @@ fn main() -> AppExit {
         std::process::exit(2);
     }
 
-    let mut world_config = load_world_config("basic_world");
+    let world_config = load_world_config("basic_world");
     let generator = world_config.build_asteroid_generator();
     let spawn_pos = Vec3::from_array(world_config.spawn_position);
 
-    let mut player_config = PlayerConfig {
+    let player_config = PlayerConfig {
         spawn_position: spawn_pos,
         speed: 16.0,
         // Anchored free flight: level horizon, pitch ±89°, Q/E switch the
@@ -181,18 +180,9 @@ fn main() -> AppExit {
     sfx_config.register(SfxEvent::PauseOpen, vec!["basic_world/audio/click1.ogg"]);
     sfx_config.register(SfxEvent::PauseClose, vec!["basic_world/audio/click1.ogg"]);
 
-    // With `--game-settings`, `SettingsPlugin` loads and saves the settings;
-    // otherwise this example does it by hand.
+    // `--game-settings` adds two options of the game's own to the settings
+    // screen. `SettingsPlugin` loads and saves the settings either way.
     let game_settings = std::env::args().any(|arg| arg == "--game-settings");
-
-    // Apply persisted settings if available
-    if !game_settings && let Some(saved) = PersistedSettings::load(&world_config.world_name) {
-        player_config.fov_degrees = saved.fov_degrees;
-        player_config.sensitivity = (saved.sensitivity_pct.clamp(10, 100) as f32) / 100.0;
-        world_config.load_distance = (saved.render_distance_chunks as f32) * 16.0;
-        world_config.unload_distance = world_config.load_distance + 32.0;
-        sfx_config.volume = saved.sfx_volume;
-    }
 
     let world_name = world_config.world_name.clone();
     let mut app = App::new();
@@ -209,6 +199,9 @@ fn main() -> AppExit {
         .add_plugins(WorldManifestPlugin::<DefaultVoxel, DefaultItem>::new(
             "DefaultVoxel",
         ))
+        // Applies `worlds/{name}/settings.json` at startup and writes it when
+        // the player leaves the settings screen.
+        .add_plugins(SettingsPlugin::with_world(world_name))
         .insert_resource(sfx_config)
         .insert_resource(GeneratorResource::<DefaultVoxel> {
             generator: Arc::new(generator),
@@ -219,8 +212,7 @@ fn main() -> AppExit {
         .add_systems(Update, (play_sfx, assemble_texture_array));
 
     if game_settings {
-        app.add_plugins(SettingsPlugin::with_world(world_name))
-            .register_setting(SettingDef::toggle("sun_shadows", "Sun shadows", true))
+        app.register_setting(SettingDef::toggle("sun_shadows", "Sun shadows", true))
             .register_setting(SettingDef::stepper(
                 "flight_speed",
                 "Flight speed",
@@ -230,8 +222,6 @@ fn main() -> AppExit {
                 16.0,
             ))
             .add_systems(Update, apply_game_settings);
-    } else {
-        app.add_systems(Update, handle_save_settings);
     }
 
     if std::env::args().any(|arg| arg == "--outlines") {
@@ -242,26 +232,6 @@ fn main() -> AppExit {
     app.add_plugins(automation_plugin());
 
     app.run()
-}
-
-/// Persists current in-memory settings (FOV, volume, render distance, sensitivity)
-/// to `worlds/{world_name}/settings.json` whenever the pause-menu Settings submenu
-/// is closed via the Back button.
-fn handle_save_settings(
-    mut reader: MessageReader<SaveSettingsRequest>,
-    player_config: Res<PlayerConfig>,
-    sfx_config: Res<SfxConfig>,
-    world_config: Res<WorldConfig>,
-) {
-    for _ in reader.read() {
-        let settings = PersistedSettings {
-            fov_degrees: player_config.fov_degrees,
-            sfx_volume: sfx_config.volume,
-            render_distance_chunks: (world_config.load_distance / 16.0).round() as u32,
-            sensitivity_pct: (player_config.sensitivity * 100.0).round() as u32,
-        };
-        settings.save(&world_config.world_name);
-    }
 }
 
 /// Applies the options registered with `--game-settings` when the player

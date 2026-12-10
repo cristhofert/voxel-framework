@@ -288,9 +288,9 @@ fn main() -> AppExit {
         std::process::exit(2);
     }
 
-    let mut world_config = load_world_config("minetest");
+    let world_config = load_world_config("minetest");
 
-    let mut player_config = PlayerConfig {
+    let player_config = PlayerConfig {
         spawn_position: Vec3::new(8.0, 60.0, 8.0),
         speed: 6.0,
         mode: PlayerMode::Grounded {
@@ -300,16 +300,7 @@ fn main() -> AppExit {
         ..default()
     };
 
-    let mut sfx_config = SfxConfig::new();
-
-    // Apply persisted settings if available
-    if let Some(saved) = PersistedSettings::load(&world_config.world_name) {
-        player_config.fov_degrees = saved.fov_degrees;
-        player_config.sensitivity = (saved.sensitivity_pct.clamp(10, 100) as f32) / 100.0;
-        world_config.load_distance = (saved.render_distance_chunks as f32) * 16.0;
-        world_config.unload_distance = world_config.load_distance + 32.0;
-        sfx_config.volume = saved.sfx_volume;
-    }
+    let sfx_config = SfxConfig::new();
 
     let mut app = App::new();
     app.add_plugins(DefaultPlugins)
@@ -323,6 +314,8 @@ fn main() -> AppExit {
         .add_plugins(PlayerPlugin::<DefaultTerrainVoxel>::with_world(
             &world_config.world_name,
         ))
+        // ── Saved settings: applied at startup, written on leaving Settings ──
+        .add_plugins(SettingsPlugin::with_world(&world_config.world_name))
         // ── Mining & placement input (batteries-included) ────────────────────
         .add_plugins(MiningInputPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
         .add_plugins(DropsPlugin::<DefaultItem>::new())
@@ -394,7 +387,6 @@ fn main() -> AppExit {
             Update,
             (
                 update_effects_hud,
-                handle_save_settings,
                 attach_item_collector,
                 log_damage_and_respawn.after(PlayerSystems),
             ),
@@ -427,26 +419,6 @@ fn log_damage_and_respawn(
             "player respawned: died at {:.1}, respawned at {:.1} (health {:.1}/{:.1})",
             event.died_at, event.respawn_at, health.health, health.max_health
         );
-    }
-}
-
-/// Persists current in-memory settings (FOV, volume, render distance, sensitivity)
-/// to `worlds/{world_name}/settings.json` whenever the pause-menu Settings submenu
-/// is closed via the Back button.
-fn handle_save_settings(
-    mut reader: MessageReader<SaveSettingsRequest>,
-    player_config: Res<PlayerConfig>,
-    sfx_config: Res<SfxConfig>,
-    world_config: Res<WorldConfig>,
-) {
-    for _ in reader.read() {
-        let settings = PersistedSettings {
-            fov_degrees: player_config.fov_degrees,
-            sfx_volume: sfx_config.volume,
-            render_distance_chunks: (world_config.load_distance / 16.0).round() as u32,
-            sensitivity_pct: (player_config.sensitivity * 100.0).round() as u32,
-        };
-        settings.save(&world_config.world_name);
     }
 }
 
