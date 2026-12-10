@@ -147,7 +147,8 @@ struct LookedAtBlock {
 #[derive(Component)]
 struct BlockInfoText;
 
-/// Spawns the block-info HUD text — always visible, top-left below the F3 overlay.
+/// Spawns the block-info HUD text in the top right corner. It is hidden while
+/// a menu is open (see `hide_block_info_in_menus`).
 fn spawn_block_info_ui(mut commands: Commands) {
     commands.spawn((
         BlockInfoText,
@@ -167,6 +168,22 @@ fn spawn_block_info_ui(mut commands: Commands) {
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)),
         ZIndex(199),
     ));
+}
+
+/// Hides the block-info text while the pause menu or the settings screen is
+/// open, as the framework does with its crosshair: a HUD of the game drawn
+/// over a menu reads as part of the menu.
+fn hide_block_info_in_menus(
+    pause: Res<State<PauseMenuState>>,
+    mut text_q: Query<&mut Visibility, With<BlockInfoText>>,
+) {
+    let wanted = match pause.get() {
+        PauseMenuState::Playing => Visibility::Inherited,
+        PauseMenuState::Paused | PauseMenuState::Settings => Visibility::Hidden,
+    };
+    for mut visibility in &mut text_q {
+        visibility.set_if_neq(wanted);
+    }
 }
 
 /// Raycasts from the camera every frame and updates `LookedAtBlock` + the HUD.
@@ -387,6 +404,7 @@ fn main() -> AppExit {
             Update,
             (
                 update_effects_hud,
+                hide_block_info_in_menus.run_if(state_changed::<PauseMenuState>),
                 attach_item_collector,
                 log_damage_and_respawn.after(PlayerSystems),
             ),
@@ -750,7 +768,8 @@ fn normalise_to_rgba32(img: &Image) -> Image {
 
 // ─── Status effects HUD ───────────────────────────────────────────────────────
 
-/// Marker for the status-effects HUD root node (top-right panel).
+/// Marker for the status-effects HUD root node (top-right panel, below the
+/// block-info text).
 #[derive(Component)]
 struct EffectsHudRoot;
 
@@ -764,8 +783,10 @@ fn spawn_effects_hud(mut commands: Commands) {
         EffectsHudRoot,
         Node {
             position_type: PositionType::Absolute,
-            top: Val::Px(12.0),
-            right: Val::Px(12.0),
+            // Below the block-info text, which sits in the same corner and has
+            // two lines when a voxel is in view.
+            top: Val::Px(52.0),
+            right: Val::Px(8.0),
             flex_direction: FlexDirection::Column,
             row_gap: Val::Px(4.0),
             ..default()
@@ -777,6 +798,7 @@ fn spawn_effects_hud(mut commands: Commands) {
 /// Rebuilds the effects HUD every frame from `ActiveEffects<MinetestEffect>`.
 fn update_effects_hud(
     effects: Res<ActiveEffects<MinetestEffect>>,
+    pause: Res<State<PauseMenuState>>,
     mut root_q: Query<(Entity, &mut Visibility), With<EffectsHudRoot>>,
     row_q: Query<Entity, With<EffectHudRow>>,
     mut commands: Commands,
@@ -790,8 +812,8 @@ fn update_effects_hud(
         return;
     };
 
-    // 2. Hide when no active effects.
-    if effects.effects.is_empty() {
+    // 2. Hide when no active effects, and while a menu is open.
+    if effects.effects.is_empty() || *pause.get() != PauseMenuState::Playing {
         *root_vis = Visibility::Hidden;
         return;
     }
