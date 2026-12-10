@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The `minetest` example hides its own HUD while the pause menu or the
+  settings screen is open: the label of the voxel in view and the panel of
+  active effects stayed drawn over both. The panel also sat on top of the
+  label; it is now below it. `examples/automation/minetest_hud_behind_menu.json`
+  shows the four states. Example only: no library change (#168).
 - The `minetest` and `basic_world` examples keep a load distance that is not a
   whole number of chunks. Each had its own code to save and apply the
   settings, which set the load distance to the saved count times 16 and the
