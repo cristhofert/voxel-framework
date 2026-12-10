@@ -1,0 +1,14 @@
+[
+  { "do": "wait_until", "condition": { "is": "world_ready" }, "timeout_frames": 3000 },
+  { "do": "key", "key": "Escape" },
+  { "do": "wait_until", "condition": { "is": "ui_visible", "target": { "id": "pause.settings" } }, "timeout_frames": 120 },
+  { "do": "ui_activate", "target": { "id": "pause.settings" } },
+  { "do": "wait_until", "condition": { "is": "ui_visible", "target": { "id": "settings.render_distance.value", "text": "9 chunks" } }, "timeout_frames": 120 },
+  { "do": "wait_frames", "frames": 10 },
+  { "do": "ui_list", "name": "render-distance-saved-ui" },
+  { "do": "screenshot", "name": "render-distance-saved" },
+  { "do": "ui_activate", "target": { "id": "settings.back" } },
+  { "do": "wait_until", "condition": { "is": "ui_visible", "target": { "id": "pause.resume" } }, "timeout_frames": 120 },
+  { "do": "wait_frames", "frames": 10 },
+  { "do": "quit" }
+]
