@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- `docs/verification/render-distance-saved.md` records two window checks the
+  0.14.0 archive reports listed as never made: a start with a saved render
+  distance of 9 chunks, and `minetest` with its load distance of 150 world
+  units. `examples/automation/render_distance_saved.json` repeats them. No
+  library change.
+
 ### Fixed
 
 - The `minetest` and `basic_world` examples no longer show text in Spanish:
