@@ -69,7 +69,7 @@ fn load_world_config(default_name: &str) -> WorldConfig {
     // Fall back to the TOML template for the first run.
     let toml_path = format!("examples/{}.toml", name);
     WorldConfig::from_file(&toml_path)
-        .inspect_err(|e| eprintln!("No se pudo cargar '{toml_path}': {e}. Usando defaults."))
+        .inspect_err(|e| eprintln!("Could not load '{toml_path}': {e}. Using the defaults."))
         .unwrap_or_else(|_| WorldConfig {
             world_name: name,
             ..WorldConfig::default()

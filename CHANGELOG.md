@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The `minetest` and `basic_world` examples no longer show text in Spanish:
+  the label of the voxel in view (`Looking at: …`), the title of the
+  inventory panel and the message printed when a world's TOML file cannot be
+  loaded. The label showed a box instead of its dash when nothing was in
+  view; it now reads `Looking at: nothing`. Examples only: no library change.
+
 ## [0.14.0] - 2026-12-09
 
 Breaking: `WorldConfig::example` is removed (see Removed). It is the only
