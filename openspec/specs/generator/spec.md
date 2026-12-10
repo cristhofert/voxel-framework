@@ -2,9 +2,9 @@
 
 ## Purpose
 
-Define procedural chunk generation (`src/generator/`). This spec covers asteroid material sets and per-asteroid classes; the rest of the generator has no accepted requirements yet.
+Define procedural chunk generation (`src/generator/`). This spec covers asteroid material sets, per-asteroid classes and the `WorldConfig` fields the generator reads; the rest of the generator has no accepted requirements yet.
 
-Source of truth: this file. Last updated by archive of `issue-42-asteroid-materials` on 2026-12-05.
+Source of truth: this file. Last updated by archive of `remove-worldconfig-example` on 2026-12-09.
 
 ## Requirements
 
@@ -118,3 +118,16 @@ A class's `radius_range`, when both bounds are finite and positive, MUST replace
 - GIVEN a `WorldConfig`
 - WHEN `build_asteroid_generator()` is called
 - THEN it MUST equal `AsteroidGenerator::new(self.asteroid_config())`
+
+### Requirement: World configuration holds only data the framework reads
+`WorldConfig` MUST NOT have an `example` field. A `world.toml` that contains an `example` key MUST still parse, with the key ignored and every other value read as without it. The example configurations `examples/basic_world.toml` and `examples/minetest.toml` MUST parse with `WorldConfig::from_toml_str` and MUST NOT contain an `example` key.
+
+#### Scenario: Old world.toml with an example key
+- GIVEN a TOML with `example = "minetest"`, `world_name = "survival"` and `seed = 7`
+- WHEN it is parsed with `WorldConfig::from_toml_str`
+- THEN parsing MUST succeed, with `world_name` `"survival"` and `seed` `7`
+
+#### Scenario: Example configurations
+- GIVEN `examples/basic_world.toml` and `examples/minetest.toml`
+- WHEN each is parsed with `WorldConfig::from_toml_str`
+- THEN parsing MUST succeed with the `world_name` of its example, and the text MUST NOT contain an `example` key
