@@ -8,7 +8,7 @@ built-in look, the fonts and crosshair it draws, the settings a game can
 save and extend, and the automation names of its elements. Behavior of the pause state machine and cursor handling is
 specified elsewhere or not yet specified.
 
-Source of truth: this file. Last updated by archive of `builtin-automation-ids`, `crosshair-behind-menu` and `font-file-weight` on 2026-12-08.
+Source of truth: this file. Last updated by archive of `render-distance-display` and `saved-render-distance` on 2026-12-09.
 
 ## Requirements
 
@@ -413,12 +413,22 @@ A missing file, or a file that cannot be parsed, MUST leave every configuration 
 - THEN the values MUST be 120°, 0, 32 chunks and 0.1
 
 ### Requirement: Configured unload distance is kept
-When the saved render distance equals the configured load distance, `apply` MUST NOT change the load or unload distance. Otherwise the unload distance MUST become the load distance plus `RENDER_DISTANCE_UNLOAD_MARGIN`.
+When the saved render distance, limited to 4–32, equals the configured load distance in whole chunks (rounded to the nearest count and limited to 4–32, as `PersistedSettings::capture` saves it), `apply` MUST NOT change the load or unload distance. Otherwise the load distance MUST become the saved count times `RENDER_DISTANCE_STEP` and the unload distance the load distance plus `RENDER_DISTANCE_UNLOAD_MARGIN`.
 
 #### Scenario: Same render distance
 - GIVEN a configured load distance of 192 with an unload distance of 400, and a file with 12 chunks
 - WHEN it is applied
 - THEN the unload distance MUST stay 400
+
+#### Scenario: Load distance that is not whole chunks
+- GIVEN a configured load distance of 150 with an unload distance of 200, and a file with 9 chunks
+- WHEN it is applied
+- THEN the load distance MUST stay 150 and the unload distance 200, in `WorldConfig` and `ChunkManager`
+
+#### Scenario: Different render distance
+- GIVEN a configured load distance of 150 with an unload distance of 200, and a file with 10 chunks
+- WHEN it is applied
+- THEN the load distance MUST become 160 and the unload distance 192, in `WorldConfig` and `ChunkManager`
 
 ### Requirement: The file is written on request
 When at least one `SaveSettingsRequest` arrives, `save_settings_system` MUST write `PersistedSettings::capture` of the current resources to the settings file. A missing resource MUST contribute the default of its type. `SettingsPlugin` MUST register `SaveSettingsRequest`, so it runs without `PauseMenuPlugin`.
@@ -712,3 +722,16 @@ The framework MUST NOT change the weight of text it did not spawn.
 - GIVEN a text entity of the game with the same 700 font and the default weight
 - WHEN a frame runs
 - THEN its weight MUST stay 400
+
+### Requirement: Render distance shown as saved
+The settings screen MUST show the render distance as the load distance of `WorldConfig` in whole chunks, rounded to the nearest count and limited to 4–32, which is the value `PersistedSettings::capture` saves. Odd counts MUST be shown as they are. The render distance arrows MUST set the load distance to the next even count above (increase) or below (decrease) the shown one, limited to 4–32. Opening the screen MUST NOT change the load distance.
+
+#### Scenario: Default load distance
+- GIVEN `WorldConfig::default()`, with a load distance of 150 world units
+- WHEN the settings screen opens
+- THEN it MUST show `9 chunks`, and `capture` MUST save 9
+
+#### Scenario: Arrows from odd and even counts
+- GIVEN load distances of 150, 8 × 16, 31 × 16, 5 × 16, 32 × 16 and 4 × 16 world units
+- WHEN the increase or decrease arrow is pressed
+- THEN 150 MUST become 10 or 8 chunks, 8 chunks MUST become 10 or 6, 31 MUST increase to 32, 5 MUST decrease to 4, and 32 and 4 MUST stay at their limit
