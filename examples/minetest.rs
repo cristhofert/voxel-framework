@@ -202,7 +202,7 @@ fn update_block_info(
 
     *text = match &looked_at.voxel {
         Some((v, pos)) => Text::new(format!(
-            "Mirando: {} (hardness: {:.1}, lvl: {})\nPos: ({}, {}, {})",
+            "Looking at: {} (hardness: {:.1}, lvl: {})\nPos: ({}, {}, {})",
             v.name(),
             v.hardness(),
             v.mining_level(),
@@ -210,7 +210,7 @@ fn update_block_info(
             pos.y,
             pos.z,
         )),
-        None => Text::new("Mirando: —"),
+        None => Text::new("Looking at: nothing"),
     };
 }
 
@@ -238,7 +238,7 @@ fn load_world_config(default_name: &str) -> WorldConfig {
     // Fall back to the TOML template for the first run.
     let toml_path = format!("examples/{}.toml", name);
     WorldConfig::from_file(&toml_path)
-        .inspect_err(|e| eprintln!("No se pudo cargar '{toml_path}': {e}. Usando defaults."))
+        .inspect_err(|e| eprintln!("Could not load '{toml_path}': {e}. Using the defaults."))
         .unwrap_or_else(|_| WorldConfig {
             world_name: name,
             ..WorldConfig::default()
@@ -955,7 +955,7 @@ fn spawn_inventory_ui(mut commands: Commands) {
         .with_children(|root| {
             // Title
             root.spawn((
-                Text::new("Inventario"),
+                Text::new("Inventory"),
                 TextFont {
                     font_size: 20.0,
                     ..default()
