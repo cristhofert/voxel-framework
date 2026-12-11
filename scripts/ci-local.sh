@@ -2,7 +2,7 @@
 # Local replacement for the GitHub Actions "Rust CI" workflow.
 #
 # Usage:
-#   scripts/ci-local.sh          # quick: determinism guard, fmt, check all targets, cargo test
+#   scripts/ci-local.sh          # quick: determinism guard, fmt, clippy, check all targets, cargo test
 #   scripts/ci-local.sh --full   # everything .github/workflows/rust.yml runs
 #
 # --full also runs the MSRV lane when the 1.89.0 toolchain is installed
@@ -29,6 +29,7 @@ step() {
 
 step scripts/check-determinism.sh
 step cargo fmt --check
+step cargo clippy --all-features --all-targets -- -D warnings
 step cargo check --all-targets
 step cargo test
 
@@ -40,6 +41,8 @@ fi
 # Check matrix
 step cargo check --no-default-features
 step cargo check --all-features --all-targets
+step scripts/check-examples.sh
+step cargo clippy --no-default-features -- -D warnings
 
 # Test matrix
 step cargo test --no-default-features

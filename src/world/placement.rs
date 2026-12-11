@@ -256,7 +256,6 @@ pub fn try_place_voxel<V: VoxelType>(
     let replaced = chunk.get(x, y, z);
     chunk.set(x, y, z, voxel);
     chunk.set_state(x, y, z, crate::chunk::face_to_state(face_normal));
-    drop(chunk);
     record_voxel_edit(
         target_chunk,
         target_local,

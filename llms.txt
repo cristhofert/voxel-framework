@@ -21,7 +21,7 @@ Key mental model: implement (or use the built-in `DefaultVoxel`) the `VoxelType`
 
 ## Examples
 
-- [examples/basic_world.rs](./examples/basic_world.rs): Minimal working game — asteroid world, texture array, player. Requires the `items` feature.
+- [examples/basic_world.rs](./examples/basic_world.rs): Minimal working game — asteroid world, texture array, player. Requires the `items` and `crafting` features.
 - [examples/basic_world.md](./examples/basic_world.md): Line-by-line walkthrough of basic_world.rs.
 - [examples/minetest.rs](./examples/minetest.rs): Advanced example using `items,crafting,mobs`.
 

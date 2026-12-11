@@ -2212,9 +2212,7 @@ fn render_image(
     };
     let changed = cached.as_ref().is_none_or(|cached| **cached != next);
     if changed && let Some(image) = image.as_mut() {
-        **image = handle
-            .map(ImageNode::new)
-            .unwrap_or_else(ImageNode::default);
+        **image = handle.map(ImageNode::new).unwrap_or_default();
     }
     if let Some(cached) = cached.as_mut() {
         replace_if_changed(cached, next);
@@ -2730,13 +2728,13 @@ fn validate_definition(definition: &HudElementDefinition) -> Result<(), HudRegis
         return Err(invalid(HudDefinitionError::NonFinitePlacement));
     }
 
-    if let HudPresentation::Segments(segments) = definition.presentation() {
-        if !(1..=MAX_HUD_SEGMENTS).contains(&segments.capacity()) {
-            return Err(invalid(HudDefinitionError::InvalidSegmentCapacity {
-                capacity: segments.capacity(),
-                maximum: MAX_HUD_SEGMENTS,
-            }));
-        }
+    if let HudPresentation::Segments(segments) = definition.presentation()
+        && !(1..=MAX_HUD_SEGMENTS).contains(&segments.capacity())
+    {
+        return Err(invalid(HudDefinitionError::InvalidSegmentCapacity {
+            capacity: segments.capacity(),
+            maximum: MAX_HUD_SEGMENTS,
+        }));
     }
 
     if let Some(fallback) = definition.fallback_value() {

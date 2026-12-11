@@ -128,7 +128,7 @@ mod tests {
     fn fbm_single_octave_equals_value_noise() {
         // With 1 octave, fbm should equal value_noise at the given frequency
         let freq = 2.5_f32;
-        let x = 3.14;
+        let x = 3.3;
         let y = -1.0;
         let z = 7.7;
         let seed = 42;

@@ -146,10 +146,10 @@ fn save_inventory_with_ops<I: ItemType + Serialize>(
     let mut temp = private_tempfile(parent_directory(&target))?;
     ops.check_private(temp.as_file())?;
     ops.write_all(temp.as_file_mut(), &json)?;
-    if let Some(permissions) = permissions {
-        if let Err(error) = temp.as_file().set_permissions(permissions) {
-            return Err(error.into());
-        }
+    if let Some(permissions) = permissions
+        && let Err(error) = temp.as_file().set_permissions(permissions)
+    {
+        return Err(error.into());
     }
     ops.sync_all(temp.as_file())?;
     ops.replace(temp, &target)?;
@@ -177,10 +177,7 @@ fn prepare_target(path: &Path) -> io::Result<(PathBuf, Option<Permissions>)> {
     } else {
         path.to_path_buf()
     };
-    let metadata = match fs::metadata(&target) {
-        Ok(metadata) => metadata,
-        Err(error) => return Err(error),
-    };
+    let metadata = fs::metadata(&target)?;
     if !metadata.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,

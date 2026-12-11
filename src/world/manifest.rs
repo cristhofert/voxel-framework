@@ -99,8 +99,7 @@ impl WorldManifest {
     pub fn write(&self, world_dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(world_dir)?;
         let path = world_dir.join("world.json");
-        let json = serde_json::to_string_pretty(self)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         std::fs::write(path, json)
     }
 
@@ -108,7 +107,7 @@ impl WorldManifest {
     pub fn read(world_dir: &Path) -> std::io::Result<Self> {
         let path = world_dir.join("world.json");
         let json = std::fs::read_to_string(path)?;
-        serde_json::from_str(&json).map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))
+        serde_json::from_str(&json).map_err(std::io::Error::other)
     }
 }
 

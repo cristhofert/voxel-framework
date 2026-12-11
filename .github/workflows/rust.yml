@@ -109,6 +109,8 @@ jobs:
             command: cargo check --no-default-features
           - mode: all features all targets
             command: cargo check --all-features --all-targets
+          - mode: each example with its required features
+            command: scripts/check-examples.sh
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -128,6 +130,42 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libwayland-dev libudev-dev
 
       - name: Run cargo check
+        run: ${{ matrix.command }}
+
+  lint:
+    name: Lint (${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: rustfmt
+            command: cargo fmt --check
+          - mode: clippy all features all targets
+            command: cargo clippy --all-features --all-targets -- -D warnings
+          - mode: clippy no default features
+            command: cargo clippy --no-default-features -- -D warnings
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          # Only the long-lived branches save caches. Pull requests and other
+          # branches restore them but do not add their own copies, which used to
+          # fill the repository's 10 GB cache limit and evict the useful ones.
+          save-if: ${{ github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' }}
+
+      - name: Install native development dependencies
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libwayland-dev libudev-dev
+
+      - name: Run ${{ matrix.mode }}
         run: ${{ matrix.command }}
 
   test:

@@ -320,7 +320,7 @@ impl ChunkGenerator<DefaultTerrainVoxel> for TerrainGenerator {
                         if let Some(density) = biome.tree_density() {
                             let h =
                                 ((hash3(wx_i, 0, wz_i, cfg.seed) * 0.5 + 0.5) * 1_000_000.0) as u32;
-                            if h % density == 0 {
+                            if h.is_multiple_of(density) {
                                 place_tree(chunk, lx, lz, trunk_base_ly);
                             }
                         }

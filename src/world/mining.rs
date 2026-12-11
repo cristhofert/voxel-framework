@@ -233,7 +233,6 @@ fn break_voxel<V: VoxelType>(
     }
     let voxel_byte = voxel.to_byte();
     chunk.set(local.0, local.1, local.2, V::air());
-    drop(chunk);
     record_voxel_edit(
         chunk_coord,
         local,
@@ -430,23 +429,22 @@ pub fn tick_mining<V: VoxelType>(
     if state.progress >= 1.0 && state.effective_break_time < f32::MAX {
         // Destroy the voxel if the chunk is loaded.
         let mut voxel_byte = V::air().to_byte();
-        if let Some(entity) = manager.get_entity(target_chunk) {
-            if let Ok(mut chunk) = chunks.get_mut(entity) {
-                let (x, y, z) = target_local;
-                let voxel = chunk.get(x, y, z);
-                voxel_byte = voxel.to_byte();
-                chunk.set(x, y, z, V::air());
-                drop(chunk);
-                record_voxel_edit(
-                    target_chunk,
-                    target_local,
-                    voxel,
-                    V::air(),
-                    manager,
-                    chunks,
-                    modified,
-                );
-            }
+        if let Some(entity) = manager.get_entity(target_chunk)
+            && let Ok(mut chunk) = chunks.get_mut(entity)
+        {
+            let (x, y, z) = target_local;
+            let voxel = chunk.get(x, y, z);
+            voxel_byte = voxel.to_byte();
+            chunk.set(x, y, z, V::air());
+            record_voxel_edit(
+                target_chunk,
+                target_local,
+                voxel,
+                V::air(),
+                manager,
+                chunks,
+                modified,
+            );
         }
 
         broken.write(VoxelBroken {

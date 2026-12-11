@@ -38,8 +38,12 @@ cargo run --example basic_world
 
 `scripts/ci-local.sh` runs the checks of the GitHub "Rust CI" workflow on your
 machine: without arguments, the determinism guard
-(`scripts/check-determinism.sh`), format, check and tests; with `--full`, the whole
-matrix, including the MSRV lane when Rust 1.89.0 is installed.
+(`scripts/check-determinism.sh`), format, clippy, check and tests; with `--full`, the whole
+matrix, including each example with exactly its `required-features`
+(`scripts/check-examples.sh`) and the MSRV lane when Rust 1.89.0 is installed.
+Clippy runs with `-D warnings`: `type_complexity` and `too_many_arguments` are
+allowed for the whole crate in `Cargo.toml` (`[lints.clippy]`), every other
+warning fails CI.
 
 The "Dependency audit" workflow (`.github/workflows/audit.yml`) runs
 `cargo audit --deny yanked` on a freshly resolved lockfile every Monday and
@@ -142,7 +146,7 @@ The library depends on bevy with `default-features = false` and only enables: `b
 
 ### Example features
 
-Examples gate on features: `basic_world` and `visual_check` require `items`; `minetest` requires `items,crafting,mobs`.
+Examples gate on features through `required-features` in `Cargo.toml`: for example `visual_check` requires `items`, `basic_world` requires `items,crafting` and `minetest` requires `items,crafting,mobs`. `scripts/check-examples.sh` checks each example with exactly those features, as CI does.
 
 ## Verifying visual changes yourself
 

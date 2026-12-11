@@ -397,11 +397,11 @@ pub fn chunk_mesh_system<V: VoxelType>(
             let mut min_step = lod_step;
             for &offset in &NEIGHBOR_OFFSETS {
                 let neighbor_coord = coord + offset;
-                if let Some(neighbor_entity) = manager.get_entity(neighbor_coord) {
-                    if let Ok((_, _, Some(neighbor_lod), _, _)) = chunks.get(neighbor_entity) {
-                        let neighbor_step = lod_to_step(neighbor_lod.0);
-                        min_step = min_step.min(neighbor_step);
-                    }
+                if let Some(neighbor_entity) = manager.get_entity(neighbor_coord)
+                    && let Ok((_, _, Some(neighbor_lod), _, _)) = chunks.get(neighbor_entity)
+                {
+                    let neighbor_step = lod_to_step(neighbor_lod.0);
+                    min_step = min_step.min(neighbor_step);
                 }
             }
             min_step
@@ -411,13 +411,13 @@ pub fn chunk_mesh_system<V: VoxelType>(
         let mut neighbors = ChunkNeighbors::<V>::default();
         for (face_index, &offset) in NEIGHBOR_OFFSETS.iter().enumerate() {
             let neighbor_coord = coord + offset;
-            if let Some(neighbor_entity) = manager.get_entity(neighbor_coord) {
-                if let Ok((neighbor_chunk, _, _, _, _)) = chunks.get(neighbor_entity) {
-                    // The face of the neighbor that is adjacent to our face_index
-                    // is the opposite direction: face_index ^ 1.
-                    let opposite_face = face_index ^ 1;
-                    neighbors.faces[face_index] = Some(neighbor_chunk.border_slice(opposite_face));
-                }
+            if let Some(neighbor_entity) = manager.get_entity(neighbor_coord)
+                && let Ok((neighbor_chunk, _, _, _, _)) = chunks.get(neighbor_entity)
+            {
+                // The face of the neighbor that is adjacent to our face_index
+                // is the opposite direction: face_index ^ 1.
+                let opposite_face = face_index ^ 1;
+                neighbors.faces[face_index] = Some(neighbor_chunk.border_slice(opposite_face));
             }
         }
 

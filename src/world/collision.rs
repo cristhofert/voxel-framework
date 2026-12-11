@@ -95,10 +95,10 @@ pub fn sphere_overlaps_voxels<V: VoxelType, F: QueryFilter>(
         for vy in y_min..y_max {
             for vz in z_min..z_max {
                 let voxel_world = Vec3::new(vx as f32, vy as f32, vz as f32);
-                if sphere_vs_voxel_aabb(center, radius, voxel_world) {
-                    if sample_voxel(voxel_world + Vec3::splat(0.5), manager, chunks) {
-                        return true;
-                    }
+                if sphere_vs_voxel_aabb(center, radius, voxel_world)
+                    && sample_voxel(voxel_world + Vec3::splat(0.5), manager, chunks)
+                {
+                    return true;
                 }
             }
         }

@@ -567,7 +567,7 @@ pub struct SaveSettingsRequest;
 ///     });
 /// }
 /// ```
-#[derive(Resource, Clone)]
+#[derive(Resource, Clone, Default)]
 pub struct PauseMenuConfig {
     /// Font handle used for every text element in both the pause menu and the
     /// settings submenu (title, button labels, slider values).
@@ -595,15 +595,6 @@ pub struct PauseMenuConfig {
     /// insert [`PauseMenuConfig`] with a custom `symbol_font` handle before the
     /// menu is first spawned.
     pub symbol_font: Handle<Font>,
-}
-
-impl Default for PauseMenuConfig {
-    fn default() -> Self {
-        Self {
-            font: Handle::default(),
-            symbol_font: Handle::default(),
-        }
-    }
 }
 
 // ─── Plugin ───────────────────────────────────────────────────────────────────
@@ -1463,21 +1454,21 @@ fn handle_settings_buttons(
 
         match action {
             SettingsButton::FovInc | SettingsButton::FovDec => {
-                if let Ok(mut proj) = camera_q.single_mut() {
-                    if let Projection::Perspective(ref mut pp) = *proj {
-                        let new_fov = step_fov_degrees(
-                            pp.fov.to_degrees(),
-                            matches!(action, SettingsButton::FovInc),
-                        );
-                        pp.fov = new_fov.to_radians();
-                        // Keep the configured value in step with the camera,
-                        // so it is the one place to read the field of view.
-                        if let Some(ref mut pc) = player_config {
-                            pc.fov_degrees = new_fov;
-                        }
-                        if let Ok(mut t) = fov_label.single_mut() {
-                            **t = format!("{new_fov:.0}°");
-                        }
+                if let Ok(mut proj) = camera_q.single_mut()
+                    && let Projection::Perspective(ref mut pp) = *proj
+                {
+                    let new_fov = step_fov_degrees(
+                        pp.fov.to_degrees(),
+                        matches!(action, SettingsButton::FovInc),
+                    );
+                    pp.fov = new_fov.to_radians();
+                    // Keep the configured value in step with the camera,
+                    // so it is the one place to read the field of view.
+                    if let Some(ref mut pc) = player_config {
+                        pc.fov_degrees = new_fov;
+                    }
+                    if let Ok(mut t) = fov_label.single_mut() {
+                        **t = format!("{new_fov:.0}°");
                     }
                 }
             }
@@ -2410,8 +2401,10 @@ mod tests {
 
     #[test]
     fn a_text_font_without_a_display_font_is_used_for_the_titles_too() {
-        let mut fonts = UiFonts::default();
-        fonts.text = test_fonts::text();
+        let fonts = UiFonts {
+            text: test_fonts::text(),
+            ..UiFonts::default()
+        };
         let mut world = menus_with_fonts(None, Some(fonts));
 
         assert_fonts(&mut world, test_fonts::text(), test_fonts::text());
@@ -2419,8 +2412,10 @@ mod tests {
 
     #[test]
     fn a_display_font_without_a_text_font_changes_only_the_titles() {
-        let mut fonts = UiFonts::default();
-        fonts.display = test_fonts::display();
+        let fonts = UiFonts {
+            display: test_fonts::display(),
+            ..UiFonts::default()
+        };
         let mut world = menus_with_fonts(Some(test_fonts::other()), Some(fonts));
 
         assert_fonts(&mut world, test_fonts::display(), test_fonts::other());
