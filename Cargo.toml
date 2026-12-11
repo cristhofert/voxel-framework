@@ -77,7 +77,17 @@ windows-sys = { version = "=0.61.2", optional = true, features = [
 ] }
 
 [dev-dependencies]
-bevy = { version = "0.18", features = ["bevy_winit", "wayland", "bevy_mesh", "bevy_audio", "vorbis"] }
+# Only what the tests and examples use, on top of the library's own list.
+# Without `default-features = false` Cargo would unify all of Bevy's defaults
+# (glTF, animation, picking, gamepads, scenes, ...) into every test build.
+bevy = { version = "0.18", default-features = false, features = [
+    # Window and platform: the graphical examples open a window.
+    "std", "async_executor", "bevy_log", "bevy_winit", "x11", "wayland",
+    # Drawing: UI render pass, the engine default font (UiFonts' default),
+    # PNG textures under assets/, and the tonemapping LUTs a default Camera3d uses.
+    "bevy_ui_render", "default_font", "png", "tonemapping_luts", "ktx2", "zstd_rust",
+    "bevy_mesh", "bevy_audio", "vorbis",
+] }
 # Isolated temp dirs for persistence tests, also without the `items` feature.
 tempfile = "=3.27.0"
 
