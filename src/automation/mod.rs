@@ -19,7 +19,8 @@ mod runtime;
 #[cfg(feature = "automation")]
 pub use runtime::{
     AutomationCondition, AutomationConfig, AutomationPlugin, AutomationScript,
-    AutomationScriptError, AutomationStep, DEFAULT_REMOTE_PORT, KeyAction, UiTarget,
+    AutomationScriptError, AutomationStep, DEFAULT_REMOTE_PORT, KeyAction, MouseButtonName,
+    UiTarget,
 };
 
 /// Stable name for a UI element, used to find it from an automation script.

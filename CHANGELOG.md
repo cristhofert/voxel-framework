@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Automation scripts and the remote `voxel.run` method can drive the mouse:
+  `mouse_button` presses, holds or releases a button (`left`, `right`,
+  `middle`, `back`, `forward`, with the `tap` / `press` / `release` actions of
+  `key`), and `scroll` turns the wheel by `y` lines (one `MouseWheel` message
+  for the primary window). The cursor does not move. Systems that read
+  `ButtonInput<MouseButton>` or `MouseWheel` messages, such as the mining,
+  placement and hotbar input, can now be checked from a script;
+  `examples/automation/mouse_input.json` does it in `minetest`. Only with the
+  `automation` feature. Source-breaking for code that matches
+  `AutomationStep` exhaustively: it has two new variants, and the new
+  `MouseButtonName` names the buttons (#188).
+
 ### Changed
 
 - Tests and examples build Bevy without its default features: the
