@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Tests and examples build Bevy without its default features: the
+  dev-dependency now lists only what they use (window and platform, UI
+  rendering, the default font, PNG textures, tonemapping LUTs, audio). Cargo
+  no longer unifies glTF, animation, gizmos, picking, post-processing, scenes,
+  gamepad support and `sysinfo` into every test build: the dependency graph of
+  the tests goes from 347 to 321 packages. No library or consumer change
+  (#186).
+
 ### Documentation
 
 - `docs/verification/render-distance-saved.md` records two window checks the
