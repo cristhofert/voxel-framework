@@ -355,7 +355,7 @@ pub fn camera_response_apply(
         return;
     };
     let config = config.as_deref().copied().unwrap_or_default();
-    let playing = pause.map_or(true, |s| matches!(s.get(), PauseMenuState::Playing));
+    let playing = pause.is_none_or(|s| matches!(s.get(), PauseMenuState::Playing));
     let active = config.enabled && playing;
     let wants_effect = active && config.has_effect();
 
@@ -413,10 +413,10 @@ pub fn camera_response_apply(
             let fov = boosted_fov(base, fov_boost);
             state.base_fov = Some(base);
             state.written_fov = Some(fov);
-            if fov != current {
-                if let Projection::Perspective(perspective) = &mut *projection {
-                    perspective.fov = fov;
-                }
+            if fov != current
+                && let Projection::Perspective(perspective) = &mut *projection
+            {
+                perspective.fov = fov;
             }
         }
     }

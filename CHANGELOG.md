@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gamepad support and `sysinfo` into every test build: the dependency graph of
   the tests goes from 347 to 321 packages. No library or consumer change
   (#186).
+- CI runs `cargo fmt --check` and clippy with `-D warnings` (a new Lint job,
+  pinned to Rust 1.99.1), and checks every example with exactly the features
+  it declares (`scripts/check-examples.sh`); `scripts/ci-local.sh` runs the
+  same. `type_complexity` and `too_many_arguments` are allowed for the whole
+  crate in `Cargo.toml`; the other warnings were fixed without behavior
+  changes (#184).
 
 ### Documentation
 
@@ -27,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `basic_world` declares the `crafting` feature it needs: with its declared
+  `items` alone (`--no-default-features --features items`) it did not compile,
+  because `WorldManifestPlugin` and `WorldConfig::from_world_dir` require
+  `crafting`. Example only: no library change (#184).
 - The `minetest` example hides its own HUD while the pause menu or the
   settings screen is open: the label of the voxel in view and the panel of
   active effects stayed drawn over both. The panel also sat on top of the

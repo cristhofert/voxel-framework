@@ -2183,7 +2183,7 @@ pub fn player_rest_while_paused(mut players: Query<&mut Player>) {
 /// player systems run unconditionally.
 fn gameplay_active(state: Option<Res<bevy::prelude::State<crate::ui::PauseMenuState>>>) -> bool {
     use crate::ui::PauseMenuState;
-    state.map_or(true, |s| matches!(s.get(), PauseMenuState::Playing))
+    state.is_none_or(|s| matches!(s.get(), PauseMenuState::Playing))
 }
 
 // ─── System set ───────────────────────────────────────────────────────────────

@@ -285,7 +285,7 @@ cargo run --example basic_world
 | `terrain_materials` | Graphical; display required; feature-independent | A custom palette where one voxel type is drawn with a game-registered material |
 | `ui_styling` | Graphical; display required; feature-independent | The loading screen layout and the text shadow of a retained HUD element over bright terrain |
 | `visual_check` | Graphical; display required; requires `items` | One flag per optional presentation feature of the 0.13 line, for automated visual checks |
-| `basic_world` | Graphical; display required; requires `items` (enabled by default) | Small playable asteroid world; see [`examples/basic_world.md`](examples/basic_world.md) |
+| `basic_world` | Graphical; display required; requires `items` and `crafting` (enabled by default) | Small playable asteroid world; see [`examples/basic_world.md`](examples/basic_world.md) |
 | `minetest` | Graphical; display required; requires `items`, `crafting`, and `mobs` (enabled by default) | Larger integration example, including day/night mob spawn rules |
 | `drops` | Graphical; display required; requires `items` | Visible drops, collection and expiry; see [the drop guide](docs/drops.md) |
 | `hotbar_icons` | Graphical; display required; requires `items` | Inventory-backed hotbar icons and layout checks; see [the hotbar guide](docs/hotbar.md) |

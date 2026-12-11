@@ -74,8 +74,8 @@ use crate::world::ViewerPosition;
 
 /// Mesh used for every ambient particle.
 ///
-/// The built-in shapes have unit size (a cube of side 1, a sphere of diameter
-/// 1) and are scaled per particle by a size taken from
+/// The built-in shapes have unit size (a cube of side 1, a sphere of
+/// diameter 1) and are scaled per particle by a size taken from
 /// [`AmbientParticlesConfig::size_range`]. A [`Custom`](Self::Custom) mesh is
 /// scaled the same way, so author it at unit size.
 #[derive(Debug, Clone, PartialEq, Default)]

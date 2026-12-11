@@ -407,7 +407,7 @@ fn normalise_to_rgba32(img: &Image) -> Image {
                 "normalise_to_rgba32: unsupported format {:?}, filling with magenta",
                 fmt
             );
-            vec![255u8, 0, 255, 255].repeat((w * h) as usize)
+            [255u8, 0, 255, 255].repeat((w * h) as usize)
         }
     };
 

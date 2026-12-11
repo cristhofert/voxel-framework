@@ -237,7 +237,7 @@ mod tests {
         let dir = temp_dir();
         let path = dir.path().join("test_small_chunk.bin");
         // Write fewer bytes than CHUNK_VOLUME.
-        fs::write(&path, &[0u8; 100]).expect("write failed");
+        fs::write(&path, [0u8; 100]).expect("write failed");
 
         let result = load_chunk::<DefaultVoxel>(&path);
         assert!(result.is_err());

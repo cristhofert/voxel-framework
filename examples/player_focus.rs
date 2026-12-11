@@ -57,12 +57,13 @@ fn report_focus(
         info!(window = ?event.window, focused = event.focused, "Native focus event");
     }
     for event in keyboard.read() {
-        if event.state.is_pressed() && !event.repeat {
-            if let Ok((window, cursor)) = windows.get(event.window) {
-                info!(key = ?event.key_code, focused = window.focused,
+        if event.state.is_pressed()
+            && !event.repeat
+            && let Ok((window, cursor)) = windows.get(event.window)
+        {
+            info!(key = ?event.key_code, focused = window.focused,
                     grab = ?cursor.grab_mode, position = ?players.single().ok().map(|p| p.translation),
                     "Keyboard event received by game");
-            }
         }
     }
 }

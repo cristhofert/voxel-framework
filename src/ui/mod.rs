@@ -1055,7 +1055,6 @@ fn spawn_notification(
 }
 
 #[cfg(feature = "items")]
-#[allow(clippy::too_many_arguments)]
 fn on_item_picked_up<I: ItemType>(
     mut commands: Commands,
     mut pickup_reader: bevy::ecs::message::MessageReader<ItemPickedUp<I>>,

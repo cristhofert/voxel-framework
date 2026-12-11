@@ -155,7 +155,6 @@ pub fn set_voxel_at<V: VoxelType>(
     let (x, y, z) = world_to_local_coord(world_pos);
     let old = chunk.get(x, y, z);
     chunk.set(x, y, z, voxel);
-    drop(chunk);
     modified.write(ChunkModified(coord));
     super::record_voxel_edit(coord, (x, y, z), old, voxel, manager, chunks, modified);
     true

@@ -52,6 +52,13 @@ tracy = ["tracing", "dep:tracing-tracy", "dep:tracing-subscriber"]
 # unless the game adds `AutomationPlugin::enabled(..)`.
 automation = ["bevy/bevy_remote", "bevy/png"]
 
+[lints.clippy]
+# Bevy systems take many parameters and nested query types by design; Bevy
+# itself recommends allowing these two lints. Every other clippy warning fails
+# CI (`cargo clippy -- -D warnings`).
+type_complexity = "allow"
+too_many_arguments = "allow"
+
 [dependencies]
 bevy = { version = "0.18", default-features = false, features = [
     "bevy_asset", "bevy_render", "bevy_pbr", "bevy_core_pipeline", "multi_threaded",
@@ -94,7 +101,8 @@ tempfile = "=3.27.0"
 [[example]]
 name = "basic_world"
 path = "examples/basic_world.rs"
-required-features = ["items"]
+# `crafting` for `WorldManifestPlugin` and `WorldConfig::from_world_dir`.
+required-features = ["items", "crafting"]
 
 [[example]]
 name = "hotbar_icons"

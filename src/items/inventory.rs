@@ -404,15 +404,15 @@ impl<I: ItemType> Inventory<I> {
             if to_remove == 0 {
                 break;
             }
-            if let Some(s) = slot {
-                if s.item == item {
-                    let take = s.count.min(to_remove);
-                    s.count -= take;
-                    to_remove -= take;
-                    removed += take;
-                    if s.count == 0 {
-                        *slot = None;
-                    }
+            if let Some(s) = slot
+                && s.item == item
+            {
+                let take = s.count.min(to_remove);
+                s.count -= take;
+                to_remove -= take;
+                removed += take;
+                if s.count == 0 {
+                    *slot = None;
                 }
             }
         }

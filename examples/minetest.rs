@@ -730,7 +730,7 @@ fn normalise_to_rgba32(img: &Image) -> Image {
                 "normalise_to_rgba32: unsupported format {:?}, filling with magenta",
                 fmt
             );
-            vec![255u8, 0, 255, 255].repeat((w * h) as usize)
+            [255u8, 0, 255, 255].repeat((w * h) as usize)
         }
     };
 
@@ -1009,14 +1009,14 @@ fn toggle_inventory_ui(
     keys: Res<ButtonInput<KeyCode>>,
     mut root_q: Query<&mut Visibility, With<InventoryUiRoot>>,
 ) {
-    if keys.just_pressed(KeyCode::KeyE) {
-        if let Ok(mut vis) = root_q.single_mut() {
-            *vis = if *vis == Visibility::Hidden {
-                Visibility::Visible
-            } else {
-                Visibility::Hidden
-            };
-        }
+    if keys.just_pressed(KeyCode::KeyE)
+        && let Ok(mut vis) = root_q.single_mut()
+    {
+        *vis = if *vis == Visibility::Hidden {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
     }
 }
 
@@ -1036,17 +1036,17 @@ fn update_inventory_ui(
         if let Some(slot) = item_slot {
             let c = slot.item.color();
             *bg = BackgroundColor(Color::srgba(c[0], c[1], c[2], c[3]));
-            if let Some(&child) = children.first() {
-                if let Ok(mut text) = text_q.get_mut(child) {
-                    *text = Text::new(slot.count.to_string());
-                }
+            if let Some(&child) = children.first()
+                && let Ok(mut text) = text_q.get_mut(child)
+            {
+                *text = Text::new(slot.count.to_string());
             }
         } else {
             *bg = BackgroundColor(Color::srgba(0.15, 0.15, 0.15, 0.9));
-            if let Some(&child) = children.first() {
-                if let Ok(mut text) = text_q.get_mut(child) {
-                    *text = Text::new("");
-                }
+            if let Some(&child) = children.first()
+                && let Ok(mut text) = text_q.get_mut(child)
+            {
+                *text = Text::new("");
             }
         }
     }

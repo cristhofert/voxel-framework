@@ -1161,7 +1161,7 @@ mod tests {
         for step in 0..200 {
             let elapsed = step as f64 * 0.37;
             let value = sky_brightness(0.4, 7.0, 0.25, elapsed);
-            assert!(value >= 0.6 - 1e-5 && value <= 1.0 + 1e-5);
+            assert!((0.6 - 1e-5..=1.0 + 1e-5).contains(&value));
         }
         assert!((sky_brightness(0.4, 10.0, 0.0, 0.0) - 1.0).abs() < 1e-5);
         assert!((sky_brightness(0.4, 10.0, 0.0, 5.0) - 0.6).abs() < 1e-5);
