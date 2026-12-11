@@ -60,7 +60,6 @@ use super::value::value_noise;
 /// );
 /// assert!((-1.0..=1.0).contains(&displacement));
 /// ```
-#[allow(clippy::too_many_arguments)] // All parameters are semantically distinct FBM controls; a params struct would harm ergonomics.
 pub fn fbm(
     x: f32,
     y: f32,

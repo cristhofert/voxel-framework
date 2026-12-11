@@ -1878,7 +1878,6 @@ fn spawn_segment(commands: &mut Commands, root: Entity, id: &HudElementId, index
         .id()
 }
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn render_hud_entities(
     registry: Res<HudRegistry>,
     values: Res<HudValueSet>,
@@ -2077,7 +2076,6 @@ impl HudAssetCache {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn render_hud_child(
     kind: HudChildKind,
     element: &ResolvedHudElement,

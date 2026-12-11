@@ -246,7 +246,6 @@ fn desired_overlay(state: &MiningState, config: &MiningOverlayConfig) -> Option<
 /// exists; it is moved when the target changes and its material (and mesh)
 /// is swapped when the stage changes. It is despawned when mining stops, when
 /// the voxel breaks, or when the overlay is hidden.
-#[allow(clippy::type_complexity)]
 pub fn update_mining_overlay(
     mut commands: Commands,
     state: Option<Res<MiningState>>,

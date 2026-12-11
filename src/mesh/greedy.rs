@@ -438,7 +438,6 @@ pub(crate) fn build_material_meshes<V: VoxelType, K: Copy + Ord>(
 /// current direction is visible (neighbor is air), or `None` otherwise.
 /// The state byte is used by the greedy merge step to prevent cells with
 /// different states from being merged into the same quad.
-#[allow(clippy::too_many_arguments)] // Slice description plus the callbacks.
 #[inline]
 fn build_mask<V: VoxelType>(
     chunk: &Chunk<V>,
@@ -511,7 +510,6 @@ fn slice_to_chunk(face: &FaceDir, d: usize, u: usize, v: usize) -> (usize, usize
 /// may map to different texture layers via
 /// [`crate::voxel::VoxelType::texture_layer_for_state`] — are never collapsed
 /// into a single quad that would display the wrong texture on part of it.
-#[allow(clippy::too_many_arguments)] // Slice description plus the output; a wrapper struct adds no clarity.
 fn greedy_merge<V: VoxelType, K: Copy + Ord>(
     chunk: &Chunk<V>,
     mask: &mut [MaskCell<V>],
@@ -741,7 +739,6 @@ fn vertex_ao<V: VoxelType>(
 /// factor darkens the vertex color's RGB channels while leaving alpha intact.
 /// The quad's triangulation is flipped when needed to avoid the AO anisotropy
 /// seam artifact described in Mikola Lysenko's original voxel AO paper.
-#[allow(clippy::too_many_arguments)] // The quad's place in the slice plus the output.
 #[inline]
 fn emit_quad<V: VoxelType>(
     chunk: &Chunk<V>,
@@ -1166,7 +1163,6 @@ fn emit_quad<V: VoxelType>(
 /// Appends a flat triangle or quad with the given facet normal. The winding
 /// is chosen so the front of the polygon faces along `normal`. `vertices`
 /// holds the UV and color of each point.
-#[allow(clippy::too_many_arguments)] // The output buffers of one mesh.
 fn push_polygon(
     positions: &mut Vec<[f32; 3]>,
     normals: &mut Vec<[f32; 3]>,

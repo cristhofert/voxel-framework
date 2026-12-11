@@ -833,7 +833,6 @@ fn escape_to_resume(
 
 // ─── Spawn helpers ────────────────────────────────────────────────────────────
 
-#[allow(clippy::too_many_arguments)]
 fn spawn_btn<C: Component + ThemedButton>(
     parent: &mut ChildSpawnerCommands,
     label: &str,
@@ -1277,7 +1276,6 @@ fn settings_rows_node() -> Node {
 
 /// Spawns the four cells of one settings row into the grid of
 /// [`settings_rows_node`].
-#[allow(clippy::too_many_arguments)]
 fn spawn_slider_row<L: Component, D: Component + ThemedButton, I: Component + ThemedButton>(
     row: &mut ChildSpawnerCommands,
     label: &str,
@@ -1393,7 +1391,6 @@ fn despawn_settings_menu(mut commands: Commands, q: Query<Entity, With<SettingsM
 ///   ±1% (clamped `10`–`100`), applies it to every live [`Player`] so mouse
 ///   look changes immediately, and updates [`SensitivityLabel`] text.
 /// - `Back`: emits [`SaveSettingsRequest`] and transitions to [`PauseMenuState::Paused`].
-#[allow(clippy::too_many_arguments)]
 fn handle_settings_buttons(
     mut q: Query<
         (&Interaction, &mut BackgroundColor, &SettingsButton),

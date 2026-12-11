@@ -221,7 +221,6 @@ fn voxel_world_pos(chunk_coord: IVec3, local: (usize, usize, usize)) -> Vec3 {
 ///     }
 /// }
 /// ```
-#[allow(clippy::too_many_arguments)]
 pub fn try_place_voxel<V: VoxelType>(
     target_chunk: IVec3,
     target_local: (usize, usize, usize),

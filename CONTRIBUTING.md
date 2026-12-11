@@ -43,7 +43,10 @@ matrix, including each example with exactly its `required-features`
 (`scripts/check-examples.sh`) and the MSRV lane when Rust 1.89.0 is installed.
 Clippy runs with `-D warnings`: `type_complexity` and `too_many_arguments` are
 allowed for the whole crate in `Cargo.toml` (`[lints.clippy]`), every other
-warning fails CI.
+warning fails CI. The Lint job pins Rust 1.99.1 so that a new release does not
+fail it on its own; a local stable newer than that may report lints CI does
+not. Raise the pinned version in its own pull request, with the fixes it asks
+for.
 
 The "Dependency audit" workflow (`.github/workflows/audit.yml`) runs
 `cargo audit --deny yanked` on a freshly resolved lockfile every Monday and

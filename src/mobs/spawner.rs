@@ -561,7 +561,6 @@ struct MobSpawnerState {
     evaluations: u32,
 }
 
-#[allow(clippy::too_many_arguments)]
 fn mob_spawner_system<V: VoxelType>(
     time: Res<Time>,
     rules: Res<MobSpawnRules>,
