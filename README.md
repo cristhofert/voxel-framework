@@ -1822,7 +1822,7 @@ is shown. The arrows of the settings screen always use
 
 ## Test Automation
 
-With the `automation` cargo feature, `AutomationPlugin` lets a script or a remote client drive a running game: press keys and UI buttons, move the camera, list the UI on screen, save screenshots, and exit with a status code. It exists so a change to something drawn can be checked without a person watching the window.
+With the `automation` cargo feature, `AutomationPlugin` lets a script or a remote client drive a running game: press keys, mouse buttons and UI buttons, turn the mouse wheel, move the camera, list the UI on screen, save screenshots, and exit with a status code. It exists so a change to something drawn can be checked without a person watching the window.
 
 It is off by default twice over: nothing is compiled without the feature, and with the feature the plugin still does nothing unless the game adds `AutomationPlugin::enabled(config)`, typically behind a command-line flag of its own. The framework never enables it by itself, and the remote endpoint only ever listens on `127.0.0.1`.
 

@@ -111,6 +111,8 @@ script is loaded.
 | `wait_frames` | `frames` | Lets the game run that many frames |
 | `wait_until` | `condition`, `timeout_frames` (default 600) | Waits for a condition; fails on timeout |
 | `key` | `key`, `action` (`tap` default, `press`, `release`) | Drives a keyboard key |
+| `mouse_button` | `button` (`left`, `right`, `middle`, `back`, `forward`), `action` (`tap` default, `press`, `release`) | Drives a mouse button; the cursor does not move |
+| `scroll` | `y` (lines; positive turns the wheel away from the user) | Sends one `MouseWheel` message for the primary window |
 | `ui_activate` | `target` | Presses a UI element, as a click would |
 | `ui_list` | `name` (optional) | Lists UI elements; with `name`, saves `<name>.json` |
 | `camera_teleport` | `position: [x, y, z]` | Moves the camera to a world position |
@@ -128,9 +130,9 @@ Conditions for `wait_until`:
 
 Rules worth knowing:
 
-- **Steps that act take one frame.** After `key`, `ui_activate`,
-  `camera_teleport`, `camera_look_at` and `ui_list` the next step runs on the
-  following frame. A `screenshot` step waits until the file is written.
+- **Steps that act take one frame.** After `key`, `mouse_button`, `scroll`,
+  `ui_activate`, `camera_teleport`, `camera_look_at` and `ui_list` the next
+  step runs on the following frame. A `screenshot` step waits until the file is written.
 - **Wait for effects, do not guess.** A key press takes effect over the next
   frames (state transitions, UI spawn, layout). Use `wait_until` with
   `ui_visible` before a screenshot or a click instead of a fixed
@@ -143,6 +145,14 @@ Rules worth knowing:
 - **Key names** are `KeyCode` names (`"KeyW"`, `"Digit1"`, `"Escape"`,
   `"ArrowUp"`, `"F3"`) or short forms (`"W"`, `"1"`, `"Esc"`, `"Up"`,
   `"Shift"`, `"Ctrl"`, `"Space"`, `"Enter"`, `"Tab"`).
+- **Mouse buttons and the wheel** reach the systems that read
+  `ButtonInput<MouseButton>` and `MessageReader<MouseWheel>`, such as the
+  framework's mining, placement and hotbar input. To hold a button for a
+  while, `press` it, `wait_frames`, then `release` it. A `scroll` is written
+  after Bevy's input systems, so `AccumulatedMouseScroll` does not include it;
+  a system that reads that resource instead of the messages does not see it.
+  Both steps act on the input state only: they do not click whatever is under
+  the cursor (use `ui_activate` for UI elements).
 
 ## Finding UI elements
 
@@ -279,8 +289,8 @@ python3 examples/automation/button_outlines.py
 
 ## What the plugin touches
 
-The plugin writes only: Bevy's keyboard input, the `Interaction` of the UI
-element being pressed, the camera's `Transform` and, when present, the
+The plugin writes only: Bevy's keyboard and mouse button input, `MouseWheel`
+messages, the `Interaction` of the UI element being pressed, the camera's `Transform` and, when present, the
 framework's `ViewerPosition` so terrain streams around a teleported camera. It
 reads `WorldLoadingState` for `world_ready`. It does not change the behavior of
 any other plugin.
@@ -302,6 +312,7 @@ any other plugin.
   `minetest` example.
 - There is one script per run and no branching. Use the remote endpoint for
   anything conditional.
-- Mouse movement and clicks at screen coordinates are not simulated. Hover
-  and press a button through the remote endpoint instead (see "Hovered and
+- Mouse movement, the cursor position and clicks at screen coordinates are
+  not simulated: `mouse_button` presses a button without a position. Hover
+  and press a UI button through the remote endpoint instead (see "Hovered and
   pressed buttons").

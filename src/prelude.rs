@@ -142,7 +142,8 @@ pub use crate::automation::AutomationId;
 #[cfg(feature = "automation")]
 pub use crate::automation::{
     AutomationCondition, AutomationConfig, AutomationPlugin, AutomationScript,
-    AutomationScriptError, AutomationStep, DEFAULT_REMOTE_PORT, KeyAction, UiTarget,
+    AutomationScriptError, AutomationStep, DEFAULT_REMOTE_PORT, KeyAction, MouseButtonName,
+    UiTarget,
 };
 
 // Skybox

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use bevy::app::AppExit;
 use bevy::input::InputSystems;
+use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
 use bevy::remote::http::RemoteHttpPlugin;
 use bevy::remote::{
@@ -136,6 +137,34 @@ pub enum KeyAction {
     Release,
 }
 
+/// A mouse button, as named in a `mouse_button` step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MouseButtonName {
+    /// The left button.
+    Left,
+    /// The right button.
+    Right,
+    /// The middle button (pressing the wheel).
+    Middle,
+    /// The "back" side button.
+    Back,
+    /// The "forward" side button.
+    Forward,
+}
+
+impl From<MouseButtonName> for MouseButton {
+    fn from(name: MouseButtonName) -> Self {
+        match name {
+            MouseButtonName::Left => MouseButton::Left,
+            MouseButtonName::Right => MouseButton::Right,
+            MouseButtonName::Middle => MouseButton::Middle,
+            MouseButtonName::Back => MouseButton::Back,
+            MouseButtonName::Forward => MouseButton::Forward,
+        }
+    }
+}
+
 /// One automation command.
 ///
 /// The same commands are used by script files and by the remote `voxel.run`
@@ -167,6 +196,23 @@ pub enum AutomationStep {
         /// Tap (default), press or release.
         #[serde(default)]
         action: KeyAction,
+    },
+    /// Drive a mouse button. The cursor does not move: systems that read the
+    /// button state see it pressed wherever the cursor is.
+    MouseButton {
+        /// Which button.
+        button: MouseButtonName,
+        /// Tap (default), press or release, as for [`AutomationStep::Key`].
+        #[serde(default)]
+        action: KeyAction,
+    },
+    /// Turn the mouse wheel by `y` lines (positive away from the user, as
+    /// `MouseWheel::y`). Sent as one `MouseWheel` message for the primary
+    /// window, read by `MessageReader<MouseWheel>` in the same frame; Bevy's
+    /// `AccumulatedMouseScroll` does not include it.
+    Scroll {
+        /// Vertical amount, in lines.
+        y: f32,
     },
     /// Press a UI element, as a click would.
     UiActivate {
@@ -337,9 +383,9 @@ impl AutomationConfig {
 /// `127.0.0.1` only, with three extra methods: `voxel.status`,
 /// `voxel.ui_list` and `voxel.run`.
 ///
-/// The plugin only writes Bevy input, UI interaction and camera transform
-/// state (plus [`ViewerPosition`]). It does not change how any other plugin
-/// behaves.
+/// The plugin only writes Bevy keyboard and mouse input, UI interaction and
+/// camera transform state (plus [`ViewerPosition`]). It does not change how
+/// any other plugin behaves.
 pub struct AutomationPlugin {
     config: Option<AutomationConfig>,
 }
@@ -431,6 +477,7 @@ struct AutomationState {
     wait: Option<Wait>,
     queue: VecDeque<AutomationStep>,
     keys_to_release: Vec<KeyCode>,
+    buttons_to_release: Vec<MouseButton>,
     ui_to_release: Vec<Entity>,
     pending_screenshots: usize,
     report: Vec<Value>,
@@ -454,6 +501,7 @@ impl AutomationState {
             wait: None,
             queue: VecDeque::new(),
             keys_to_release: Vec::new(),
+            buttons_to_release: Vec::new(),
             ui_to_release: Vec::new(),
             pending_screenshots: 0,
             report: Vec::new(),
@@ -482,6 +530,13 @@ impl AutomationState {
             }
         } else {
             self.keys_to_release.clear();
+        }
+        if let Some(mut input) = world.get_resource_mut::<ButtonInput<MouseButton>>() {
+            for button in self.buttons_to_release.drain(..) {
+                input.release(button);
+            }
+        } else {
+            self.buttons_to_release.clear();
         }
         for entity in self.ui_to_release.drain(..) {
             if let Some(mut interaction) = world.get_mut::<Interaction>(entity)
@@ -731,6 +786,38 @@ impl AutomationState {
                     KeyAction::Press => input.press(code),
                     KeyAction::Release => input.release(code),
                 }
+                Ok(Value::Null)
+            }
+            AutomationStep::MouseButton { button, action } => {
+                let button = MouseButton::from(*button);
+                let mut input = world
+                    .get_resource_mut::<ButtonInput<MouseButton>>()
+                    .ok_or("the app has no mouse button input resource")?;
+                match action {
+                    KeyAction::Tap => {
+                        input.press(button);
+                        self.buttons_to_release.push(button);
+                    }
+                    KeyAction::Press => input.press(button),
+                    KeyAction::Release => input.release(button),
+                }
+                Ok(Value::Null)
+            }
+            AutomationStep::Scroll { y } => {
+                if !y.is_finite() {
+                    return Err("scroll needs a finite amount".to_string());
+                }
+                let window = world
+                    .query_filtered::<Entity, With<PrimaryWindow>>()
+                    .iter(world)
+                    .next()
+                    .ok_or("scroll needs a primary window")?;
+                world.write_message(MouseWheel {
+                    unit: MouseScrollUnit::Line,
+                    x: 0.0,
+                    y: *y,
+                    window,
+                });
                 Ok(Value::Null)
             }
             AutomationStep::UiActivate { target } => {
@@ -1148,8 +1235,18 @@ mod tests {
     fn build(config: AutomationConfig) -> App {
         let mut app = App::new();
         app.init_resource::<ButtonInput<KeyCode>>();
+        app.init_resource::<ButtonInput<MouseButton>>();
+        app.add_message::<MouseWheel>();
         app.add_plugins(AutomationPlugin::enabled(config));
         app
+    }
+
+    fn wheel_messages(app: &App) -> Vec<MouseWheel> {
+        app.world()
+            .resource::<Messages<MouseWheel>>()
+            .iter_current_update_messages()
+            .cloned()
+            .collect()
     }
 
     fn exits(app: &App) -> Vec<AppExit> {
@@ -1441,6 +1538,157 @@ mod tests {
                 .resource::<ButtonInput<KeyCode>>()
                 .pressed(KeyCode::KeyW)
         );
+    }
+
+    #[test]
+    fn mouse_button_tap_is_pressed_for_one_frame() {
+        let dir = output_dir();
+        let mut app = build(config(
+            &dir,
+            r#"[{"do": "mouse_button", "button": "left"}, {"do": "wait_frames", "frames": 5}]"#,
+        ));
+
+        app.update();
+        let input = app.world().resource::<ButtonInput<MouseButton>>();
+        assert!(input.pressed(MouseButton::Left));
+        assert!(input.just_pressed(MouseButton::Left));
+
+        app.update();
+        let input = app.world().resource::<ButtonInput<MouseButton>>();
+        assert!(!input.pressed(MouseButton::Left));
+    }
+
+    #[test]
+    fn mouse_button_press_holds_until_released() {
+        let dir = output_dir();
+        let mut app = build(config(
+            &dir,
+            r#"[
+                {"do": "mouse_button", "button": "right", "action": "press"},
+                {"do": "wait_frames", "frames": 2},
+                {"do": "mouse_button", "button": "right", "action": "release"},
+                {"do": "wait_frames", "frames": 5}
+            ]"#,
+        ));
+
+        for frame in 0..3 {
+            app.update();
+            assert!(
+                app.world()
+                    .resource::<ButtonInput<MouseButton>>()
+                    .pressed(MouseButton::Right),
+                "frame {frame}"
+            );
+        }
+        app.update();
+        assert!(
+            !app.world()
+                .resource::<ButtonInput<MouseButton>>()
+                .pressed(MouseButton::Right)
+        );
+    }
+
+    #[test]
+    fn mouse_button_names() {
+        for (name, button) in [
+            ("left", MouseButton::Left),
+            ("right", MouseButton::Right),
+            ("middle", MouseButton::Middle),
+            ("back", MouseButton::Back),
+            ("forward", MouseButton::Forward),
+        ] {
+            let dir = output_dir();
+            let json = format!(
+                r#"[{{"do": "mouse_button", "button": "{name}", "action": "press"}}, {{"do": "wait_frames", "frames": 5}}]"#
+            );
+            let mut app = build(config(&dir, &json));
+            app.update();
+            assert!(
+                app.world()
+                    .resource::<ButtonInput<MouseButton>>()
+                    .pressed(button),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_mouse_button_fails_to_parse() {
+        let result = AutomationScript::from_json(r#"[{"do": "mouse_button", "button": "wheel"}]"#);
+        assert!(matches!(result, Err(AutomationScriptError::Parse(_))));
+    }
+
+    #[test]
+    fn scroll_sends_one_line_message_for_the_primary_window() {
+        let dir = output_dir();
+        let mut app = build(config(
+            &dir,
+            r#"[{"do": "scroll", "y": -1}, {"do": "wait_frames", "frames": 5}]"#,
+        ));
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+
+        app.update();
+
+        let messages = wheel_messages(&app);
+        assert_eq!(messages.len(), 1);
+        let message = &messages[0];
+        assert_eq!(message.unit, MouseScrollUnit::Line);
+        assert_eq!(message.x, 0.0);
+        assert_eq!(message.y, -1.0);
+        assert_eq!(message.window, window);
+    }
+
+    #[test]
+    fn scroll_fails_without_a_primary_window_or_with_a_non_finite_amount() {
+        // JSON cannot express a non-finite number; a step built in Rust can.
+        let infinite = AutomationScript(vec![AutomationStep::Scroll { y: f32::INFINITY }]);
+        let without_window = AutomationScript::from_json(r#"[{"do": "scroll", "y": 1}]"#).unwrap();
+        for (script, window, expected) in [
+            (without_window, false, "primary window"),
+            (infinite, true, "finite"),
+        ] {
+            let dir = output_dir();
+            let mut app = build(
+                AutomationConfig::default()
+                    .with_output_dir(dir.path())
+                    .with_script(script),
+            );
+            if window {
+                app.world_mut().spawn((Window::default(), PrimaryWindow));
+            }
+
+            app.update();
+
+            assert_eq!(exits(&app), vec![AppExit::error()], "{expected}");
+            let error = report(&dir)["error"].as_str().unwrap().to_string();
+            assert!(error.contains(expected), "{expected}: {error}");
+            assert!(wheel_messages(&app).is_empty(), "{expected}");
+        }
+    }
+
+    #[test]
+    fn no_mouse_input_without_mouse_steps() {
+        let dir = output_dir();
+        let mut app = build(config(
+            &dir,
+            r#"[{"do": "key", "key": "Escape"}, {"do": "wait_frames", "frames": 2}, {"do": "quit"}]"#,
+        ));
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+
+        for _ in 0..4 {
+            app.update();
+            assert_eq!(
+                app.world()
+                    .resource::<ButtonInput<MouseButton>>()
+                    .get_pressed()
+                    .count(),
+                0
+            );
+            assert!(wheel_messages(&app).is_empty());
+        }
     }
 
     // ── UI ───────────────────────────────────────────────────────────────────

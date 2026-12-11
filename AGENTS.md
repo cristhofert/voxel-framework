@@ -152,8 +152,9 @@ feature-independent [`examples/hud.rs`](./examples/hud.rs).
 ## Test automation
 
 With the `automation` feature, `AutomationPlugin::enabled(config)` lets a
-script or a remote client drive the game: press keys and UI buttons, move the
-camera, list the UI on screen, save screenshots and exit with a status code.
+script or a remote client drive the game: press keys, mouse buttons and UI
+buttons, turn the mouse wheel, move the camera, list the UI on screen, save
+screenshots and exit with a status code.
 It is inert unless the game adds it enabled, usually behind a command-line
 flag of the game's own; the framework never turns it on by itself and a
 release build without the feature contains none of it. Tag your UI with
