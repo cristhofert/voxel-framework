@@ -687,7 +687,13 @@ pub fn mining_input_system<V: VoxelType>(
 
     // `transmute_lens` gives a read-only view without a second conflicting query.
     let mut lens = chunks.transmute_lens::<&crate::chunk::Chunk<V>>();
-    let Some(hit) = super::raycast::raycast(origin, direction, 6.0, &manager, &lens.query()) else {
+    let Some(hit) = super::raycast::raycast(
+        origin,
+        direction,
+        super::raycast::INTERACTION_REACH,
+        &manager,
+        &lens.query(),
+    ) else {
         stop_mining(&mut state);
         return;
     };

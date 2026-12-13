@@ -82,9 +82,8 @@ rules.
   opt-in `AreaMiningPlugin`. **Pending (#173)**: the built-in adapter breaks
   a 2×2 patch today.
 - Placement places the voxel of the held item and consumes one item.
-  **Pending (#174)**: the adapter maps the slot index to a voxel byte and
-  ignores the inventory today.
-- Reach is fixed (6 world units). **Holds.**
+  **Holds.**
+- Reach is fixed (6 world units, `INTERACTION_REACH`). **Holds.**
 - Gameplay input stops while the pause menu is open. **Holds** for the
   built-in adapters, which run in `GameplayInputSystems`, and for the
   player. Stopping it also while the window does not own input, and
@@ -113,10 +112,9 @@ Decided by the owner on 2026-12-11 and 2026-12-13 (#179):
   framework ships no built-in regeneration or poison.
 
 Mining level, hardness and tool data come from the registries, and so do
-the drops of a broken voxel. **Holds.**
+the drops of a broken voxel and the voxel an item places. **Holds.**
 
-**Pending (#179)** for the rest: placement does not read the registries
-yet, and `PlayerHealth` and `StatusEffect` (with built-in
+**Pending (#179)** for the rest: `PlayerHealth` and `StatusEffect` (with built-in
 regeneration and poison) are a separate model.
 
 ## 8. Persistence

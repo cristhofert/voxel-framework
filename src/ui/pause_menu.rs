@@ -3091,8 +3091,9 @@ mod gameplay_input_tests {
     use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
     use bevy::state::app::StatesPlugin;
 
-    /// Headless app with the three input adapters and a wall of dirt at
-    /// `z = 4` in front of a camera looking down -Z. With `pause_menu`, the
+    /// Headless app with the three input adapters, a wall of dirt at `z = 4`
+    /// in front of a camera looking down -Z, and dirt to place in hotbar
+    /// slot 3. With `pause_menu`, the
     /// pause state and the gameplay input wiring of [`PauseMenuPlugin`].
     fn adapters_app(pause_menu: bool) -> (App, Entity) {
         let mut app = App::new();
@@ -3105,8 +3106,26 @@ mod gameplay_input_tests {
             .insert_resource(ChunkManager::new(32.0, 48.0))
             .add_plugins((MiningPlugin, PlacementPlugin, HotbarPlugin))
             .add_plugins(MiningInputPlugin::<V, DefaultItem>::new())
-            .add_plugins(PlacementInputPlugin::<V>::new())
-            .insert_resource(MiningConfig { break_time: 1.0 });
+            .add_plugins(PlacementInputPlugin::<V, DefaultItem>::new())
+            .insert_resource(MiningConfig { break_time: 1.0 })
+            .insert_resource({
+                let mut items = crate::content::ItemRegistry::<DefaultItem>::default();
+                items
+                    .register(
+                        crate::content::ItemDefinition::new("dirt", DefaultItem::Dirt)
+                            .places(V::Dirt),
+                    )
+                    .unwrap();
+                items
+            });
+        // Dirt to place in slot 3, the one the tests select with Digit4.
+        let mut container = crate::items::inventory::ContainerComponent::<DefaultItem>::new(9);
+        container.0.slots[3] = Some(crate::items::inventory::InventorySlot {
+            item: DefaultItem::Dirt,
+            count: 64,
+        });
+        app.world_mut()
+            .spawn((container, crate::items::inventory::PrimaryContainer));
         if pause_menu {
             app.init_state::<PauseMenuState>();
             configure_gameplay_input(&mut app);

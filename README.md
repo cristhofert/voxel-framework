@@ -136,7 +136,7 @@ categories:
 | World Data | Chunk sources, generation, persistence, lifecycle data | `GeneratorPlugin<V>`, `MultiGeneratorPlugin<V>`, `PersistencePlugin<V>` |
 | Gameplay | Reusable rules and interactions | `VoxelContentPlugin<V>`, `VoxelStatsPlugin`, `VoxelEffectsPlugin`, `MiningPlugin`, `PlacementPlugin`, `PlayerPlugin<V>`, `HotbarPlugin`, `DropsPlugin<V, I>` |
 | Default Implementation | Replaceable UI/audio/visual defaults | `UiPlugin`, `VoxelHudPlugin`, `SkyboxPlugin`, `FragmentPlugin`, `DropVisualPlugin<I>`, `DefaultAudioPlugin` |
-| Convenience | Bundles, input adapters, compatibility, recipes/prototyping helpers | `VoxelCorePlugin<V>`, `VoxelPlugin<V>`, `MiningInputPlugin<V, I>`, `PlacementInputPlugin<V>` |
+| Convenience | Bundles, input adapters, compatibility, recipes/prototyping helpers | `VoxelCorePlugin<V>`, `VoxelPlugin<V>`, `MiningInputPlugin<V, I>`, `PlacementInputPlugin<V, I>` |
 
 The categories are also exposed as marker traits:
 `EnginePlugin`, `WorldDataPlugin`, `GameplayPlugin`,
@@ -1187,6 +1187,25 @@ Override cooldown via `PlacementConfig`:
 ```rust
 app.insert_resource(PlacementConfig { cooldown: 0.5 });
 ```
+
+`PlacementInputPlugin<V, I>` (feature `items`) is the input adapter: on a
+right-button press it places the voxel of the item in the selected hotbar slot
+of the `PrimaryContainer`, against the face the camera looks at within
+`INTERACTION_REACH` (6 world units, as for mining), and removes one item from that slot
+when the voxel is placed. Which voxel an item places is game data in the item
+registry:
+
+```rust
+fn register_placeable(mut items: ResMut<ItemRegistry<MyItem>>) {
+    items.register(ItemDefinition::new("dirt", MyItem::Dirt).places(MyVoxel::Dirt)).unwrap();
+}
+```
+
+`ItemRegistry::voxel_for::<V>(item)` reads it back. An empty slot, an item
+without a voxel, a missing registry, or the cooldown place nothing and consume
+nothing. The built-in block items place the `DefaultTerrainVoxel` of the same
+kind (`DefaultItem::item_definitions()`). For infinite placement or another
+button, leave the adapter out and call `try_place_voxel` from your own system.
 
 ## Loading Screen
 

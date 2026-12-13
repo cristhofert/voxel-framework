@@ -330,14 +330,22 @@ impl Plugin for PlacementPlugin {
 
 /// Convenience plugin that wires mouse input to the placement API automatically.
 ///
-/// `PlacementInputPlugin<V>` adds a single [`Update`] system that:
+/// `PlacementInputPlugin<V, I>` adds a single [`Update`] system that:
 ///
 /// 1. Advances the placement cooldown timer every frame via [`tick_placement`].
-/// 2. Raycasts from the active [`Camera3d`] (max `6.0` world units) on a
-///    **right mouse button** press.
-/// 3. Calls [`try_place_voxel`] with the block type derived from the active
-///    [`crate::items::HotbarState`] slot: `V::from_byte(selected + 1)`.
-///    (Slot 0 → byte 1, slot 1 → byte 2, …)
+/// 2. On a **right mouse button** press, reads the item in the selected
+///    [`crate::items::HotbarState`] slot of the
+///    [`PrimaryContainer`](crate::items::inventory::PrimaryContainer) and the
+///    voxel it places ([`crate::content::ItemRegistry::voxel_for`]).
+/// 3. Raycasts from the active [`Camera3d`] up to
+///    [`INTERACTION_REACH`](super::INTERACTION_REACH) and calls [`try_place_voxel`] against the face it hits.
+/// 4. Removes one item from that slot when the placement succeeds.
+///
+/// An empty slot, an item that places no voxel, a missing
+/// [`crate::content::ItemRegistry`] or container, the cooldown, or a failed
+/// placement place nothing and consume nothing. A game that wants another
+/// rule (infinite placement, another button) calls [`try_place_voxel`] from
+/// its own system instead.
 ///
 /// The system runs in [`GameplayInputSystems`](super::GameplayInputSystems),
 /// which [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin) stops while a menu is
@@ -349,7 +357,9 @@ impl Plugin for PlacementPlugin {
 /// required resources ([`PlacementState`], [`PlacementConfig`]) and message
 /// channels ([`VoxelPlaced`]) are already registered.
 ///
-/// [`crate::items::HotbarPlugin`] must also be added for hotbar slot selection.
+/// [`crate::items::HotbarPlugin`] must also be added for hotbar slot selection,
+/// and the placeable items registered with
+/// [`ItemDefinition::places`](crate::content::ItemDefinition::places).
 ///
 /// # Example
 ///
@@ -358,21 +368,33 @@ impl Plugin for PlacementPlugin {
 /// use voxel_framework::{VoxelPlugin, generator::{GeneratorPlugin, GeneratorResource}};
 /// use voxel_framework::world::placement::PlacementInputPlugin;
 /// use voxel_framework::voxel::DefaultTerrainVoxel;
+/// use voxel_framework::content::{ItemContentPlugin, ItemRegistry};
+/// use voxel_framework::items::DefaultItem;
+///
+/// fn register_items(mut items: ResMut<ItemRegistry<DefaultItem>>) {
+///     // Dirt places a dirt voxel, and so on for the block items.
+///     for definition in DefaultItem::item_definitions() {
+///         items.insert_or_replace(definition);
+///     }
+/// }
 ///
 /// App::new()
 ///     .add_plugins(DefaultPlugins)
 ///     .add_plugins(VoxelPlugin::<DefaultTerrainVoxel>::new())
-///     .add_plugins(PlacementInputPlugin::<DefaultTerrainVoxel>::new())
+///     .add_plugins(ItemContentPlugin::<DefaultItem>::new())
+///     .add_plugins(PlacementInputPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
+///     .add_systems(Startup, register_items)
 ///     .run();
 /// ```
 #[cfg(feature = "items")]
-pub struct PlacementInputPlugin<V: VoxelType> {
-    _m: std::marker::PhantomData<V>,
+pub struct PlacementInputPlugin<V: VoxelType, I: crate::items::ItemType> {
+    _m: std::marker::PhantomData<(V, I)>,
 }
 
 #[cfg(feature = "items")]
-impl<V: VoxelType> PlacementInputPlugin<V> {
-    /// Creates a new [`PlacementInputPlugin`] for voxel type `V`.
+impl<V: VoxelType, I: crate::items::ItemType> PlacementInputPlugin<V, I> {
+    /// Creates a new [`PlacementInputPlugin`] for voxel type `V` and item
+    /// type `I`.
     pub fn new() -> Self {
         Self {
             _m: std::marker::PhantomData,
@@ -381,29 +403,30 @@ impl<V: VoxelType> PlacementInputPlugin<V> {
 }
 
 #[cfg(feature = "items")]
-impl<V: VoxelType> Default for PlacementInputPlugin<V> {
+impl<V: VoxelType, I: crate::items::ItemType> Default for PlacementInputPlugin<V, I> {
     fn default() -> Self {
         Self::new()
     }
 }
 
 #[cfg(feature = "items")]
-impl<V: VoxelType> Plugin for PlacementInputPlugin<V> {
+impl<V: VoxelType, I: crate::items::ItemType> Plugin for PlacementInputPlugin<V, I> {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            placement_input_system::<V>.in_set(super::GameplayInputSystems),
+            placement_input_system::<V, I>.in_set(super::GameplayInputSystems),
         );
     }
 }
 
 /// System added by [`PlacementInputPlugin`].
 ///
-/// Ticks the cooldown every frame, then raycasts and places on right-click.
+/// Ticks the cooldown every frame, then places the held item on right-click
+/// and consumes one of it.
 /// Added automatically — do not add this system manually when using
 /// [`PlacementInputPlugin`].
 #[cfg(feature = "items")]
-pub fn placement_input_system<V: VoxelType>(
+pub fn placement_input_system<V: VoxelType, I: crate::items::ItemType>(
     buttons: Res<ButtonInput<MouseButton>>,
     camera_q: Query<&GlobalTransform, With<Camera3d>>,
     manager: Res<ChunkManager>,
@@ -411,6 +434,11 @@ pub fn placement_input_system<V: VoxelType>(
     mut state: ResMut<PlacementState>,
     config: Res<PlacementConfig>,
     hotbar: Res<crate::items::hotbar::HotbarState>,
+    items: Option<Res<crate::content::ItemRegistry<I>>>,
+    mut containers: Query<
+        &mut crate::items::inventory::ContainerComponent<I>,
+        With<crate::items::inventory::PrimaryContainer>,
+    >,
     mut placed: MessageWriter<VoxelPlaced>,
     mut modified: MessageWriter<ChunkModified>,
     time: Res<Time>,
@@ -421,6 +449,20 @@ pub fn placement_input_system<V: VoxelType>(
         return;
     }
 
+    let Some(items) = items else {
+        return;
+    };
+    let Ok(mut container) = containers.single_mut() else {
+        return;
+    };
+    let slot_index = hotbar.selected;
+    let Some(held) = container.0.slots.get(slot_index).and_then(|s| s.as_ref()) else {
+        return;
+    };
+    let Some(voxel) = items.voxel_for::<V>(held.item) else {
+        return;
+    };
+
     let Ok(cam_tf) = camera_q.single() else {
         return;
     };
@@ -430,7 +472,13 @@ pub fn placement_input_system<V: VoxelType>(
 
     // `transmute_lens` gives a read-only view without a second conflicting query.
     let mut lens = chunks.transmute_lens::<&crate::chunk::Chunk<V>>();
-    let Some(hit) = super::raycast::raycast(origin, direction, 6.0, &manager, &lens.query()) else {
+    let Some(hit) = super::raycast::raycast(
+        origin,
+        direction,
+        super::raycast::INTERACTION_REACH,
+        &manager,
+        &lens.query(),
+    ) else {
         return;
     };
 
@@ -439,11 +487,9 @@ pub fn placement_input_system<V: VoxelType>(
     let place_chunk = crate::chunk::world_to_chunk_coord(place_world);
     let place_local = crate::chunk::world_to_local_coord(place_world);
 
-    // Map hotbar slot to voxel type: slot 0 → byte 1, slot 1 → byte 2, etc.
-    let voxel = V::from_byte(hotbar.selected as u8 + 1);
     let face_normal = hit.face_normal.as_ivec3();
 
-    try_place_voxel(
+    let was_placed = try_place_voxel(
         place_chunk,
         place_local,
         voxel,
@@ -455,6 +501,17 @@ pub fn placement_input_system<V: VoxelType>(
         &mut placed,
         &mut modified,
     );
+    if was_placed {
+        // One unit from the slot that was used, even when another slot holds
+        // the same item.
+        let slot = &mut container.0.slots[slot_index];
+        if let Some(stack) = slot {
+            stack.count -= 1;
+            if stack.count == 0 {
+                *slot = None;
+            }
+        }
+    }
 }
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
@@ -716,5 +773,139 @@ mod tests {
                 IVec3::new(0, 1, 0),
             ]
         );
+    }
+}
+
+#[cfg(all(test, feature = "items"))]
+mod held_item_tests {
+    use super::*;
+    use crate::chunk::Chunk;
+    use crate::content::{ItemDefinition, ItemRegistry};
+    use crate::items::inventory::{ContainerComponent, PrimaryContainer};
+    use crate::items::{DefaultItem, HotbarState};
+    use crate::voxel::DefaultTerrainVoxel as V;
+
+    /// A wall of stone at `z = 4` in front of a camera at `camera_z` looking
+    /// down -Z, the right button pressed, the cooldown over, and a primary
+    /// container whose slot 0 (selected) holds `held`.
+    fn app_holding(held: Option<(DefaultItem, u32)>, camera_z: f32) -> (App, Entity, Entity) {
+        let mut items = ItemRegistry::<DefaultItem>::default();
+        items
+            .register(ItemDefinition::new("dirt", DefaultItem::Dirt).places(V::Dirt))
+            .unwrap();
+        items
+            .register(ItemDefinition::new("coal", DefaultItem::Coal))
+            .unwrap();
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<HotbarState>()
+            .insert_resource(ChunkManager::new(32.0, 48.0))
+            .insert_resource(items)
+            .add_plugins(PlacementPlugin)
+            .add_message::<ChunkModified>()
+            .add_plugins(PlacementInputPlugin::<V, DefaultItem>::new());
+        app.world_mut()
+            .resource_mut::<PlacementState>()
+            .cooldown_elapsed = 1.0;
+        let mut chunk = Chunk::<V>::new();
+        for x in 0..16 {
+            for y in 0..16 {
+                chunk.set(x, y, 4, V::Stone);
+            }
+        }
+        let chunk = app.world_mut().spawn(chunk).id();
+        app.world_mut()
+            .resource_mut::<ChunkManager>()
+            .register(IVec3::ZERO, chunk);
+        app.world_mut().spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(Vec3::new(8.5, 8.5, camera_z)),
+        ));
+        let mut container = ContainerComponent::<DefaultItem>::new(9);
+        if let Some((item, count)) = held {
+            container.0.add(item, count);
+        }
+        let container = app.world_mut().spawn((container, PrimaryContainer)).id();
+        (app, chunk, container)
+    }
+
+    fn press_right(app: &mut App) {
+        let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+        buttons.release(MouseButton::Right);
+        buttons.clear();
+        buttons.press(MouseButton::Right);
+        app.update();
+    }
+
+    fn placed(app: &App, chunk: Entity) -> V {
+        app.world().get::<Chunk<V>>(chunk).unwrap().get(8, 8, 5)
+    }
+
+    fn held(app: &App, container: Entity) -> Option<(DefaultItem, u32)> {
+        app.world()
+            .get::<ContainerComponent<DefaultItem>>(container)
+            .unwrap()
+            .0
+            .slots[0]
+            .as_ref()
+            .map(|slot| (slot.item, slot.count))
+    }
+
+    #[test]
+    fn places_the_held_item_and_consumes_one() {
+        let (mut app, chunk, container) = app_holding(Some((DefaultItem::Dirt, 3)), 9.0);
+        press_right(&mut app);
+        assert_eq!(placed(&app, chunk), V::Dirt);
+        assert_eq!(held(&app, container), Some((DefaultItem::Dirt, 2)));
+    }
+
+    #[test]
+    fn the_last_unit_empties_the_slot() {
+        let (mut app, chunk, container) = app_holding(Some((DefaultItem::Dirt, 1)), 9.0);
+        press_right(&mut app);
+        assert_eq!(placed(&app, chunk), V::Dirt);
+        assert_eq!(held(&app, container), None);
+    }
+
+    #[test]
+    fn an_empty_slot_or_a_plain_item_places_nothing() {
+        for held_item in [None, Some((DefaultItem::Coal, 2))] {
+            let (mut app, chunk, container) = app_holding(held_item, 9.0);
+            press_right(&mut app);
+            assert_eq!(placed(&app, chunk), V::Air, "{held_item:?}");
+            assert_eq!(held(&app, container), held_item);
+        }
+    }
+
+    #[test]
+    fn without_an_item_registry_nothing_is_placed() {
+        let (mut app, chunk, container) = app_holding(Some((DefaultItem::Dirt, 3)), 9.0);
+        app.world_mut()
+            .remove_resource::<ItemRegistry<DefaultItem>>();
+        press_right(&mut app);
+        assert_eq!(placed(&app, chunk), V::Air);
+        assert_eq!(held(&app, container), Some((DefaultItem::Dirt, 3)));
+    }
+
+    #[test]
+    fn nothing_is_placed_or_consumed_during_the_cooldown() {
+        let (mut app, chunk, container) = app_holding(Some((DefaultItem::Dirt, 3)), 9.0);
+        app.world_mut()
+            .resource_mut::<PlacementState>()
+            .cooldown_elapsed = 0.0;
+        press_right(&mut app);
+        assert_eq!(placed(&app, chunk), V::Air);
+        assert_eq!(held(&app, container), Some((DefaultItem::Dirt, 3)));
+    }
+
+    #[test]
+    fn a_wall_beyond_the_reach_gets_nothing() {
+        // The wall face is at z = 5; the camera is 8 away, beyond the
+        // interaction reach of 6.
+        let (mut app, chunk, container) = app_holding(Some((DefaultItem::Dirt, 3)), 13.0);
+        press_right(&mut app);
+        assert_eq!(placed(&app, chunk), V::Air);
+        assert_eq!(held(&app, container), Some((DefaultItem::Dirt, 3)));
     }
 }
