@@ -66,7 +66,7 @@ The PR template has a checkbox for exactly this. Pick one, and if a reviewer dis
 | Fix typo in `CLAUDE.md` | not substantial | doc-only |
 | Add new variant to `DefaultVoxel` | substantial | public enum, downstream compatibility |
 | Tune fall-damage curve constant | not substantial | constant in player module, no API change |
-| Add `damage_curve()` to `PlayerHealth` | substantial | new public method |
+| Add `damage_curve()` to `PlayerConfig` | substantial | new public method |
 | Refactor internal `noise::fbm` for perf | not substantial | private, no behavior delta |
 | Change FBM signature to take `&Seed` | substantial | public surface (used by generators) |
 | Add `tracy-tracing-tracy-only-mode` Cargo feature | substantial | Cargo features rule |

@@ -567,8 +567,7 @@ ordering.
 - `ActiveEffectSet` — runtime active effects, usable globally or as an entity
   component.
 
-This is not the older `player::effects::StatusEffectsPlugin`, and it is not a
-potion system. The plugin intentionally registers **no** poison, speed,
+It is not a potion system. The plugin intentionally registers **no** poison, speed,
 regeneration, low-oxygen, buff/debuff taxonomy, or player-specific behavior.
 Those are game decisions. The framework only provides ids, durations, stacks,
 metadata, tags, deterministic snapshots, and optional Bevy lifecycle messages.
@@ -1342,8 +1341,7 @@ When the player runs into terrain faster than `impact_speed_threshold`, `player_
 ### Death and respawn
 
 Every death ends the same way, in any `PlayerMode`: full health, the player
-at `PlayerHealth::spawn_position`, at rest, and the world streaming around
-that point. The orientation is kept. The game decides what kills:
+at `PlayerSpawnPoint`, at rest, and the world streaming around that point. The orientation is kept. The game decides what kills:
 
 ```rust
 use bevy::prelude::*;
@@ -1370,15 +1368,51 @@ struct Air(f32);
 
 | To do this | Use |
 |---|---|
-| Hurt the player | Send `PlayerDamaged { amount }`. Damage resistance applies. |
-| Kill the player | Send `PlayerDied`, or set `PlayerHealth::health` to `0.0`. |
+| Hurt the player | Send `PlayerDamaged { amount }`. `PlayerModifiers::damage_taken` multiplies it. |
+| Kill the player | Send `PlayerDied`, or set the health stat to its minimum. |
 | Know where it died | Read `PlayerRespawned { died_at, respawn_at }`, sent once per respawn, after the move. |
-| Move the respawn point | Write `PlayerHealth::spawn_position` (a bed, a checkpoint). |
+| Move the respawn point | Write `PlayerSpawnPoint` (a bed, a checkpoint). |
 | Leave the inventory at the place of death | Add `DeathDropsPlugin<I>`; see [Drops made by the game](#drops-made-by-the-game). |
 
 Several `PlayerDied` messages in one frame are one death. A hard landing in
 `PlayerMode::Grounded` sends `PlayerDamaged`; its damage is taken once, by the
 same system as any other damage.
+
+### Health and modifiers
+
+The player's health is a stat: the stat `PlayerConfig::health_stat`
+(default `"health"`) in the `StatSet` every `Player` entity carries. When the
+game registers no stat of that id, `PlayerPlugin` registers
+`default_health_stat` (0 to 20, starting full). Damage drains it and reports
+`StatChanged`; the maximum is the stat's upper bound.
+
+```rust
+use bevy::prelude::*;
+use voxel_framework::prelude::*;
+
+// A sturdier player: 40 points. Register it before the first frame.
+fn register_health(mut stats: ResMut<StatRegistry>) {
+    stats.insert_or_replace(StatDefinition::new("health", 40.0).bounds(0.0, 40.0));
+}
+
+// Regeneration is game code: one point per second.
+fn regenerate(
+    time: Res<Time>,
+    stats: Res<StatRegistry>,
+    mut players: Query<&mut StatSet, With<Player>>,
+) {
+    if let Ok(mut values) = players.single_mut() {
+        let _ = values.fill("health", time.delta_secs(), &stats);
+    }
+}
+```
+
+The framework never changes the health over time and has no built-in effects.
+A game with effects (`EffectRegistry`, `ActiveEffectSet`, or its own) writes
+`PlayerModifiers`, which the player and the mining adapter read: `speed`,
+`jump` and `gravity` for movement, `mining_speed` for the tool, and
+`damage_taken` for incoming damage, all `1.0` by default. `minetest` shows
+eight effects built this way.
 
 There is no death screen and no delay: the respawn happens in the frame of
 the death, also while a menu is open. A game that wants a pause before the

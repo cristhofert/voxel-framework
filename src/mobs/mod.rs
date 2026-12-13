@@ -36,7 +36,7 @@ use std::collections::BTreeMap;
 use bevy::prelude::*;
 
 use crate::chunk::{Chunk, world_to_chunk_coord};
-use crate::player::{Player, PlayerHealth};
+use crate::player::{Player, PlayerDamaged};
 use crate::voxel::VoxelType;
 use crate::world::ChunkManager;
 use crate::world::collision::resolve_capsule_collision;
@@ -440,7 +440,7 @@ fn mob_ai_system(
 fn mob_attack_system(
     player_q: Query<&Transform, With<Player>>,
     mut mob_q: Query<(&Transform, &mut Mob, &MobConfigComponent)>,
-    mut player_health: ResMut<PlayerHealth>,
+    mut damaged: MessageWriter<PlayerDamaged>,
 ) {
     let Ok(player_tf) = player_q.single() else {
         return;
@@ -456,7 +456,9 @@ fn mob_attack_system(
         }
         let dist = mob_tf.translation.distance(player_pos);
         if dist <= cfg.0.attack_range {
-            player_health.health = (player_health.health - cfg.0.attack_damage).max(0.0);
+            damaged.write(PlayerDamaged {
+                amount: cfg.0.attack_damage,
+            });
             mob.attack_cooldown = cfg.0.attack_cooldown;
         }
     }
@@ -664,8 +666,9 @@ fn mob_despawn_system(
 ///
 /// Initializes an empty [`MobRegistry`]. Add [`MobPlugin`] after your core
 /// voxel plugin. It relies on
-/// [`crate::world::ChunkManager`], [`crate::player::Player`], and
-/// [`crate::player::PlayerHealth`] being present.
+/// [`crate::world::ChunkManager`] and [`crate::player::Player`]; an attack
+/// hurts the player with a [`crate::player::PlayerDamaged`] message, which
+/// [`crate::player::PlayerPlugin`] applies to the health.
 ///
 /// # Example
 ///
@@ -703,6 +706,8 @@ impl<V: VoxelType> Default for MobPlugin<V> {
 impl<V: VoxelType> Plugin for MobPlugin<V> {
     fn build(&self, app: &mut App) {
         app.add_message::<MobDied>();
+        // `mob_attack_system` writes it; `PlayerPlugin` registers it too.
+        app.add_message::<PlayerDamaged>();
         app.init_resource::<MobRegistry>();
         app.add_systems(
             Update,
@@ -742,6 +747,33 @@ mod tests {
 
     /// Height of a mob's centre when resting on [`flat_floor`].
     const REST_Y: f32 = MOB_RADIUS + MOB_HALF_HEIGHT;
+
+    #[test]
+    fn a_mob_attack_sends_player_damage() {
+        use crate::player::PlayerDamaged;
+        let mut app = App::new();
+        app.add_message::<PlayerDamaged>()
+            .add_systems(Update, mob_attack_system);
+        app.world_mut()
+            .spawn((Player::default(), Transform::from_xyz(1.0, 0.0, 0.0)));
+        let config = MobConfig::default();
+        let damage = config.attack_damage;
+        let mut mob = make_mob(Vec3::ZERO);
+        mob.ai_state = MobAiState::Attack;
+        mob.attack_cooldown = 0.0;
+        app.world_mut()
+            .spawn((Transform::default(), mob, MobConfigComponent(config)));
+
+        app.update();
+
+        let damaged: Vec<PlayerDamaged> = app
+            .world_mut()
+            .resource_mut::<bevy::ecs::message::Messages<PlayerDamaged>>()
+            .drain()
+            .collect();
+        assert_eq!(damaged.len(), 1);
+        assert_eq!(damaged[0].amount, damage);
+    }
 
     fn make_mob(velocity: Vec3) -> Mob {
         Mob {

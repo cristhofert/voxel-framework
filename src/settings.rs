@@ -808,12 +808,11 @@ mod tests {
 
     #[test]
     fn the_saved_field_of_view_reaches_the_spawned_camera() {
-        use crate::player::{Player, PlayerHealth, spawn_player};
+        use crate::player::{Player, spawn_player};
         let dir = tempfile::tempdir().unwrap();
         saved().save_to(&dir.path().join("settings.json"));
         let mut app = settings_app(dir.path());
-        app.init_resource::<PlayerHealth>()
-            .add_systems(Startup, spawn_player);
+        app.add_systems(Startup, spawn_player);
 
         app.update();
 

@@ -183,10 +183,16 @@ broken; the game does both. See the README "Lighting" section.
 ## Player death
 
 With `PlayerPlugin`, every death is one respawn: full health, the player at
-`PlayerHealth::spawn_position` and at rest, in the frame of the death and in
+`PlayerSpawnPoint` and at rest, in the frame of the death and in
 any `PlayerMode`. The game owns the cause: send `PlayerDamaged { amount }` to
 hurt, or `PlayerDied` to kill outright. Read `PlayerRespawned { died_at,
 respawn_at }` to react; it is sent after the player was moved.
+
+The health is the stat `PlayerConfig::health_stat` (default `"health"`, 0 to
+20 unless the game registers its own) in the `StatSet` of the player entity.
+The framework ships no regeneration, poison or other effects: the game
+changes the stat, and writes `PlayerModifiers` (speed, jump, gravity, mining
+speed, damage taken) from its own effects.
 
 The inventory is untouched unless the game adds `DeathDropsPlugin<I>`
 (feature `items`, in no bundle), which leaves every stack of the

@@ -14,7 +14,7 @@ fn main() {
             ..default()
         }))
         .init_resource::<PlayerConfig>()
-        .init_resource::<PlayerHealth>()
+        .init_resource::<PlayerSpawnPoint>()
         .init_resource::<PlayerCrouching>()
         .init_resource::<ChunkManager>()
         .init_resource::<ViewerPosition>()

@@ -125,11 +125,11 @@ use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use crate::audio::{SfxEvent, SfxRequest};
 use crate::chunk::{CHUNK_SIZE, Chunk, VOXEL_SIZE, world_to_chunk_coord};
+use crate::stats::{StatChanged, StatDefinition, StatId, StatRegistry, StatSet};
 use crate::voxel::VoxelType;
 use crate::world::{ChunkManager, ViewerPosition, WorldDataDir, get_voxel_at};
 
 pub mod camera_response;
-pub mod effects;
 pub mod persistence;
 
 pub use camera_response::{
@@ -141,7 +141,8 @@ pub use camera_response::{
 /// Damage to the player, from any source.
 ///
 /// It is a request and a notification at once: [`health_system`] takes
-/// `amount`, reduced by damage resistance, from [`PlayerHealth::health`], and
+/// `amount`, times [`PlayerModifiers::damage_taken`], from the player's health
+/// stat ([`PlayerConfig::health_stat`]), and
 /// any other system can read the same message to react (a sound, a flash).
 /// A game hurts the player by sending it. [`player_fall_damage`] sends one
 /// for a hard landing.
@@ -190,43 +191,84 @@ pub struct PlayerRespawned {
     pub respawn_at: Vec3,
 }
 
-/// Player health and respawn state.
+/// Where the player comes back after a death.
 ///
-/// Inserted as a resource by [`PlayerPlugin`]. Games can read and modify
-/// `health` directly (e.g. from environmental hazards); fall damage is applied
-/// automatically when landing with high vertical velocity.
-///
-/// When `health` drops to zero a [`PlayerDied`] message is sent and
-/// [`respawn_system`] moves the player to `spawn_position`, at rest, with
-/// health restored to `max_health`. This holds for every cause of death and
-/// every [`PlayerMode`], and a [`PlayerRespawned`] message reports where the
-/// death happened.
-#[derive(Resource, Debug, Clone)]
-pub struct PlayerHealth {
-    /// Current health points. Clamped to `[0, max_health]` after damage.
-    pub health: f32,
-    /// Maximum health points. **Default: `20.0`.**
-    pub max_health: f32,
-    /// World position used for respawn on death.
-    ///
-    /// Defaults to the player's spawn position from [`PlayerConfig`]. Games
-    /// can update this at runtime (e.g. when placing a bed or checkpoint).
-    pub spawn_position: Vec3,
-    /// Vertical fall speed (m/s) below which no fall damage is taken.
-    ///
-    /// Impact speeds below this threshold deal zero damage. **Default: `10.0`.**
-    pub fall_safe_speed: f32,
+/// Inserted by [`PlayerPlugin`]. [`spawn_player`] sets it to
+/// [`PlayerConfig::spawn_position`]; with [`PlayerPlugin::with_world`] it is
+/// loaded from and saved to `player_data.json`. Games can move it at runtime
+/// (a bed, a checkpoint): [`respawn_system`] reads it at each death.
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct PlayerSpawnPoint(pub Vec3);
+
+impl Default for PlayerSpawnPoint {
+    fn default() -> Self {
+        Self(Vec3::new(0.0, 30.0, 0.0))
+    }
 }
 
-impl Default for PlayerHealth {
+/// Multipliers the game applies to the player, for example from its own
+/// effects. The framework reads them and never writes them; all are `1.0`
+/// by default, and a missing resource means `1.0` too.
+///
+/// - `speed`: horizontal movement speed in [`PlayerMode::Grounded`].
+/// - `jump`: the jump impulse.
+/// - `gravity`: the gravity of [`PlayerMode::Grounded`].
+/// - `mining_speed`: the tool speed `hotbar_to_tool_system` publishes
+///   (feature `items`).
+/// - `damage_taken`: every [`PlayerDamaged`] amount before it is taken from
+///   the health (`0.5` halves damage, `0.0` ignores it; negative counts as
+///   `0.0`).
+///
+/// Regeneration, poison and any other change of the health over time are
+/// game systems that change the health stat.
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct PlayerModifiers {
+    /// Horizontal movement speed multiplier.
+    pub speed: f32,
+    /// Jump impulse multiplier.
+    pub jump: f32,
+    /// Gravity multiplier.
+    pub gravity: f32,
+    /// Mining (tool) speed multiplier.
+    pub mining_speed: f32,
+    /// Incoming damage multiplier.
+    pub damage_taken: f32,
+}
+
+impl Default for PlayerModifiers {
     fn default() -> Self {
         Self {
-            health: 20.0,
-            max_health: 20.0,
-            spawn_position: Vec3::new(0.0, 30.0, 0.0),
-            fall_safe_speed: 10.0,
+            speed: 1.0,
+            jump: 1.0,
+            gravity: 1.0,
+            mining_speed: 1.0,
+            damage_taken: 1.0,
         }
     }
+}
+
+/// Maximum (and starting) health of the stat [`PlayerPlugin`] registers when
+/// the game defines none.
+pub const DEFAULT_MAX_HEALTH: f32 = 20.0;
+
+/// The health stat [`PlayerPlugin`] registers when the game has not: bounds
+/// `0..=`[`DEFAULT_MAX_HEALTH`], starting full.
+pub fn default_health_stat(id: impl Into<StatId>) -> StatDefinition {
+    StatDefinition::new(id, DEFAULT_MAX_HEALTH)
+        .named("Health")
+        .bounds(0.0, DEFAULT_MAX_HEALTH)
+}
+
+/// Registers [`default_health_stat`] under `id` unless `registry` already has
+/// a stat with that id.
+fn ensure_health_stat(registry: &mut StatRegistry, id: &StatId) {
+    if !registry.contains_id(id.as_str()) {
+        registry.insert_or_replace(default_health_stat(id.clone()));
+    }
+}
+
+fn ensure_health_stat_system(mut registry: ResMut<StatRegistry>, config: Res<PlayerConfig>) {
+    ensure_health_stat(&mut registry, &config.health_stat);
 }
 
 // ─── PlayerCrouching resource ─────────────────────────────────────────────────
@@ -562,7 +604,11 @@ pub(crate) const SNAP_EPS_ON: f32 = 1e-3;
 /// | `sensitivity` | `1.0`    |
 /// | `roll_speed`  | `1.5`    |
 /// | `velocity`    | `ZERO`   |
+///
+/// A player always has a [`StatSet`] (a required component): its health is
+/// the stat [`PlayerConfig::health_stat`].
 #[derive(Component, Debug, Clone)]
+#[require(StatSet)]
 pub struct Player {
     /// Maximum flight speed in world units per second. Clamped implicitly by
     /// the lerp target: actual speed never exceeds this value regardless of
@@ -755,6 +801,13 @@ pub struct PlayerConfig {
     /// Easing curve for snap-roll animations.
     /// Copied into [`Player::snap_roll_easing`] on spawn.
     pub snap_roll_easing: SnapRollEasing,
+    /// Id of the stat in the player's [`StatSet`] that is its health.
+    /// [`PlayerPlugin`] registers [`default_health_stat`] under it when the
+    /// game has not registered one. **Default: `"health"`.**
+    pub health_stat: StatId,
+    /// Landing speed (units per second) below which a fall deals no damage;
+    /// above it each unit per second deals 2 points. **Default: `10.0`.**
+    pub fall_safe_speed: f32,
 }
 
 impl Default for PlayerConfig {
@@ -769,6 +822,8 @@ impl Default for PlayerConfig {
             mode: PlayerMode::default(),
             snap_roll_duration_secs: 0.5,
             snap_roll_easing: SnapRollEasing::EaseOutCubic,
+            health_stat: StatId::new("health"),
+            fall_safe_speed: 10.0,
         }
     }
 }
@@ -791,7 +846,7 @@ pub fn spawn_player(
     mut commands: Commands,
     config: Res<PlayerConfig>,
     existing: Query<(), With<Player>>,
-    mut health: ResMut<PlayerHealth>,
+    spawn_point: Option<ResMut<PlayerSpawnPoint>>,
     viewer: Option<ResMut<ViewerPosition>>,
 ) {
     if !existing.is_empty() {
@@ -804,8 +859,10 @@ pub fn spawn_player(
         viewer.position = config.spawn_position;
     }
 
-    // Sync spawn_position with the configured spawn so respawn lands in the right place.
-    health.spawn_position = config.spawn_position;
+    // Sync the spawn point with the configured spawn so respawn lands in the right place.
+    if let Some(mut spawn_point) = spawn_point {
+        spawn_point.0 = config.spawn_position;
+    }
 
     let spawn = config.spawn_position;
     let look_at = config.look_at;
@@ -1316,7 +1373,7 @@ pub fn player_move<V: VoxelType>(
     manager: Res<ChunkManager>,
     chunks: Query<&Chunk<V>>,
     mut crouch_res: ResMut<PlayerCrouching>,
-    applied: Option<Res<effects::AppliedEffectModifiers>>,
+    modifiers: Option<Res<PlayerModifiers>>,
     windows: Query<(&Window, &CursorOptions), With<PrimaryWindow>>,
     movement: Option<Res<PlayerMovementConfig>>,
 ) {
@@ -1429,7 +1486,8 @@ pub fn player_move<V: VoxelType>(
                 .map(|v| v.movement_modifier())
                 .unwrap_or_default();
 
-            let effect_speed = applied.as_deref().map(|a| a.0.speed_mult).unwrap_or(1.0);
+            let game = modifiers.as_deref().copied().unwrap_or_default();
+            let effect_speed = game.speed;
             let h_target = if h_dir != Vec3::ZERO {
                 h_dir.normalize() * player.speed * speed_mult * modifier.speed_mult * effect_speed
             } else {
@@ -1459,12 +1517,11 @@ pub fn player_move<V: VoxelType>(
 
             // Jump impulse (only when on the ground; disabled while crouching).
             if keys.just_pressed(KeyCode::Space) && player.on_ground && !crouching {
-                let effect_jump = applied.as_deref().map(|a| a.0.jump_mult).unwrap_or(1.0);
-                player.vertical_velocity = jump_speed * modifier.jump_mult * effect_jump;
+                player.vertical_velocity = jump_speed * modifier.jump_mult * game.jump;
             }
 
             // Apply gravity.
-            player.vertical_velocity -= gravity * modifier.gravity_mult * dt;
+            player.vertical_velocity -= gravity * modifier.gravity_mult * game.gravity * dt;
 
             // Water buoyancy: if the player's center voxel is transparent (e.g.
             // water), apply a gentle upward push each frame to make them float
@@ -1777,7 +1834,7 @@ pub fn player_input_active(windows: Query<(&Window, &CursorOptions), With<Primar
 /// [`health_system`].
 pub fn player_fall_damage(
     mut player_q: Query<&mut Player>,
-    health: Res<PlayerHealth>,
+    config: Option<Res<PlayerConfig>>,
     mut damaged_writer: MessageWriter<PlayerDamaged>,
 ) {
     let Ok(mut player) = player_q.single_mut() else {
@@ -1797,7 +1854,8 @@ pub fn player_fall_damage(
         return;
     }
 
-    let damage = (player.impact_speed - health.fall_safe_speed).max(0.0) * 2.0;
+    let safe_speed = config.as_deref().map_or(10.0, |c| c.fall_safe_speed);
+    let damage = (player.impact_speed - safe_speed).max(0.0) * 2.0;
     player.impact_speed = 0.0;
 
     if damage <= 0.0 {
@@ -1809,40 +1867,69 @@ pub fn player_fall_damage(
     damaged_writer.write(PlayerDamaged { amount: damage });
 }
 
-/// Processes incoming damage messages and runs the death check.
+/// Processes incoming damage messages and runs the death check, on the
+/// player's health stat ([`PlayerConfig::health_stat`] in its [`StatSet`]).
 ///
-/// When health is at zero, from the damage read here or because a game system
-/// set it, a [`PlayerDied`] message is sent and health is restored.
-/// [`respawn_system`] does the rest of the respawn.
+/// Each [`PlayerDamaged`] amount, times [`PlayerModifiers::damage_taken`], is
+/// drained from the stat and reported with [`StatChanged`]. When the health
+/// is at the stat's minimum, from that damage or because a game system set
+/// it, a [`PlayerDied`] message is sent and the health is filled to the
+/// stat's maximum. [`respawn_system`] does the rest of the respawn.
 ///
-/// Regen and poison are handled exclusively by
-/// [`apply_health_effects`](crate::player::effects::apply_health_effects)
-/// inside [`StatusEffectsPlugin`](crate::player::effects::StatusEffectsPlugin).
-/// This system only reads [`AppliedEffectModifiers`](crate::player::effects::AppliedEffectModifiers) to apply damage resistance
-/// to incoming [`PlayerDamaged`] events. `AppliedEffectModifiers` is optional —
-/// the system degrades gracefully when no `StatusEffectsPlugin` is registered.
+/// The framework never changes the health over time: regeneration and poison
+/// are game systems. Without a player entity or the stat definition the
+/// damage messages are dropped.
 ///
 /// Run this system **every frame**, regardless of pause state.
 pub fn health_system(
-    applied: Option<Res<effects::AppliedEffectModifiers>>,
-    mut health: ResMut<PlayerHealth>,
+    modifiers: Option<Res<PlayerModifiers>>,
+    config: Option<Res<PlayerConfig>>,
+    registry: Option<Res<StatRegistry>>,
+    mut players: Query<&mut StatSet, With<Player>>,
     mut damaged_reader: bevy::ecs::message::MessageReader<PlayerDamaged>,
+    mut changed: MessageWriter<StatChanged>,
     mut died_writer: MessageWriter<PlayerDied>,
 ) {
-    // Process every pending damage event, reduced by damage resistance.
+    let default_id;
+    let id = match config.as_deref() {
+        Some(config) => &config.health_stat,
+        None => {
+            default_id = StatId::new("health");
+            &default_id
+        }
+    };
+    let (Some(registry), Ok(mut stats)) = (registry, players.single_mut()) else {
+        damaged_reader.clear();
+        return;
+    };
+    let Ok(definition) = registry.require(id.as_str()) else {
+        damaged_reader.clear();
+        return;
+    };
+
+    let damage_taken = modifiers
+        .as_deref()
+        .map_or(1.0, |m| m.damage_taken.max(0.0));
     for event in damaged_reader.read() {
-        let resistance = applied
-            .as_ref()
-            .map(|a| a.0.damage_resistance)
-            .unwrap_or(0.0);
-        let actual = event.amount * (1.0 - resistance.clamp(0.0, 1.0));
-        health.health = (health.health - actual).max(0.0);
+        let _ = crate::stats::drain_stat(
+            id.as_str(),
+            event.amount * damage_taken,
+            &registry,
+            &mut stats,
+            &mut changed,
+        );
     }
 
     // Death check. Health is restored here so the check fires once per death;
     // the move to the spawn point is done by `respawn_system`.
-    if health.health <= 0.0 {
-        health.health = health.max_health;
+    if stats.is_min(id.as_str(), &registry).unwrap_or(false) {
+        let _ = crate::stats::set_stat(
+            id.as_str(),
+            definition.max_value(),
+            &registry,
+            &mut stats,
+            &mut changed,
+        );
         died_writer.write(PlayerDied);
     }
 }
@@ -1851,8 +1938,8 @@ pub fn health_system(
 ///
 /// For a frame with at least one [`PlayerDied`] message, whoever sent it:
 ///
-/// 1. [`PlayerHealth::health`] becomes `max_health`.
-/// 2. The [`Player`] entity moves to [`PlayerHealth::spawn_position`] and
+/// 1. The player's health stat is filled to its maximum.
+/// 2. The [`Player`] entity moves to [`PlayerSpawnPoint`] and
 ///    comes to rest. Its orientation is kept. Gravity stays suppressed until
 ///    the terrain under the spawn point is loaded, and the next landing deals
 ///    no fall damage.
@@ -1865,14 +1952,15 @@ pub fn health_system(
 /// is open.
 ///
 /// Every parameter except the death messages is optional, for an app that
-/// composes the player systems by hand. Without [`PlayerHealth`] the spawn
+/// composes the player systems by hand. Without [`PlayerSpawnPoint`] the spawn
 /// point is [`PlayerConfig::spawn_position`], and without both, the origin.
 /// Without a [`Player`] entity only the viewer moves, and its previous
 /// position is reported as the place of death.
 pub fn respawn_system(
     mut died_reader: bevy::ecs::message::MessageReader<PlayerDied>,
-    mut player_q: Query<(&mut Player, &mut Transform)>,
-    health: Option<ResMut<PlayerHealth>>,
+    mut player_q: Query<(&mut Player, &mut Transform, &mut StatSet)>,
+    spawn_point: Option<Res<PlayerSpawnPoint>>,
+    registry: Option<Res<StatRegistry>>,
     config: Option<Res<PlayerConfig>>,
     viewer: Option<ResMut<ViewerPosition>>,
     respawned: Option<ResMut<Messages<PlayerRespawned>>>,
@@ -1883,17 +1971,20 @@ pub fn respawn_system(
         return;
     }
 
-    let respawn_at = match (&health, &config) {
-        (Some(health), _) => health.spawn_position,
+    let respawn_at = match (&spawn_point, &config) {
+        (Some(spawn_point), _) => spawn_point.0,
         (None, Some(config)) => config.spawn_position,
         (None, None) => Vec3::ZERO,
     };
-    if let Some(mut health) = health {
-        health.health = health.max_health;
-    }
 
     let mut died_at = viewer.as_ref().map(|viewer| viewer.position);
-    if let Ok((mut player, mut transform)) = player_q.single_mut() {
+    if let Ok((mut player, mut transform, mut stats)) = player_q.single_mut() {
+        let id = config
+            .as_deref()
+            .map_or("health", |config| config.health_stat.as_str());
+        if let Some(definition) = registry.as_deref().and_then(|r| r.get(id)) {
+            let _ = stats.set(id, definition.max_value(), registry.as_deref().unwrap());
+        }
         died_at = Some(transform.translation);
         transform.translation = respawn_at;
         // The player must not keep the momentum it died with.
@@ -2073,38 +2164,38 @@ pub fn player_footstep_system<V: VoxelType>(
 // ─── Spawn persistence ────────────────────────────────────────────────────────
 
 /// Startup system that applies a persisted spawn position to [`PlayerConfig`]
-/// and [`PlayerHealth`] before the player entity is spawned.
+/// and [`PlayerSpawnPoint`] before the player entity is spawned.
 ///
 /// Reads the world data directory from [`WorldDataDir`] (set by
 /// [`PlayerPlugin::with_world`]).  Silent no-op if `player_data.json` does not
 /// exist.
 fn load_spawn_on_startup(
     mut config: ResMut<PlayerConfig>,
-    mut health: ResMut<PlayerHealth>,
+    mut spawn_point: ResMut<PlayerSpawnPoint>,
     world_data_dir: Res<WorldDataDir>,
 ) {
     let data_dir = world_data_dir.as_str();
     if let Some(pos) = persistence::load_spawn_position(data_dir) {
         config.spawn_position = pos;
-        health.spawn_position = pos;
+        spawn_point.0 = pos;
     } else {
         // First run: persist the configured default so subsequent runs reload it.
         persistence::save_spawn_position(config.spawn_position, data_dir);
     }
 }
 
-/// System that saves [`PlayerHealth::spawn_position`] to disk on [`AppExit`].
+/// System that saves [`PlayerSpawnPoint`] to disk on [`AppExit`].
 ///
 /// This preserves a custom spawn set at runtime (e.g. sleeping in a bed)
 /// across sessions.  The [`PlayerConfig::spawn_position`] default is used as
 /// fallback when no file exists.
 fn save_spawn_on_exit(
-    health: Res<PlayerHealth>,
+    spawn_point: Res<PlayerSpawnPoint>,
     world_data_dir: Res<WorldDataDir>,
     mut exit_reader: bevy::ecs::message::MessageReader<AppExit>,
 ) {
     for _ in exit_reader.read() {
-        persistence::save_spawn_position(health.spawn_position, world_data_dir.as_str());
+        persistence::save_spawn_position(spawn_point.0, world_data_dir.as_str());
     }
 }
 
@@ -2301,7 +2392,17 @@ impl<V: VoxelType> Plugin for PlayerPlugin<V> {
         };
         app.insert_resource(WorldDataDir::for_world(name));
         app.init_resource::<PlayerConfig>();
-        app.init_resource::<PlayerHealth>();
+        app.init_resource::<PlayerSpawnPoint>();
+        app.init_resource::<PlayerModifiers>();
+        app.init_resource::<StatRegistry>();
+        app.add_message::<StatChanged>();
+        // The health stat of the config present now; `Startup` does it again
+        // for a config inserted after the plugin.
+        let health_stat = app.world().resource::<PlayerConfig>().health_stat.clone();
+        ensure_health_stat(
+            &mut app.world_mut().resource_mut::<StatRegistry>(),
+            &health_stat,
+        );
         app.init_resource::<PlayerCrouching>();
         app.add_message::<PlayerDamaged>();
         app.add_message::<PlayerDied>();
@@ -2312,7 +2413,15 @@ impl<V: VoxelType> Plugin for PlayerPlugin<V> {
         // but this plugin must also run in an app without audio.
         app.add_message::<SfxRequest>();
         app.init_resource::<CameraResponseConfig>();
-        app.add_systems(Startup, (load_spawn_on_startup, spawn_player).chain());
+        app.add_systems(
+            Startup,
+            (
+                ensure_health_stat_system,
+                load_spawn_on_startup,
+                spawn_player,
+            )
+                .chain(),
+        );
         app.add_systems(
             Update,
             (
@@ -3390,7 +3499,6 @@ mod tests {
         use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
         let mut app = App::new();
         app.init_resource::<PlayerConfig>()
-            .init_resource::<PlayerHealth>()
             .add_systems(Startup, spawn_player);
         let window = app
             .world_mut()
@@ -3410,7 +3518,6 @@ mod tests {
             spawn_position: spawn,
             ..default()
         })
-        .init_resource::<PlayerHealth>()
         .init_resource::<ViewerPosition>()
         .add_systems(Startup, spawn_player);
 
@@ -3423,7 +3530,6 @@ mod tests {
     fn spawn_player_works_without_a_viewer_position() {
         let mut app = App::new();
         app.init_resource::<PlayerConfig>()
-            .init_resource::<PlayerHealth>()
             .add_systems(Startup, spawn_player);
 
         app.update();
@@ -3447,13 +3553,43 @@ mod tests {
         (app, player)
     }
 
+    fn health(app: &App, player: Entity) -> f32 {
+        let registry = app.world().resource::<crate::stats::StatRegistry>();
+        app.world()
+            .get::<crate::stats::StatSet>(player)
+            .unwrap()
+            .get("health", registry)
+            .unwrap()
+    }
+
+    fn max_health(app: &App) -> f32 {
+        app.world()
+            .resource::<crate::stats::StatRegistry>()
+            .require("health")
+            .unwrap()
+            .max_value()
+    }
+
+    fn set_health(app: &mut App, player: Entity, value: f32) {
+        app.world_mut()
+            .resource_scope(|world, registry: Mut<crate::stats::StatRegistry>| {
+                world
+                    .get_mut::<crate::stats::StatSet>(player)
+                    .unwrap()
+                    .set("health", value, &registry)
+                    .unwrap();
+            });
+    }
+
+    fn spawn_point(app: &App) -> Vec3 {
+        app.world().resource::<PlayerSpawnPoint>().0
+    }
+
     #[test]
     fn a_death_by_damage_brings_the_player_to_the_spawn_point_at_rest() {
         let spawn = Vec3::new(40.0, 12.0, -8.0);
         let (mut app, player) = plugin_app_with_player(Vec3::new(900.0, -70.0, 300.0));
-        app.world_mut()
-            .resource_mut::<PlayerHealth>()
-            .spawn_position = spawn;
+        app.insert_resource(PlayerSpawnPoint(spawn));
         app.world_mut().get_mut::<Player>(player).unwrap().velocity = Vec3::new(6.0, 0.0, -2.0);
         app.world_mut()
             .write_message(PlayerDamaged { amount: 1000.0 });
@@ -3465,8 +3601,7 @@ mod tests {
         assert_eq!(world.get::<Transform>(player).unwrap().translation, spawn);
         assert_eq!(world.get::<Player>(player).unwrap().velocity, Vec3::ZERO);
         assert_eq!(world.resource::<ViewerPosition>().position, spawn);
-        let health = world.resource::<PlayerHealth>();
-        assert_eq!(health.health, health.max_health);
+        assert_eq!(health(&app, player), max_health(&app));
     }
 
     fn respawns(app: &mut App) -> Vec<PlayerRespawned> {
@@ -3480,7 +3615,7 @@ mod tests {
     fn a_death_reports_where_the_player_died() {
         let died_at = Vec3::new(900.0, -70.0, 300.0);
         let (mut app, _) = plugin_app_with_player(died_at);
-        let spawn = app.world().resource::<PlayerHealth>().spawn_position;
+        let spawn = spawn_point(&app);
         app.world_mut()
             .write_message(PlayerDamaged { amount: 1000.0 });
 
@@ -3498,23 +3633,22 @@ mod tests {
     #[test]
     fn a_death_sent_by_the_game_respawns_the_player() {
         let (mut app, player) = plugin_app_with_player(Vec3::new(0.0, 0.0, 500.0));
-        let spawn = app.world().resource::<PlayerHealth>().spawn_position;
-        app.world_mut().resource_mut::<PlayerHealth>().health = 3.0;
+        let spawn = spawn_point(&app);
+        set_health(&mut app, player, 3.0);
         app.world_mut().write_message(PlayerDied);
 
         app.world_mut().run_schedule(Update);
 
         let world = app.world();
         assert_eq!(world.get::<Transform>(player).unwrap().translation, spawn);
-        let health = world.resource::<PlayerHealth>();
-        assert_eq!(health.health, health.max_health);
+        assert_eq!(health(&app, player), max_health(&app));
     }
 
     #[test]
     fn health_set_to_zero_by_the_game_respawns_the_player() {
         let (mut app, player) = plugin_app_with_player(Vec3::new(0.0, 0.0, 500.0));
-        let spawn = app.world().resource::<PlayerHealth>().spawn_position;
-        app.world_mut().resource_mut::<PlayerHealth>().health = 0.0;
+        let spawn = spawn_point(&app);
+        set_health(&mut app, player, 0.0);
 
         app.world_mut().run_schedule(Update);
 
@@ -3548,9 +3682,7 @@ mod tests {
         let checkpoint = Vec3::new(-250.0, 64.0, 75.0);
         let (mut app, player) = plugin_app_with_player(Vec3::new(0.0, 0.0, 500.0));
         // `PlayerConfig::spawn_position` keeps its default.
-        app.world_mut()
-            .resource_mut::<PlayerHealth>()
-            .spawn_position = checkpoint;
+        app.insert_resource(PlayerSpawnPoint(checkpoint));
         app.world_mut().write_message(PlayerDied);
 
         app.world_mut().run_schedule(Update);
@@ -3594,7 +3726,7 @@ mod tests {
     #[test]
     fn a_death_while_paused_does_not_wait_for_the_menu() {
         let (mut app, player) = plugin_app_with_player(Vec3::new(0.0, 0.0, 500.0));
-        let spawn = app.world().resource::<PlayerHealth>().spawn_position;
+        let spawn = spawn_point(&app);
         app.insert_resource(State::new(crate::ui::PauseMenuState::Paused));
         app.world_mut()
             .write_message(PlayerDamaged { amount: 1000.0 });
@@ -3611,7 +3743,7 @@ mod tests {
     fn a_lethal_fall_reports_the_place_of_the_fall_and_respawns_once() {
         let landed_at = Vec3::new(5.0, 2.0, 5.0);
         let (mut app, player) = plugin_app_with_player(landed_at);
-        let spawn = app.world().resource::<PlayerHealth>().spawn_position;
+        let spawn = spawn_point(&app);
         {
             let mut p = app.world_mut().get_mut::<Player>(player).unwrap();
             p.spawn_immune = false;
@@ -3747,10 +3879,10 @@ mod tests {
     #[test]
     fn a_fall_takes_its_damage_once() {
         let (mut app, player) = plugin_app_with_player(Vec3::ZERO);
-        let (max, safe) = {
-            let health = app.world().resource::<PlayerHealth>();
-            (health.max_health, health.fall_safe_speed)
-        };
+        let (max, safe) = (
+            max_health(&app),
+            app.world().resource::<PlayerConfig>().fall_safe_speed,
+        );
         {
             let mut p = app.world_mut().get_mut::<Player>(player).unwrap();
             p.spawn_immune = false;
@@ -3762,7 +3894,7 @@ mod tests {
         schedule.add_systems((player_fall_damage, health_system, respawn_system).chain());
         schedule.run(app.world_mut());
 
-        assert_eq!(app.world().resource::<PlayerHealth>().health, max - 4.0);
+        assert_eq!(health(&app, player), max - 4.0);
         let damaged: Vec<PlayerDamaged> = app
             .world_mut()
             .resource_mut::<Messages<PlayerDamaged>>()
@@ -3773,56 +3905,29 @@ mod tests {
     }
 
     #[test]
-    fn damage_resistance_reduces_fall_damage() {
-        use effects::{
-            ActiveEffects, AppliedEffectModifiers, EffectModifiers, StatusEffect,
-            update_applied_modifiers,
-        };
-
-        #[derive(Clone, PartialEq)]
-        struct Resistance;
-        impl StatusEffect for Resistance {
-            fn name(&self) -> &'static str {
-                "Resistance"
-            }
-            fn modifiers(&self, _amplifier: u8) -> EffectModifiers {
-                EffectModifiers {
-                    damage_resistance: 0.5,
-                    ..Default::default()
-                }
-            }
-        }
-
+    fn damage_taken_scales_fall_damage() {
         let (mut app, player) = plugin_app_with_player(Vec3::ZERO);
-        let (max, safe) = {
-            let health = app.world().resource::<PlayerHealth>();
-            (health.max_health, health.fall_safe_speed)
-        };
-        let mut active = ActiveEffects::<Resistance>::default();
-        active.apply(Resistance, 0, 30.0);
-        app.insert_resource(active)
-            .init_resource::<AppliedEffectModifiers>();
+        let (max, safe) = (
+            max_health(&app),
+            app.world().resource::<PlayerConfig>().fall_safe_speed,
+        );
+        app.insert_resource(PlayerModifiers {
+            damage_taken: 0.5,
+            ..default()
+        });
         {
             let mut p = app.world_mut().get_mut::<Player>(player).unwrap();
             p.spawn_immune = false;
-            // Four points over the safe speed: 8 points of damage before
-            // resistance, a hard landing that does not kill.
+            // Four points over the safe speed: 8 points of damage before the
+            // multiplier, a hard landing that does not kill.
             p.impact_speed = safe + 4.0;
         }
 
         let mut schedule = Schedule::default();
-        schedule.add_systems(
-            (
-                update_applied_modifiers::<Resistance>,
-                player_fall_damage,
-                health_system,
-                respawn_system,
-            )
-                .chain(),
-        );
+        schedule.add_systems((player_fall_damage, health_system, respawn_system).chain());
         schedule.run(app.world_mut());
 
-        // The message carries the full damage; resistance halves what is
+        // The message carries the full damage; the multiplier halves what is
         // taken from the health.
         let damaged: Vec<PlayerDamaged> = app
             .world_mut()
@@ -3831,7 +3936,70 @@ mod tests {
             .collect();
         assert_eq!(damaged.len(), 1);
         assert_eq!(damaged[0].amount, 8.0);
-        assert_eq!(app.world().resource::<PlayerHealth>().health, max - 4.0);
+        assert_eq!(health(&app, player), max - 4.0);
+        let changed: Vec<crate::stats::StatChanged> = app
+            .world_mut()
+            .resource_mut::<Messages<crate::stats::StatChanged>>()
+            .drain()
+            .collect();
+        assert_eq!(changed.len(), 1);
+        assert_eq!((changed[0].previous, changed[0].current), (max, max - 4.0));
+    }
+
+    #[test]
+    fn the_player_has_a_default_health_stat_of_twenty() {
+        let (app, player) = plugin_app_with_player(Vec3::ZERO);
+        assert_eq!(health(&app, player), 20.0);
+        assert_eq!(max_health(&app), 20.0);
+    }
+
+    #[test]
+    fn a_health_stat_defined_by_the_game_is_kept() {
+        let mut app = App::new();
+        let mut registry = crate::stats::StatRegistry::default();
+        registry
+            .register(crate::stats::StatDefinition::new("health", 40.0).bounds(0.0, 40.0))
+            .unwrap();
+        app.insert_resource(registry)
+            .add_plugins(MinimalPlugins)
+            .add_plugins(bevy::input::InputPlugin)
+            .add_plugins(crate::world::WorldPlugin)
+            .add_plugins(PlayerPlugin::<crate::voxel::DefaultVoxel>::new());
+        let player = app
+            .world_mut()
+            .spawn((Player::default(), Transform::default()))
+            .id();
+        app.world_mut().write_message(PlayerDamaged { amount: 5.0 });
+
+        app.world_mut().run_schedule(Update);
+
+        assert_eq!(max_health(&app), 40.0);
+        assert_eq!(health(&app, player), 35.0);
+    }
+
+    #[test]
+    fn the_health_stat_id_comes_from_the_config() {
+        let mut app = App::new();
+        app.insert_resource(PlayerConfig {
+            health_stat: crate::stats::StatId::new("hull"),
+            ..default()
+        })
+        .add_plugins(MinimalPlugins)
+        .add_plugins(bevy::input::InputPlugin)
+        .add_plugins(crate::world::WorldPlugin)
+        .add_plugins(PlayerPlugin::<crate::voxel::DefaultVoxel>::new());
+        let player = app
+            .world_mut()
+            .spawn((Player::default(), Transform::default()))
+            .id();
+        app.world_mut().write_message(PlayerDamaged { amount: 3.0 });
+
+        app.world_mut().run_schedule(Update);
+
+        let registry = app.world().resource::<crate::stats::StatRegistry>();
+        let stats = app.world().get::<crate::stats::StatSet>(player).unwrap();
+        assert_eq!(stats.get("hull", registry).unwrap(), 17.0);
+        assert!(!registry.contains_id("health"));
     }
 
     #[test]

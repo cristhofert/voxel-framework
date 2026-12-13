@@ -36,7 +36,6 @@ use crate::mesh::MeshPlugin;
 use crate::mobs::{MobPlugin, MobSpawnerPlugin};
 use crate::particles::AmbientParticlesPlugin;
 use crate::player::PlayerPlugin;
-use crate::player::effects::{StatusEffect, StatusEffectsPlugin};
 use crate::render::RenderPlugin;
 use crate::settings::SettingsPlugin;
 use crate::skybox::SkyboxPlugin;
@@ -170,9 +169,6 @@ impl<V: VoxelType> GameplayPlugin for MobPlugin<V> {}
 impl<V: VoxelType> VoxelFrameworkPlugin for MobSpawnerPlugin<V> {}
 #[cfg(feature = "mobs")]
 impl<V: VoxelType> GameplayPlugin for MobSpawnerPlugin<V> {}
-
-impl<E: StatusEffect> VoxelFrameworkPlugin for StatusEffectsPlugin<E> {}
-impl<E: StatusEffect> GameplayPlugin for StatusEffectsPlugin<E> {}
 
 impl VoxelFrameworkPlugin for FragmentPlugin {}
 impl DefaultImplementationPlugin for FragmentPlugin {}
