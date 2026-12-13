@@ -50,7 +50,7 @@ use bevy::prelude::{App, Plugin, Resource};
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "items")]
-use crate::items::{DefaultItem, DropTable, DropTableEntry, ItemType};
+use crate::items::{DefaultItem, ItemType};
 use crate::voxel::{DefaultVoxel, VoxelType};
 
 /// Stable identifier for author-defined content.
@@ -1190,10 +1190,22 @@ impl<I: ItemType> BlockDropDefinition<I> {
         &self.attributes
     }
 
-    /// Converts this author-defined drop into the runtime drop-table entry used
-    /// by [`crate::items::DropsPlugin`].
-    pub fn to_drop_table_entry(&self) -> DropTableEntry<I> {
-        DropTableEntry::with_chance(self.item, self.count.min, self.count.max, self.chance)
+    /// Rolls this drop: `None` when the chance roll fails or the count is
+    /// zero. The same `seed` and `salt` always give the same result.
+    fn roll(&self, seed: u64, salt: u64) -> Option<(I, u32)> {
+        if self.item.is_empty() || self.count.max == 0 || self.chance <= 0.0 {
+            return None;
+        }
+        if unit_interval(seed, salt) > self.chance {
+            return None;
+        }
+        let count = if self.count.min == self.count.max {
+            self.count.min
+        } else {
+            let range = (self.count.max - self.count.min + 1) as u64;
+            self.count.min + (lcg(seed, salt.wrapping_add(1)) % range) as u32
+        };
+        (count > 0).then_some((self.item, count))
     }
 
     fn snapshot(&self, block_id: &ContentId) -> BlockDropContentSnapshot {
@@ -1238,7 +1250,23 @@ impl<I: ItemType + fmt::Debug> fmt::Display for BlockDropRegistryError<I> {
 #[cfg(feature = "items")]
 impl<I: ItemType + fmt::Debug> std::error::Error for BlockDropRegistryError<I> {}
 
+#[cfg(feature = "items")]
+fn lcg(seed: u64, salt: u64) -> u64 {
+    seed.wrapping_add(salt.wrapping_mul(0x9E37_79B9_7F4A_7C15))
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407)
+}
+
+#[cfg(feature = "items")]
+fn unit_interval(seed: u64, salt: u64) -> f32 {
+    let value = lcg(seed, salt) >> 40;
+    value as f32 / ((1u64 << 24) - 1) as f32
+}
+
 /// Registry that associates block content ids with author-defined item drops.
+///
+/// [`crate::items::DropsPlugin`] reads it when a voxel breaks; see
+/// [`BlockDropRegistry::drops_for_voxel`].
 #[cfg(feature = "items")]
 #[derive(Debug, Clone, Resource)]
 pub struct BlockDropRegistry<I: ItemType> {
@@ -1308,6 +1336,44 @@ impl<I: ItemType> BlockDropRegistry<I> {
         drops
     }
 
+    /// Makes `drops` the only drops of `block_id`. An empty list leaves the
+    /// block without drops.
+    pub fn replace_drops(
+        &mut self,
+        block_id: impl Into<ContentId>,
+        drops: impl IntoIterator<Item = BlockDropDefinition<I>>,
+    ) {
+        let block_id = block_id.into();
+        let drops: Vec<_> = drops.into_iter().collect();
+        if drops.is_empty() {
+            self.drops_by_block_id.remove(&block_id);
+        } else {
+            self.drops_by_block_id.insert(block_id, drops);
+        }
+    }
+
+    /// Rolls the drops of a broken `voxel`: its block is looked up in
+    /// `blocks`, then each drop of that block, in registration order, rolls
+    /// its chance and its count from `seed`. The same registry, voxel and
+    /// seed always give the same drops.
+    ///
+    /// A voxel without a block definition, or a block without drops, drops
+    /// nothing; there is no fallback from voxel bytes to item bytes.
+    /// [`crate::items::DropsPlugin`] calls this with a seed from the broken
+    /// voxel's world position.
+    pub fn drops_for_voxel<V: VoxelType>(
+        &self,
+        voxel: V,
+        blocks: &BlockRegistry<V>,
+        seed: u64,
+    ) -> Vec<(I, u32)> {
+        self.get_for_voxel(voxel, blocks)
+            .iter()
+            .enumerate()
+            .filter_map(|(index, drop)| drop.roll(seed, index as u64))
+            .collect()
+    }
+
     /// Returns all drops registered for a voxel value by first resolving it
     /// through a [`BlockRegistry`].
     pub fn get_for_voxel<V: VoxelType>(
@@ -1347,47 +1413,6 @@ impl<I: ItemType> BlockDropRegistry<I> {
                     });
                 }
             }
-        }
-        Ok(())
-    }
-
-    /// Builds a runtime [`DropTable`] from author-defined block-drop content.
-    ///
-    /// The registry is keyed by author-facing block ids. The runtime drop
-    /// pipeline is keyed by voxel bytes, so this method resolves each block id
-    /// through the provided [`BlockRegistry`] and writes the corresponding
-    /// voxel-byte entries into a fresh [`DropTable`].
-    pub fn to_drop_table<V: VoxelType>(
-        &self,
-        blocks: &BlockRegistry<V>,
-    ) -> Result<DropTable<I>, BlockDropRegistryError<I>> {
-        let mut table = DropTable::new();
-        self.apply_to_drop_table(blocks, &mut table)?;
-        Ok(table)
-    }
-
-    /// Applies author-defined block drops to an existing runtime [`DropTable`].
-    ///
-    /// Entries for voxel bytes present in this registry are replaced, making
-    /// the operation idempotent. Entries for unrelated voxel bytes are left
-    /// untouched so game code can still mix hand-written runtime drops with
-    /// content-defined drops.
-    pub fn apply_to_drop_table<V: VoxelType>(
-        &self,
-        blocks: &BlockRegistry<V>,
-        table: &mut DropTable<I>,
-    ) -> Result<(), BlockDropRegistryError<I>> {
-        for (block_id, drops) in &self.drops_by_block_id {
-            let Some(block) = blocks.get(block_id.as_str()) else {
-                return Err(BlockDropRegistryError::UnknownBlockId {
-                    id: block_id.clone(),
-                });
-            };
-
-            table.replace_entries(
-                block.voxel().to_byte(),
-                drops.iter().map(BlockDropDefinition::to_drop_table_entry),
-            );
         }
         Ok(())
     }
@@ -1586,6 +1611,43 @@ impl DefaultItem {
         .into_iter()
         .map(|(id, item, level, speed)| ItemDefinition::new(id, item).tool(level, speed));
         plain.chain(tools).collect()
+    }
+
+    /// Drops of the terrain blocks of
+    /// [`crate::voxel::DefaultTerrainVoxel::block_definitions`]: each block
+    /// with an item of the same kind drops one of it. Grass, stone, leaves
+    /// and water drop nothing.
+    ///
+    /// Nothing registers them for you:
+    ///
+    /// ```rust
+    /// use bevy::prelude::*;
+    /// use voxel_framework::content::BlockDropRegistry;
+    /// use voxel_framework::items::DefaultItem;
+    ///
+    /// fn register(mut drops: ResMut<BlockDropRegistry<DefaultItem>>) {
+    ///     for (block_id, drop) in DefaultItem::terrain_block_drops() {
+    ///         drops.register_drop(block_id, drop);
+    ///     }
+    /// }
+    /// ```
+    pub fn terrain_block_drops() -> Vec<(ContentId, BlockDropDefinition<Self>)> {
+        [
+            ("dirt", Self::Dirt),
+            ("sand", Self::Sand),
+            ("wood", Self::Wood),
+            ("gravel", Self::Gravel),
+            ("snow", Self::Snow),
+            ("coal_ore", Self::CoalOre),
+            ("iron_ore", Self::IronOre),
+            ("cobblestone", Self::Cobblestone),
+            ("sandstone", Self::Sandstone),
+            ("planks", Self::Planks),
+            ("brick", Self::Brick),
+        ]
+        .into_iter()
+        .map(|(id, item)| (ContentId::from(id), BlockDropDefinition::fixed(item, 1)))
+        .collect()
     }
 }
 
@@ -2027,8 +2089,7 @@ mod tests {
     }
 
     #[cfg(feature = "items")]
-    #[test]
-    fn block_drop_registry_builds_runtime_drop_table() {
+    fn moon_regolith() -> BlockRegistry<DefaultTerrainVoxel> {
         let mut blocks = BlockRegistry::<DefaultTerrainVoxel>::default();
         blocks
             .register(BlockDefinition::new(
@@ -2036,7 +2097,13 @@ mod tests {
                 DefaultTerrainVoxel::Sand,
             ))
             .expect("block should register");
+        blocks
+    }
 
+    #[cfg(feature = "items")]
+    #[test]
+    fn drops_for_voxel_rolls_the_drops_of_its_block_in_order() {
+        let blocks = moon_regolith();
         let mut drops = BlockDropRegistry::<DefaultItem>::default();
         drops.register_drop(
             "moon_regolith",
@@ -2047,67 +2114,118 @@ mod tests {
             BlockDropDefinition::fixed(DefaultItem::Crystal, 1).with_chance(1.0),
         );
 
-        let table = drops
-            .to_drop_table(&blocks)
-            .expect("content drops should resolve through blocks");
-        let runtime_drops = table.get_drops(DefaultTerrainVoxel::Sand.to_byte(), 42);
-
-        assert_eq!(runtime_drops.len(), 2);
-        assert_eq!(runtime_drops[0].0, DefaultItem::Sand);
-        assert!((1..=3).contains(&runtime_drops[0].1));
-        assert_eq!(runtime_drops[1], (DefaultItem::Crystal, 1));
+        for seed in [0, 42, 12345] {
+            let rolled = drops.drops_for_voxel(DefaultTerrainVoxel::Sand, &blocks, seed);
+            assert_eq!(rolled.len(), 2);
+            assert_eq!(rolled[0].0, DefaultItem::Sand);
+            assert!((1..=3).contains(&rolled[0].1));
+            assert_eq!(rolled[1], (DefaultItem::Crystal, 1));
+            assert_eq!(
+                rolled,
+                drops.drops_for_voxel(DefaultTerrainVoxel::Sand, &blocks, seed),
+                "the same seed rolls the same drops"
+            );
+        }
     }
 
     #[cfg(feature = "items")]
     #[test]
-    fn block_drop_registry_applies_to_existing_drop_table_idempotently() {
-        let mut blocks = BlockRegistry::<DefaultTerrainVoxel>::default();
-        blocks
-            .register(BlockDefinition::new(
-                "moon_regolith",
-                DefaultTerrainVoxel::Sand,
-            ))
-            .expect("block should register");
+    fn a_voxel_without_a_block_or_without_drops_drops_nothing() {
+        let blocks = moon_regolith();
+        let drops = BlockDropRegistry::<DefaultItem>::default();
+        // Dirt has no block definition; its byte is also an item byte.
+        assert!(
+            drops
+                .drops_for_voxel(DefaultTerrainVoxel::Dirt, &blocks, 0)
+                .is_empty()
+        );
+        // Sand is a block, without drops.
+        assert!(
+            drops
+                .drops_for_voxel(DefaultTerrainVoxel::Sand, &blocks, 0)
+                .is_empty()
+        );
+    }
 
+    #[cfg(feature = "items")]
+    #[test]
+    fn a_drop_of_chance_zero_never_drops() {
+        let blocks = moon_regolith();
         let mut drops = BlockDropRegistry::<DefaultItem>::default();
         drops.register_drop(
             "moon_regolith",
-            BlockDropDefinition::fixed(DefaultItem::Sand, 1),
+            BlockDropDefinition::fixed(DefaultItem::Cobblestone, 1),
         );
-
-        let mut table = DropTable::<DefaultItem>::new();
-        table.register(1, DefaultItem::Dirt, 1, 1);
-
-        drops
-            .apply_to_drop_table(&blocks, &mut table)
-            .expect("first apply should resolve");
-        drops
-            .apply_to_drop_table(&blocks, &mut table)
-            .expect("second apply should replace rather than duplicate");
-
-        let runtime_drops = table.get_drops(DefaultTerrainVoxel::Sand.to_byte(), 0);
-        assert_eq!(runtime_drops, vec![(DefaultItem::Sand, 1)]);
-        assert_eq!(
-            table.get_drops(1, 0),
-            vec![(DefaultItem::Dirt, 1)],
-            "unrelated hand-written runtime drops should remain untouched"
+        drops.register_drop(
+            "moon_regolith",
+            BlockDropDefinition::fixed(DefaultItem::Coal, 1).with_chance(0.0),
         );
+        for seed in 0..64 {
+            assert_eq!(
+                drops.drops_for_voxel(DefaultTerrainVoxel::Sand, &blocks, seed),
+                vec![(DefaultItem::Cobblestone, 1)]
+            );
+        }
     }
 
     #[cfg(feature = "items")]
     #[test]
-    fn block_drop_registry_to_drop_table_reports_missing_blocks() {
-        let blocks = BlockRegistry::<DefaultTerrainVoxel>::default();
+    fn replace_drops_makes_them_the_only_drops_of_the_block() {
         let mut drops = BlockDropRegistry::<DefaultItem>::default();
-        drops.register_drop(
-            "missing_block",
-            BlockDropDefinition::fixed(DefaultItem::Sand, 1),
+        for (block_id, drop) in DefaultItem::terrain_block_drops() {
+            drops.register_drop(block_id, drop);
+        }
+        drops.replace_drops("wood", [BlockDropDefinition::fixed(DefaultItem::Log, 1)]);
+        let mut blocks = BlockRegistry::<DefaultTerrainVoxel>::default();
+        for definition in DefaultTerrainVoxel::block_definitions() {
+            blocks.insert_or_replace(definition);
+        }
+        assert_eq!(
+            drops.drops_for_voxel(DefaultTerrainVoxel::Wood, &blocks, 0),
+            vec![(DefaultItem::Log, 1)]
         );
 
-        assert!(matches!(
-            drops.to_drop_table(&blocks),
-            Err(BlockDropRegistryError::UnknownBlockId { .. })
-        ));
+        drops.replace_drops("wood", []);
+        assert!(
+            drops
+                .drops_for_voxel(DefaultTerrainVoxel::Wood, &blocks, 0)
+                .is_empty()
+        );
+        assert!(!drops.contains_block_id("wood"));
+    }
+
+    #[cfg(feature = "items")]
+    #[test]
+    fn built_in_terrain_drops_are_the_old_byte_identity() {
+        let mut blocks = BlockRegistry::<DefaultTerrainVoxel>::default();
+        for definition in DefaultTerrainVoxel::block_definitions() {
+            blocks.insert_or_replace(definition);
+        }
+        let mut drops = BlockDropRegistry::<DefaultItem>::default();
+        for (block_id, drop) in DefaultItem::terrain_block_drops() {
+            drops.register_drop(block_id, drop);
+        }
+        drops
+            .validate_blocks(&blocks)
+            .expect("every built-in drop names a built-in block");
+
+        for byte in 1..=255u8 {
+            let voxel = DefaultTerrainVoxel::from_byte(byte);
+            if voxel == DefaultTerrainVoxel::Air {
+                continue;
+            }
+            let identity = DefaultItem::from_byte(byte);
+            let expected = if identity.is_empty() {
+                Vec::new()
+            } else {
+                vec![(identity, 1)]
+            };
+            assert_eq!(
+                drops.drops_for_voxel(voxel, &blocks, 7),
+                expected,
+                "{voxel:?}"
+            );
+        }
     }
 
     #[cfg(feature = "items")]

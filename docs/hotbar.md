@@ -167,7 +167,7 @@ plugin writes that scale only while a pulse runs or ends.
 The pulse is disabled unless duration is finite and positive and scale is
 finite, positive and not 1; HotbarPickupPulse::is_enabled reports this.
 Disabling it at runtime returns pulsing slots to rest. It advances with Bevy's
-Time resource. DropsPlugin<I> writes ItemPickedUp<I> for you; a game that
+Time resource. DropsPlugin<V, I> writes ItemPickedUp<I> for you; a game that
 writes it itself should do so in Update, in the frame the container changes.
 The message has no slot index, so a pickup whose slot did not grow in that
 frame (for example because the game removed as much as was added) does not

@@ -13,9 +13,10 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::audio::SfxConfig;
-use crate::content::{BlockRegistry, DEFAULT_HARDNESS, DEFAULT_MINING_LEVEL, ItemRegistry};
+use crate::content::{
+    BlockDropRegistry, BlockRegistry, DEFAULT_HARDNESS, DEFAULT_MINING_LEVEL, ItemRegistry,
+};
 use crate::crafting::CraftingRegistry;
-use crate::items::drops::DropTable;
 use crate::items::inventory::ItemType;
 use crate::player::PlayerConfig;
 use crate::voxel::VoxelType;
@@ -158,7 +159,7 @@ impl<V: VoxelType, I: ItemType> Plugin for WorldManifestPlugin<V, I> {
                   world_data_dir: Res<WorldDataDir>,
                   blocks: Option<Res<BlockRegistry<V>>>,
                   items: Option<Res<ItemRegistry<I>>>,
-                  drop_table: Option<Res<DropTable<I>>>,
+                  block_drops: Option<Res<BlockDropRegistry<I>>>,
                   crafting_registry: Option<Res<CraftingRegistry<I>>>,
                   sfx_config: Option<Res<SfxConfig>>,
                   player_config: Option<Res<PlayerConfig>>| {
@@ -168,7 +169,7 @@ impl<V: VoxelType, I: ItemType> Plugin for WorldManifestPlugin<V, I> {
                     &world_data_dir,
                     blocks.as_deref(),
                     items.as_deref(),
-                    drop_table.as_deref(),
+                    block_drops.as_deref(),
                     crafting_registry.as_deref(),
                     sfx_config.as_deref(),
                     player_config.as_deref(),
@@ -186,7 +187,7 @@ fn write_manifest_system<V: VoxelType, I: ItemType>(
     world_data_dir: &WorldDataDir,
     blocks: Option<&BlockRegistry<V>>,
     items_registry: Option<&ItemRegistry<I>>,
-    drop_table: Option<&DropTable<I>>,
+    block_drops: Option<&BlockDropRegistry<I>>,
     crafting_registry: Option<&CraftingRegistry<I>>,
     sfx_config: Option<&SfxConfig>,
     player_config: Option<&PlayerConfig>,
@@ -256,19 +257,29 @@ fn write_manifest_system<V: VoxelType, I: ItemType>(
     };
 
     // ── Drop overrides ────────────────────────────────────────────────────────
-    let drop_overrides: Vec<DropEntry> = match drop_table {
-        Some(table) => table
-            .iter_drop_entries()
-            .map(|(voxel_byte, entry)| DropEntry {
-                voxel_byte,
-                item_byte: entry.item.to_byte(),
-                min_count: entry.min_count,
-                max_count: entry.max_count,
-                chance: entry.chance,
+    // One entry per drop of a registered block, by voxel byte, then in
+    // registration order. Drops of an unregistered block id are skipped.
+    let mut drop_overrides: Vec<DropEntry> = match (block_drops, blocks) {
+        (Some(drops), Some(blocks)) => drops
+            .iter()
+            .filter_map(|(block_id, defs)| {
+                blocks
+                    .get(block_id.as_str())
+                    .map(|block| (block.voxel().to_byte(), defs))
+            })
+            .flat_map(|(voxel_byte, defs)| {
+                defs.iter().map(move |drop| DropEntry {
+                    voxel_byte,
+                    item_byte: drop.item().to_byte(),
+                    min_count: drop.count().min,
+                    max_count: drop.count().max,
+                    chance: drop.chance(),
+                })
             })
             .collect(),
-        None => Vec::new(),
+        _ => Vec::new(),
     };
+    drop_overrides.sort_by_key(|entry| entry.voxel_byte);
 
     // ── Crafting recipes ──────────────────────────────────────────────────────
     let crafting_recipes: Vec<RecipeEntry> = match crafting_registry {
@@ -349,6 +360,56 @@ mod tests {
             None,
             None,
             None,
+        );
+    }
+
+    #[test]
+    fn drop_overrides_come_from_the_block_drop_registry() {
+        use crate::content::{BlockDefinition, BlockDropDefinition, DropCount};
+        let dir = tempfile::tempdir().unwrap();
+        let mut blocks = BlockRegistry::<DefaultVoxel>::default();
+        blocks
+            .register(BlockDefinition::new("rock", DefaultVoxel::Rock))
+            .unwrap();
+        let mut drops = BlockDropRegistry::<DefaultItem>::default();
+        drops.register_drop(
+            "rock",
+            BlockDropDefinition::new(DefaultItem::RockFragment, DropCount::range(1, 3))
+                .with_chance(0.5),
+        );
+        drops.register_drop(
+            "not_a_block",
+            BlockDropDefinition::fixed(DefaultItem::Coal, 1),
+        );
+        write_manifest_system::<DefaultVoxel, DefaultItem>(
+            "DefaultVoxel",
+            &WorldConfig::default(),
+            &WorldDataDir(dir.path().to_string_lossy().into_owned()),
+            Some(&blocks),
+            None,
+            Some(&drops),
+            None,
+            None,
+            None,
+        );
+        let manifest = WorldManifest::read(dir.path()).unwrap();
+        assert_eq!(manifest.drop_overrides.len(), 1);
+        let entry = &manifest.drop_overrides[0];
+        assert_eq!(
+            (
+                entry.voxel_byte,
+                entry.item_byte,
+                entry.min_count,
+                entry.max_count,
+                entry.chance
+            ),
+            (
+                DefaultVoxel::Rock.to_byte(),
+                DefaultItem::RockFragment.to_byte(),
+                1,
+                3,
+                0.5
+            )
         );
     }
 

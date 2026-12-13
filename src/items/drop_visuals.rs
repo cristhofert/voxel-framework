@@ -32,7 +32,7 @@ use super::{DroppedItem, ItemType};
 /// use voxel_framework::prelude::*;
 /// App::new()
 ///     .add_plugins(DefaultPlugins)
-///     .add_plugins((MiningPlugin, DropsPlugin::<DefaultItem>::new(), DropVisualPlugin::<DefaultItem>::new()));
+///     .add_plugins((MiningPlugin, DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new(), DropVisualPlugin::<DefaultItem>::new()));
 /// ```
 pub struct DropVisualPlugin<I: ItemType> {
     _marker: PhantomData<I>,
@@ -69,7 +69,7 @@ impl<I: ItemType> Default for DropVisualPlugin<I> {
 /// use voxel_framework::prelude::*;
 /// App::new()
 ///     .add_plugins(DefaultPlugins)
-///     .add_plugins((DropsPlugin::<DefaultItem>::new(), DropVisualPlugin::<DefaultItem>::new()))
+///     .add_plugins((DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new(), DropVisualPlugin::<DefaultItem>::new()))
 ///     .insert_resource(DropVisualConfig {
 ///         spin_rad_per_sec: 1.5,
 ///         bob_amplitude: 0.05,
@@ -257,9 +257,9 @@ fn animate_drop_visuals(
 mod tests {
     use super::*;
     use crate::items::{
-        ContainerComponent, DefaultItem, DropTable, DropsPlugin, ItemCollector, ItemPickedUp,
-        PrimaryContainer,
+        ContainerComponent, DefaultItem, DropsPlugin, ItemCollector, ItemPickedUp, PrimaryContainer,
     };
+    use crate::voxel::DefaultTerrainVoxel;
     use crate::world::VoxelBroken;
     use bevy::camera::visibility::VisibilityPlugin;
     use bevy::transform::TransformPlugin;
@@ -273,7 +273,7 @@ mod tests {
             .add_plugins((
                 TransformPlugin,
                 VisibilityPlugin,
-                DropsPlugin::<DefaultItem>::new(),
+                DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new(),
             ));
         if visuals {
             app.add_plugins(DropVisualPlugin::<DefaultItem>::new());
@@ -507,9 +507,7 @@ mod tests {
     #[test]
     fn mapped_drop_gets_visible_shared_assets_in_spawn_frame() {
         let mut app = app(true);
-        app.world_mut()
-            .resource_mut::<DropTable<DefaultItem>>()
-            .register(1, DefaultItem::RockFragment, 1, 1);
+        crate::items::drops::tests::drop_rule(&mut app, 1, DefaultItem::RockFragment, 1, 1);
         let position = Vec3::new(2.5, 3.5, 4.5);
         app.world_mut().write_message(VoxelBroken {
             chunk_coord: IVec3::ZERO,

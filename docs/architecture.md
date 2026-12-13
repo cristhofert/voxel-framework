@@ -58,7 +58,7 @@ flowchart TD
     Gameplay --> Placement["PlacementPlugin"]
     Gameplay --> Player["PlayerPlugin<V>"]
     Gameplay --> Hotbar["HotbarPlugin"]
-    Gameplay --> Drops["DropsPlugin<I>"]
+    Gameplay --> Drops["DropsPlugin<V, I>"]
     Gameplay --> Crafting["CraftingPlugin<I>"]
     Gameplay --> Mobs["MobPlugin<V>"]
     Gameplay --> Effects["StatusEffectsPlugin<E>"]
@@ -104,7 +104,7 @@ run framework systems, but it will not generate new chunks.
 |---|---|
 | Engine | `WorldPlugin`, `WorldConfigPlugin`, `RenderPlugin<V>`, `MeshPlugin<V>`, `OcclusionPlugin<V>`, `LoadingPlugin` |
 | World Data | `GeneratorPlugin<V>`, `MultiGeneratorPlugin<V>`, `PersistencePlugin<V>`, `WorldManifestPlugin<V, I>` |
-| Gameplay | `MiningPlugin`, `PlacementPlugin`, `PlayerPlugin<V>`, `HotbarPlugin`, `DropsPlugin<I>`, `DeathDropsPlugin<I>`, `CraftingPlugin<I>`, `MobPlugin<V>`, `MobSpawnerPlugin<V>`, `StatusEffectsPlugin<E>`, `VoxelContentPlugin<V>`, `ItemContentPlugin<I>`, `BlockDropContentPlugin<I>`, `VoxelStatsPlugin`, `VoxelEffectsPlugin` |
+| Gameplay | `MiningPlugin`, `PlacementPlugin`, `PlayerPlugin<V>`, `HotbarPlugin`, `DropsPlugin<V, I>`, `DeathDropsPlugin<I>`, `CraftingPlugin<I>`, `MobPlugin<V>`, `MobSpawnerPlugin<V>`, `StatusEffectsPlugin<E>`, `VoxelContentPlugin<V>`, `ItemContentPlugin<I>`, `BlockDropContentPlugin<I>`, `VoxelStatsPlugin`, `VoxelEffectsPlugin` |
 | Default Implementation | `FragmentPlugin`, `MiningOverlayPlugin`, `SkyboxPlugin`, `SfxPlugin`, `DefaultAudioPlugin`, `UiPlugin`, `CrosshairPlugin`, `LoadingScreenPlugin`, `HotbarUiPlugin`, `HotbarContentPlugin<I>`, `PickupNotificationPlugin<I>`, `DropVisualPlugin<I>`, `PauseMenuPlugin`, `SettingsPlugin`, `VoxelHudPlugin`, `DebugOverlayPlugin`, `DayCyclePlugin`, `AmbientParticlesPlugin`, `SceneLightingPlugin`, `HeadlampPlugin`, `PlacedLightsPlugin` |
 | Convenience | `VoxelCorePlugin<V>`, `VoxelPlugin<V>`, `MiningInputPlugin<V, I>`, `PlacementInputPlugin<V>`, `CraftingUiPlugin<I>`, `CrosshairTargetPlugin<V>`, `AutomationPlugin` |
 
@@ -250,7 +250,7 @@ flowchart TD
     Progress["MiningProgress"]
     Placed["VoxelPlaced"]
 
-    Drops["DropsPlugin<I>"]
+    Drops["DropsPlugin<V, I>"]
     Inventory["Inventory / Container"]
     Sfx["SfxPlugin"]
     Fragments["FragmentPlugin"]

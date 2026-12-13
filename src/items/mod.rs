@@ -18,7 +18,7 @@
 //! | Sub-module | Key types | Responsibility |
 //! |---|---|---|
 //! | [`drop_visuals`] | [`DropVisualPlugin`] | Optional shared, item-colored cube presentation |
-//! | [`drops`] | [`DropTable`], [`DroppedItem`], [`DropsPlugin`] | Spawn item entities on [`crate::world::VoxelBroken`]; magnet + pickup |
+//! | [`drops`] | [`DroppedItem`], [`DropsPlugin`] | Spawn item entities on [`crate::world::VoxelBroken`]; magnet + pickup |
 //! | [`inventory`] | [`Inventory`], [`InventorySlot`], [`ItemPickedUp`] | Slot-based storage resource |
 //! | [`hotbar`] | [`HotbarState`], [`HotbarSelectionChanged`], [`HotbarPlugin`] | Selection state and keyboard/scroll input |
 //! | [`persistence`] | [`save_inventory`], [`load_inventory`] | JSON serialisation to/from disk |
@@ -27,35 +27,45 @@
 //!
 //! Drops fire in response to [`crate::world::VoxelBroken`] messages emitted by
 //! the mining subsystem.  [`DropsPlugin`] subscribes to those messages and
-//! consults a [`DropTable`] to decide which items — and how many — to spawn.
-//! Because [`DropsPlugin`] is generic over `I: ItemType` it cannot be bundled
-//! inside [`crate::VoxelPlugin`]; game code must add it explicitly alongside
-//! [`crate::generator::GeneratorPlugin`].
+//! rolls the drops of the broken voxel's block from
+//! [`crate::content::BlockDropRegistry`] to decide which items — and how
+//! many — to spawn. It is not part of [`crate::VoxelPlugin`]; game code adds
+//! it explicitly alongside [`crate::generator::GeneratorPlugin`].
 //!
 //! # Usage pattern
 //!
 //! ```rust,no_run
 //! use bevy::prelude::*;
 //! use voxel_framework::{VoxelPlugin, prelude::*};
-//! use voxel_framework::items::{DefaultItem, DropsPlugin, DropTable, ItemCollector};
+//! use voxel_framework::items::{DefaultItem, DropsPlugin, ItemCollector};
 //!
 //! fn main() {
 //!     App::new()
 //!         // Core framework (includes HotbarPlugin automatically).
 //!         .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
 //!         // Drop system — must be added by game code because it is generic.
-//!         .add_plugins(DropsPlugin::<DefaultItem>::new())
+//!         .add_plugins(VoxelContentPlugin::<DefaultVoxel>::new())
+//!         .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new())
 //!         .add_systems(Startup, setup)
 //!         .run();
 //! }
 //!
 //! fn setup(
-//!     mut drop_table: ResMut<DropTable<DefaultItem>>,
+//!     mut blocks: ResMut<BlockRegistry<DefaultVoxel>>,
+//!     mut drops: ResMut<BlockDropRegistry<DefaultItem>>,
 //!     mut commands: Commands,
 //! ) {
-//!     // Register which items each voxel type drops when broken.
-//!     drop_table.register(1, DefaultItem::RockFragment, 1, 3);
-//!     drop_table.register(2, DefaultItem::IronOre, 1, 2);
+//!     // Register which items each block drops when broken.
+//!     blocks.register(BlockDefinition::new("rock", DefaultVoxel::Rock)).unwrap();
+//!     blocks.register(BlockDefinition::new("iron_ore", DefaultVoxel::IronOre)).unwrap();
+//!     drops.register_drop(
+//!         "rock",
+//!         BlockDropDefinition::new(DefaultItem::RockFragment, DropCount::range(1, 3)),
+//!     );
+//!     drops.register_drop(
+//!         "iron_ore",
+//!         BlockDropDefinition::new(DefaultItem::IronOre, DropCount::range(1, 2)),
+//!     );
 //!
 //!     // Mark the player entity so the magnet system knows where to attract items.
 //!     // (In practice the player entity is spawned by `voxel_framework::player::spawn_player`

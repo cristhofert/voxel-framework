@@ -912,16 +912,34 @@ mod tests {
                     tool_speed: 1.0,
                 })
                 .insert_resource(MiningConfig { break_time: 1.0 })
-                .insert_resource(patch_blocks())
+                .insert_resource({
+                    let mut blocks = patch_blocks();
+                    blocks
+                        .register(crate::content::BlockDefinition::new(
+                            "soft",
+                            PatchVoxel::Soft,
+                        ))
+                        .unwrap();
+                    blocks
+                })
                 .add_message::<ChunkModified>()
                 .add_systems(Update, mining_input_system::<PatchVoxel>);
             #[cfg(feature = "items")]
             {
-                use crate::items::{DefaultItem, DropTable, DropsPlugin};
-                app.add_plugins(DropsPlugin::<DefaultItem>::new());
-                let mut table = app.world_mut().resource_mut::<DropTable<DefaultItem>>();
-                table.register(1, DefaultItem::RockFragment, 1, 1);
-                table.register(2, DefaultItem::RareMineral, 1, 1);
+                use crate::content::{BlockDropDefinition, BlockDropRegistry};
+                use crate::items::{DefaultItem, DropsPlugin};
+                app.add_plugins(DropsPlugin::<PatchVoxel, DefaultItem>::new());
+                let mut drops = app
+                    .world_mut()
+                    .resource_mut::<BlockDropRegistry<DefaultItem>>();
+                drops.register_drop(
+                    "soft",
+                    BlockDropDefinition::fixed(DefaultItem::RockFragment, 1),
+                );
+                drops.register_drop(
+                    "ore",
+                    BlockDropDefinition::fixed(DefaultItem::RareMineral, 1),
+                );
             }
             let mut chunk = Chunk::<PatchVoxel>::new();
             for (x, y) in [(4, 4), (4, 5), (5, 5), (6, 5)] {

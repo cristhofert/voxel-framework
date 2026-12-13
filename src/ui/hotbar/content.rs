@@ -184,7 +184,7 @@ impl<I: ItemType> Plugin for HotbarContentPlugin<I> {
             .insert_resource(ContentEnabled);
         register_ui_fonts(app);
         crate::ui::text_shadow::register_ui_text_shadow(app);
-        // Ensure the message is registered even if DropsPlugin<I> is not used.
+        // Ensure the message is registered even if DropsPlugin<V, I> is not used.
         app.add_message::<ItemPickedUp<I>>()
             .add_systems(Startup, spawn_content.after(spawn_hotbar_ui))
             .add_systems(

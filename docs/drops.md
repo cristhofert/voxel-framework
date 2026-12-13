@@ -12,13 +12,22 @@ App::new()
     .add_plugins(DefaultPlugins)
     .add_plugins((
         MiningPlugin,
-        DropsPlugin::<DefaultItem>::new(),
+        VoxelContentPlugin::<DefaultVoxel>::new(),
+        DropsPlugin::<DefaultVoxel, DefaultItem>::new(),
         DropVisualPlugin::<DefaultItem>::new(),
     ))
     .add_systems(Startup, setup);
 
-fn setup(mut commands: Commands, mut table: ResMut<DropTable<DefaultItem>>) {
-    table.register(1, DefaultItem::RockFragment, 1, 3);
+fn setup(
+    mut commands: Commands,
+    mut blocks: ResMut<BlockRegistry<DefaultVoxel>>,
+    mut drops: ResMut<BlockDropRegistry<DefaultItem>>,
+) {
+    blocks.register(BlockDefinition::new("rock", DefaultVoxel::Rock)).unwrap();
+    drops.register_drop(
+        "rock",
+        BlockDropDefinition::new(DefaultItem::RockFragment, DropCount::range(1, 3)),
+    );
     // In a game, attach these components to the actual moving player instead.
     commands.spawn((
         Transform::default(),
@@ -30,13 +39,15 @@ fn setup(mut commands: Commands, mut table: ResMut<DropTable<DefaultItem>>) {
 ```
 
 Mining emits `VoxelBroken`; register the message through `MiningPlugin` or a
-bundle that contains it. Populate the drop table before mining begins. Your game
+bundle that contains it. Register the blocks and their drops before mining
+begins: a broken voxel drops what `BlockDropRegistry` lists for its block in
+`BlockRegistry`, and nothing when either is missing. Your game
 still owns the camera, mining input, player movement, and UI. Drop and collector
 transforms must represent world positions (use unparented entities). The current
 pickup model expects exactly one collector and one primary container; they need
 not be the same entity. Ambiguous collectors disable spatial pickup, not expiry.
 
-`DropsPlugin<I>` spawns at the broken voxel center, attracts nearby drops,
+`DropsPlugin<V, I>` spawns at the broken voxel center, attracts nearby drops,
 advances velocity while a unique collector exists, and inserts accepted items
 into the primary container. Full inventories leave the drop intact. Partial
 pickups subtract only accepted items; `ItemPickedUp<I>` reports only that amount.

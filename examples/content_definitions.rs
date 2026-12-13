@@ -27,9 +27,6 @@ fn main() {
     drops
         .validate_items(items)
         .expect("drop definitions should reference registered items");
-    let runtime_drop_table = drops
-        .to_drop_table(blocks)
-        .expect("content drops should convert to runtime drops");
 
     for block in blocks.iter() {
         println!(
@@ -59,14 +56,11 @@ fn main() {
         );
     }
 
-    for (voxel_byte, entry) in runtime_drop_table.iter_drop_entries() {
+    // What `DropsPlugin` spawns when a sand voxel breaks at a given seed.
+    for seed in [1, 2, 3] {
         println!(
-            "runtime voxel byte {} drops {:?} x{}..{} @ {:.0}%",
-            voxel_byte,
-            entry.item,
-            entry.min_count,
-            entry.max_count,
-            entry.chance * 100.0
+            "breaking sand (seed {seed}) drops {:?}",
+            drops.drops_for_voxel(DefaultTerrainVoxel::Sand, blocks, seed)
         );
     }
 

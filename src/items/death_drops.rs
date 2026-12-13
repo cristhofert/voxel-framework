@@ -10,7 +10,7 @@
 //!
 //! App::new()
 //!     .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
-//!     .add_plugins(DropsPlugin::<DefaultItem>::new())
+//!     .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
 //!     .add_plugins(DeathDropsPlugin::<DefaultItem>::new())
 //!     // A way back that takes longer than a minute needs longer drops.
 //!     .insert_resource(DeathDropsConfig {
@@ -165,7 +165,7 @@ mod tests {
             .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
             // `DropsPlugin` reads it; `MiningPlugin` registers it in a game.
             .add_message::<crate::world::VoxelBroken>()
-            .add_plugins(DropsPlugin::<DefaultItem>::new());
+            .add_plugins(DropsPlugin::<crate::voxel::DefaultTerrainVoxel, DefaultItem>::new());
         if death_drops {
             app.add_plugins(DeathDropsPlugin::<DefaultItem>::new());
         }
@@ -323,9 +323,7 @@ mod tests {
     fn with_a_drop_lifetime_every_drop_lasts_the_same() {
         let (mut app, _) = app_with_player(&[(DefaultItem::IronOre, 5)], true);
         app.insert_resource(DropLifetime::new(900.0));
-        app.world_mut()
-            .resource_mut::<crate::items::DropTable<DefaultItem>>()
-            .register(7, DefaultItem::Coal, 2, 2);
+        crate::items::drops::tests::drop_rule(&mut app, 7, DefaultItem::Coal, 2, 2);
         // Far from the respawn point, so the collector does not take it.
         app.world_mut().write_message(crate::world::VoxelBroken {
             chunk_coord: IVec3::ZERO,

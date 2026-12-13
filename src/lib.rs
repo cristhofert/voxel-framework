@@ -49,7 +49,7 @@
 //! Engine, World Data, Gameplay, or Default Implementation plugin.
 //!
 //! With `items`, `items::DropVisualPlugin<I>` supplies optional item-colored drop
-//! cubes alongside `items::DropsPlugin<I>` gameplay. See `docs/drops.md` and the
+//! cubes alongside `items::DropsPlugin<V, I>` gameplay. See `docs/drops.md` and the
 //! graphical `drops` example. Both plugins remain explicit consumer choices.
 //! With `items`, `ui::HotbarContentPlugin<I>` and `ui::ItemIconPalette<I>` add
 //! explicit material-colored icons, quantities, and selected names to the
