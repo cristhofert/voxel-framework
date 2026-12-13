@@ -74,7 +74,7 @@ flowchart TD
     Convenience --> CoreBundle["VoxelCorePlugin<V>"]
     Convenience --> QuickStart["VoxelPlugin<V>"]
     Convenience --> MiningInput["MiningInputPlugin<V, I>"]
-    Convenience --> PlacementInput["PlacementInputPlugin<V>"]
+    Convenience --> PlacementInput["PlacementInputPlugin<V, I>"]
     Convenience --> CraftingUi["CraftingUiPlugin<I>"]
 ```
 
@@ -106,7 +106,7 @@ run framework systems, but it will not generate new chunks.
 | World Data | `GeneratorPlugin<V>`, `MultiGeneratorPlugin<V>`, `PersistencePlugin<V>`, `WorldManifestPlugin<V, I>` |
 | Gameplay | `MiningPlugin`, `PlacementPlugin`, `PlayerPlugin<V>`, `HotbarPlugin`, `DropsPlugin<V, I>`, `DeathDropsPlugin<I>`, `CraftingPlugin<I>`, `MobPlugin<V>`, `MobSpawnerPlugin<V>`, `StatusEffectsPlugin<E>`, `VoxelContentPlugin<V>`, `ItemContentPlugin<I>`, `BlockDropContentPlugin<I>`, `VoxelStatsPlugin`, `VoxelEffectsPlugin` |
 | Default Implementation | `FragmentPlugin`, `MiningOverlayPlugin`, `SkyboxPlugin`, `SfxPlugin`, `DefaultAudioPlugin`, `UiPlugin`, `CrosshairPlugin`, `LoadingScreenPlugin`, `HotbarUiPlugin`, `HotbarContentPlugin<I>`, `PickupNotificationPlugin<I>`, `DropVisualPlugin<I>`, `PauseMenuPlugin`, `SettingsPlugin`, `VoxelHudPlugin`, `DebugOverlayPlugin`, `DayCyclePlugin`, `AmbientParticlesPlugin`, `SceneLightingPlugin`, `HeadlampPlugin`, `PlacedLightsPlugin` |
-| Convenience | `VoxelCorePlugin<V>`, `VoxelPlugin<V>`, `MiningInputPlugin<V, I>`, `PlacementInputPlugin<V>`, `CraftingUiPlugin<I>`, `CrosshairTargetPlugin<V>`, `AutomationPlugin` |
+| Convenience | `VoxelCorePlugin<V>`, `VoxelPlugin<V>`, `MiningInputPlugin<V, I>`, `PlacementInputPlugin<V, I>`, `CraftingUiPlugin<I>`, `CrosshairTargetPlugin<V>`, `AutomationPlugin` |
 
 This table follows the marker trait implementations in
 `src/plugin_category.rs`; the diagram above shows only part of it.

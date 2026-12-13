@@ -128,7 +128,7 @@ pub use placement::{
 };
 #[cfg(feature = "items")]
 pub use placement::{PlacementInputPlugin, placement_input_system};
-pub use raycast::{RaycastHit, raycast};
+pub use raycast::{INTERACTION_REACH, RaycastHit, raycast};
 pub use systems::ViewerPosition;
 pub use voxel_ops::{get_state_at, get_voxel_at, set_state_at, set_voxel_at};
 

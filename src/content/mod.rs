@@ -672,6 +672,7 @@ pub struct ItemDefinition<I: ItemType> {
     color: [f32; 4],
     tool_level: u8,
     tool_speed: f32,
+    places: Option<u8>,
     attributes: HashMap<String, ContentValue>,
     tags: HashSet<String>,
 }
@@ -692,6 +693,8 @@ pub struct ItemContentSnapshot {
     pub tool_level: u8,
     /// Tool speed: the break time is divided by it.
     pub tool_speed: f32,
+    /// Byte of the voxel the item places, if it places one.
+    pub places_voxel_byte: Option<u8>,
     /// Author-defined attributes in deterministic key order.
     pub attributes: BTreeMap<String, ContentValue>,
     /// Author-defined tags in deterministic lexical order.
@@ -709,6 +712,7 @@ impl<I: ItemType> ItemDefinition<I> {
             color: item.color(),
             tool_level: 0,
             tool_speed: 1.0,
+            places: None,
             attributes: HashMap::new(),
             tags: HashSet::new(),
         }
@@ -736,6 +740,26 @@ impl<I: ItemType> ItemDefinition<I> {
     /// Returns the tool speed. Default: `1.0`.
     pub fn tool_speed(&self) -> f32 {
         self.tool_speed
+    }
+
+    /// Makes the item place `voxel`: [`crate::world::PlacementInputPlugin`]
+    /// puts it in the world and consumes one item. Air means the item places
+    /// nothing.
+    ///
+    /// The definition keeps the voxel's byte ([`VoxelType::to_byte`]), so the
+    /// item registry does not depend on the voxel type; read it back with
+    /// [`ItemDefinition::placed_voxel`] or [`ItemRegistry::voxel_for`].
+    pub fn places<V: VoxelType>(mut self, voxel: V) -> Self {
+        self.places = (voxel != V::air()).then(|| voxel.to_byte());
+        self
+    }
+
+    /// Returns the voxel the item places, or `None` when it places none.
+    /// `V` must be the voxel type given to [`ItemDefinition::places`].
+    pub fn placed_voxel<V: VoxelType>(&self) -> Option<V> {
+        self.places
+            .map(V::from_byte)
+            .filter(|voxel| *voxel != V::air())
     }
 
     /// Returns the stable author-defined id.
@@ -849,6 +873,7 @@ impl<I: ItemType> ItemDefinition<I> {
             color: self.color,
             tool_level: self.tool_level,
             tool_speed: self.tool_speed,
+            places_voxel_byte: self.places,
             attributes: ordered_attributes(&self.attributes),
             tags: ordered_tags(&self.tags),
         }
@@ -972,6 +997,13 @@ impl<I: ItemType> ItemRegistry<I> {
     pub fn tool_of(&self, item: I) -> (u8, f32) {
         self.get_by_item(item)
             .map_or((0, 1.0), |d| (d.tool_level, d.tool_speed))
+    }
+
+    /// Returns the voxel `item` places: that of its definition, or `None`
+    /// when it has no definition or its definition places none.
+    pub fn voxel_for<V: VoxelType>(&self, item: I) -> Option<V> {
+        self.get_by_item(item)
+            .and_then(ItemDefinition::placed_voxel)
     }
 
     /// Returns true if an id exists.
@@ -1574,25 +1606,32 @@ impl crate::voxel::DefaultTerrainVoxel {
 
 #[cfg(feature = "items")]
 impl DefaultItem {
-    /// Item definitions of the built-in items; the three pickaxes are tools.
+    /// Item definitions of the built-in items. The block items place the
+    /// [`crate::voxel::DefaultTerrainVoxel`] of the same kind; the three
+    /// pickaxes are tools.
     ///
     /// Nothing registers them for you; a game registers them at startup into
     /// [`ItemRegistry<DefaultItem>`], as with
     /// [`DefaultVoxel::block_definitions`].
     pub fn item_definitions() -> Vec<ItemDefinition<Self>> {
+        use crate::voxel::DefaultTerrainVoxel as T;
+        let blocks = [
+            ("dirt", Self::Dirt, T::Dirt),
+            ("sand", Self::Sand, T::Sand),
+            ("wood", Self::Wood, T::Wood),
+            ("gravel", Self::Gravel, T::Gravel),
+            ("snow", Self::Snow, T::Snow),
+            ("coal_ore", Self::CoalOre, T::CoalOre),
+            ("iron_ore", Self::IronOre, T::IronOre),
+            ("cobblestone", Self::Cobblestone, T::Cobblestone),
+            ("sandstone", Self::Sandstone, T::Sandstone),
+            ("planks", Self::Planks, T::Planks),
+            ("brick", Self::Brick, T::Brick),
+        ]
+        .into_iter()
+        .map(|(id, item, voxel)| ItemDefinition::new(id, item).places(voxel));
         let plain = [
-            ("dirt", Self::Dirt),
-            ("sand", Self::Sand),
-            ("wood", Self::Wood),
-            ("gravel", Self::Gravel),
-            ("snow", Self::Snow),
-            ("coal_ore", Self::CoalOre),
-            ("iron_ore", Self::IronOre),
             ("iron_ore_item", Self::IronOreItem),
-            ("cobblestone", Self::Cobblestone),
-            ("sandstone", Self::Sandstone),
-            ("planks", Self::Planks),
-            ("brick", Self::Brick),
             ("coal", Self::Coal),
             ("iron_ingot", Self::IronIngot),
             ("log", Self::Log),
@@ -1610,7 +1649,7 @@ impl DefaultItem {
         ]
         .into_iter()
         .map(|(id, item, level, speed)| ItemDefinition::new(id, item).tool(level, speed));
-        plain.chain(tools).collect()
+        blocks.chain(plain).chain(tools).collect()
     }
 
     /// Drops of the terrain blocks of
@@ -2086,6 +2125,90 @@ mod tests {
             drops.validate_items(&items),
             Err(BlockDropRegistryError::UnknownItem { .. })
         ));
+    }
+
+    #[cfg(feature = "items")]
+    #[test]
+    fn an_item_places_the_voxel_its_definition_names() {
+        let mut items = ItemRegistry::<DefaultItem>::default();
+        items
+            .register(
+                ItemDefinition::new("dirt", DefaultItem::Dirt).places(DefaultTerrainVoxel::Dirt),
+            )
+            .unwrap();
+        items
+            .register(ItemDefinition::new("coal", DefaultItem::Coal))
+            .unwrap();
+        items
+            .register(
+                ItemDefinition::new("air", DefaultItem::Sand).places(DefaultTerrainVoxel::Air),
+            )
+            .unwrap();
+
+        assert_eq!(
+            items.voxel_for::<DefaultTerrainVoxel>(DefaultItem::Dirt),
+            Some(DefaultTerrainVoxel::Dirt)
+        );
+        assert_eq!(
+            items.voxel_for::<DefaultTerrainVoxel>(DefaultItem::Coal),
+            None
+        );
+        assert_eq!(
+            items.voxel_for::<DefaultTerrainVoxel>(DefaultItem::Sand),
+            None
+        );
+        assert_eq!(
+            items.voxel_for::<DefaultTerrainVoxel>(DefaultItem::Brick),
+            None
+        );
+        let dirt = items
+            .snapshot()
+            .into_iter()
+            .find(|s| s.id.as_str() == "dirt")
+            .unwrap();
+        assert_eq!(
+            dirt.places_voxel_byte,
+            Some(DefaultTerrainVoxel::Dirt.to_byte())
+        );
+    }
+
+    #[cfg(feature = "items")]
+    #[test]
+    fn built_in_block_items_place_their_terrain_voxel() {
+        let mut items = ItemRegistry::<DefaultItem>::default();
+        for definition in DefaultItem::item_definitions() {
+            items.insert_or_replace(definition);
+        }
+        for (item, voxel) in [
+            (DefaultItem::Dirt, DefaultTerrainVoxel::Dirt),
+            (DefaultItem::Sand, DefaultTerrainVoxel::Sand),
+            (DefaultItem::Wood, DefaultTerrainVoxel::Wood),
+            (DefaultItem::Gravel, DefaultTerrainVoxel::Gravel),
+            (DefaultItem::Snow, DefaultTerrainVoxel::Snow),
+            (DefaultItem::CoalOre, DefaultTerrainVoxel::CoalOre),
+            (DefaultItem::IronOre, DefaultTerrainVoxel::IronOre),
+            (DefaultItem::Cobblestone, DefaultTerrainVoxel::Cobblestone),
+            (DefaultItem::Sandstone, DefaultTerrainVoxel::Sandstone),
+            (DefaultItem::Planks, DefaultTerrainVoxel::Planks),
+            (DefaultItem::Brick, DefaultTerrainVoxel::Brick),
+        ] {
+            assert_eq!(
+                items.voxel_for::<DefaultTerrainVoxel>(item),
+                Some(voxel),
+                "{item:?}"
+            );
+        }
+        for item in [
+            DefaultItem::Coal,
+            DefaultItem::Log,
+            DefaultItem::IronPickaxe,
+        ] {
+            assert_eq!(
+                items.voxel_for::<DefaultTerrainVoxel>(item),
+                None,
+                "{item:?}"
+            );
+        }
     }
 
     #[cfg(feature = "items")]

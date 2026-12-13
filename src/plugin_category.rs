@@ -255,9 +255,9 @@ impl<V: VoxelType, I: ItemType> VoxelFrameworkPlugin for MiningInputPlugin<V, I>
 impl<V: VoxelType, I: ItemType> ConveniencePlugin for MiningInputPlugin<V, I> {}
 
 #[cfg(feature = "items")]
-impl<V: VoxelType> VoxelFrameworkPlugin for PlacementInputPlugin<V> {}
+impl<V: VoxelType, I: ItemType> VoxelFrameworkPlugin for PlacementInputPlugin<V, I> {}
 #[cfg(feature = "items")]
-impl<V: VoxelType> ConveniencePlugin for PlacementInputPlugin<V> {}
+impl<V: VoxelType, I: ItemType> ConveniencePlugin for PlacementInputPlugin<V, I> {}
 
 #[cfg(feature = "crafting")]
 impl<I: ItemType> VoxelFrameworkPlugin for CraftingUiPlugin<I> {}

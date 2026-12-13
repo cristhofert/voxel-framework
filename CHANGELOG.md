@@ -23,6 +23,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** the placement input adapter places the held item.
+  `PlacementInputPlugin<V>` is now `PlacementInputPlugin<V, I>` (and
+  `placement_input_system::<V, I>`): a right-button press places the voxel of
+  the item in the selected hotbar slot of the `PrimaryContainer` and removes
+  one item from that slot when the voxel is placed, instead of placing
+  `V::from_byte(slot + 1)` without limit. Which voxel an item places is the
+  new `ItemDefinition::places(voxel)`, read with
+  `ItemRegistry::voxel_for::<V>(item)`; the item snapshot gains
+  `places_voxel_byte`. The new constant `INTERACTION_REACH` (6 world units)
+  names the reach the mining and placement adapters share; it stays fixed,
+  as `CONTRACT.md` section 5 says. `DefaultItem::item_definitions()`
+  makes the block items place the `DefaultTerrainVoxel` of the same kind.
+  Migration: register `places` for each placeable item and give the player
+  those items; call `try_place_voxel` from a game system for infinite placement (#174,
+  #179 step 4).
 - **Breaking:** drops come from the block drop registry. `DropsPlugin<I>` is
   now `DropsPlugin<V, I>`: when a voxel breaks it looks the voxel up in
   `BlockRegistry<V>` and rolls the drops of its block with the new
@@ -97,6 +112,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The `minetest` example now starts with its tools, dirt and rocks: it
+  filled its starting inventory before the container existed, so the
+  inventory stayed empty.
 - `minetest` and `basic_world` no longer panic at startup in
   `assemble_texture_array` in some runs ("Pixel data, size and format have to
   match"): the grey placeholder of their texture array was a

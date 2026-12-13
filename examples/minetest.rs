@@ -360,9 +360,10 @@ fn main() -> AppExit {
         .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
         // Draws each drop as a small cube in the item's color.
         .add_plugins(DropVisualPlugin::<DefaultItem>::new())
-        // PlacementInputPlugin maps hotbar slot N to voxel byte N+1:
-        // slot 0 → Grass, slot 1 → Dirt, slot 2 → Stone, etc.
-        .add_plugins(PlacementInputPlugin::<DefaultTerrainVoxel>::new())
+        // Right click places the block item in the selected hotbar slot and
+        // uses one up; `DefaultItem::item_definitions()` says which voxel
+        // each block item places.
+        .add_plugins(PlacementInputPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
         // ── Crafting (C to open) ─────────────────────────────────────────────
         .add_plugins(CraftingPlugin::<DefaultItem>::new())
         .add_plugins(CraftingUiPlugin::<DefaultItem>::new())
@@ -401,8 +402,8 @@ fn main() -> AppExit {
             Startup,
             (
                 (register_content, setup_drops).chain(),
-                spawn_player_container,
-                setup_crafting,
+                // The container must exist before it is seeded.
+                (spawn_player_container, setup_crafting).chain(),
                 setup_audio,
                 setup_mobs,
                 spawn_block_info_ui,
@@ -530,10 +531,12 @@ fn setup_crafting(
         }],
     });
 
-    // Seed starting tools and a small rock stash so the player can mine and
-    // try crafting immediately.  Resources like IronOre must be earned by mining.
+    // Seed starting tools, some dirt to build with and a small rock stash so
+    // the player can mine, place and try crafting immediately.  Resources
+    // like IronOre must be earned by mining.
     if let Ok(mut container) = container_query.single_mut() {
         container.0.add(DefaultItem::WoodenPickaxe, 1);
+        container.0.add(DefaultItem::Dirt, 16);
         container.0.add(DefaultItem::StonePickaxe, 1);
         container.0.add(DefaultItem::RockFragment, 3);
     }
