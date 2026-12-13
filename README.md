@@ -2505,6 +2505,9 @@ Codex, Claude, and other code agents:
 - [`AGENTS.md`](AGENTS.md) explains how to build a game *with*
   `voxel-framework`: core abstractions, plugin choices, feature flags, commands,
   and common gotchas.
+- [`CONTRACT.md`](CONTRACT.md) states what every game built on the framework has
+  in common, what a game may change, what the framework never does, and which
+  of those rules are still pending.
 - [`docs/architecture.md`](docs/architecture.md) is the deeper architecture
   reference for plugin categories, runtime flow, persistence, interaction flow,
   and extension seams.

@@ -14,6 +14,7 @@ The rules below live in other files; open the file before doing the thing.
 | open a pull request | [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md): keep its sections and tick the SDD box |
 | start a substantial change | [`docs/sdd/workflow.md`](docs/sdd/workflow.md), [`docs/sdd/conventions.md`](docs/sdd/conventions.md) and the per-artifact rules in `openspec/config.yaml` |
 | prepare or publish a release | [`docs/releasing.md`](docs/releasing.md) |
+| decide whether a change belongs in the framework, or whether it is breaking | [`CONTRACT.md`](CONTRACT.md); a pull request that moves the code toward one of its rules updates that rule's status |
 | change something that is drawn | "Verifying visual changes yourself" below and [`docs/automation.md`](docs/automation.md) |
 
 A rule for contributors belongs in this file or in one of the files of this

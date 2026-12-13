@@ -1,0 +1,172 @@
+# The voxel-framework contract
+
+This file says what every game built on voxel-framework has in common, what
+a game may change, and what the framework never does. It is the reference
+for deciding whether a change belongs in the framework and whether it is
+breaking.
+
+Each rule carries its status:
+
+- **Holds**: the code does this today.
+- **Pending (#n)**: the rule is decided, the code does not follow it yet, and
+  issue #n tracks the work. Until then, the code is what it is: read the
+  issue before relying on either.
+- **Open (#n)**: the owner has not decided yet.
+
+The rules are written as the target. A pull request that moves the code
+toward a rule updates its status here in the same pull request.
+
+## 1. Purpose and scope
+
+Games built on the framework are structurally alike: block worlds of 16³
+chunks, a first-person player, a small fixed hotbar, one-voxel mining and
+placement, saves under `worlds/<name>/`. They differ in content, visuals and
+rules.
+
+- A game changes **content** (voxel and item types, blocks, items, drops,
+  recipes, stats, effects), **visuals** (materials, textures, themes, fonts,
+  HUD definitions) and **rules** (what a stat or effect means, what damages
+  the player, what a recipe needs) freely, through traits, registries and
+  resources.
+- A game changes the **structure** (player modes, inventory layout, area
+  mining, input bindings) only through dedicated, named plugins or
+  configuration the framework provides.
+- The framework is a library of Bevy plugins. It has no `main`, no game and
+  no editor.
+
+## 2. World model
+
+- Chunks are 16×16×16 voxels, stored flat with index `x*256 + y*16 + z`.
+  A `ChunkCoord` unit is 16 world units. **Holds.**
+- A voxel is one byte (`VoxelType::to_byte` / `from_byte`, 256 types) plus
+  one state byte. Bits 0–2 of the state hold the placement face and belong
+  to the framework; bits 3–7 belong to the game. **Holds.**
+- Generation is seeded and deterministic: the same seed and chunk coordinate
+  always give the same chunk, whatever the load order or thread.
+  `ChunkGenerator::generate` runs off the main thread and never touches the
+  Bevy `World`. **Holds** (generators are `Send + Sync`;
+  `scripts/check-determinism.sh` runs in CI). Where the seed comes from is
+  not unified: `WorldConfig::seed` and each generator's own configuration
+  (for example the asteroid generator's `seed`) are separate today.
+- Every voxel edit goes through one API that marks the chunk dirty, records
+  the edit for persistence and notifies meshing. **Pending**: edits are made
+  through several paths today (audit finding I5).
+- Streaming follows `ViewerPosition`, which the game (or `PlayerPlugin`)
+  updates every frame. **Holds.**
+
+## 3. Player
+
+- The default player walks on the ground with gravity and jump, first
+  person. Free flight is an opt-in mode. **Pending (#177)**: the default is
+  free flight (`PlayerMode::FreeFlightSixDof`) today.
+- Every death is one respawn: full health, at the spawn point, at rest, in
+  the frame of the death. The game decides what causes damage and death.
+  **Holds.**
+- The inventory is untouched by death unless the game adds
+  `DeathDropsPlugin<I>`. **Holds.**
+
+## 4. Inventory and hotbar
+
+- The hotbar has 9 slots and there is one equipment slot. The selected slot
+  is the held item. **Pending (#176).**
+- Whether the framework also has a fixed storage container (9 + 1, or
+  9 + 1 + storage) is **Open (#176)**.
+- Stacks respect `ItemType::max_stack`; moving items between containers
+  never creates or loses items. **Holds.**
+- A larger or different layout comes only from a named plugin, never from
+  changing the default one.
+
+## 5. Interaction
+
+- Mining breaks one voxel, gated by the tool level; a larger area is the
+  opt-in `AreaMiningPlugin`. **Pending (#173)**: the built-in adapter breaks
+  a 2×2 patch today.
+- Placement places the voxel of the held item and consumes one item.
+  **Pending (#174)**: the adapter maps the slot index to a voxel byte and
+  ignores the inventory today.
+- Reach is fixed (6 world units). **Holds.**
+- Gameplay input stops while the pause menu is open. **Holds** for the
+  built-in adapters, which run in `GameplayInputSystems`, and for the
+  player. Stopping it also while the window does not own input, and
+  discarding partial mining progress, is **Pending (#195)**.
+
+## 6. Input
+
+- The framework has one set of actions with default bindings, and a game
+  rebinds them through one resource. The interaction camera is explicit.
+  **Pending (#181)**: keys and buttons are fixed in each system today.
+
+## 7. Game data
+
+Decided by the owner on 2026-12-11 and 2026-12-13 (#179):
+
+- **Traits are the engine contract.** `VoxelType` and `ItemType` are what
+  meshing, collision, rendering and persistence read: solidity, opacity,
+  color, texture layers, byte encoding, stack size.
+- **Registries hold game data.** Mining level, drops, the item that places a
+  voxel, stats and effects live in the registries (`BlockRegistry`,
+  `ItemRegistry`, `BlockDropRegistry`, `StatSet`, `ActiveEffectSet`), and the
+  gameplay systems read them.
+- `BlockEngineProperties` is a read-only view derived from `VoxelType`, not
+  a second source.
+- Player health is a stat and status effects are active effects; the
+  framework ships no built-in regeneration or poison.
+
+**Pending (#179)** for all of the above: the registries are not read by any
+engine system today, `BlockEngineProperties` is set by hand, and
+`PlayerHealth` and `StatusEffect` (with built-in regeneration and poison)
+are a separate model.
+
+## 8. Persistence
+
+- Everything a world saves lives under `worlds/<name>/`: modified chunks,
+  player data, settings, the world manifest. **Holds.** Choosing the root
+  directory, and running without saving, is **Pending (#196)**.
+- Every saved file is written atomically, chunk files carry a versioned
+  header, and errors are logged through `bevy::log`. **Pending (#182).**
+- Before 1.0, the save format may change in a 0.x minor release; the
+  changelog says so. There is no long-term compatibility promise. **Holds.**
+
+## 9. Presentation defaults
+
+- Every UI, audio and visual plugin is a replaceable default: a game can
+  leave it out and use its own. **Holds.**
+- Built-in screens are styled through resources the game inserts (themes,
+  fonts, layouts); each defaults to the built-in look. **Holds.**
+- The default palette, sky and player mode are neutral, and the asteroid
+  generator is optional. **Pending (#177).**
+
+## 10. Plugin rules
+
+- Every plugin has one category: Engine, World Data, Gameplay, Default
+  Implementation or Convenience. **Holds** (`src/plugin_category.rs`).
+- Dependencies point one way: Convenience → Default Implementation →
+  Gameplay → World Data → Engine. No cycles, no hidden dependency on a
+  plugin the game did not add. **Pending (#180).**
+- Generic plugins name no concrete voxel or item type. **Pending (#180).**
+- New domain behavior starts outside Convenience; bundles only compose.
+  **Holds.**
+
+## 11. What the framework never does
+
+- Name or assume a particular game.
+- Define genre presets: classes, health or mana bars, poison, game modes.
+  **Pending (#179)** for the built-in regeneration and poison effects.
+- Read configuration from anywhere but `world.toml` in the working directory
+  and `worlds/<name>/`. **Holds.**
+- Turn on test automation by itself. **Holds.**
+
+## 12. Versioning
+
+The crate is pre-1.0. A change is breaking, and needs a 0.x minor release
+with a migration note in the changelog, when it:
+
+- changes a rule of this file, or moves a rule from Pending to Holds in a way
+  that changes default behavior;
+- removes or renames public API, or adds a variant to a public enum without
+  `#[non_exhaustive]`;
+- changes the save format;
+- raises the MSRV or the Bevy version.
+
+Additive changes (new plugins, types, fields with defaults) ship in patch
+releases.

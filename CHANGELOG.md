@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- `CONTRACT.md` states what every game built on the framework has in common
+  (world model, player, hotbar, interaction, input, game data, persistence,
+  presentation, plugin rules), what a game may change, what the framework
+  never does, and what counts as breaking. Each rule is marked as holding
+  today or pending with its issue; it records the owner's decision that
+  traits are the engine contract and registries hold game data (#179).
 - `docs/verification/render-distance-saved.md` records two window checks the
   0.14.0 archive reports listed as never made: a start with a saved render
   distance of 9 chunks, and `minetest` with its load distance of 150 world
