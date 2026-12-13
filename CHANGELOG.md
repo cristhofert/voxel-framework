@@ -23,6 +23,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** drops come from the block drop registry. `DropsPlugin<I>` is
+  now `DropsPlugin<V, I>`: when a voxel breaks it looks the voxel up in
+  `BlockRegistry<V>` and rolls the drops of its block with the new
+  `BlockDropRegistry::drops_for_voxel` (same deterministic chance and count
+  rolls, seeded by the voxel position). A voxel without a block definition,
+  or a block without drops, drops nothing: the fallback to the item with the
+  same byte is gone. `DropTable`, `DropTableEntry`,
+  `BlockDropRegistry::to_drop_table` / `apply_to_drop_table` and
+  `BlockDropDefinition::to_drop_table_entry` are removed;
+  `BlockDropRegistry::replace_drops` overrides the drops of one block. The
+  terrain palette ships its former drops as
+  `DefaultItem::terrain_block_drops()`, which no plugin registers. The world
+  manifest's `drop_overrides` come from the registries, sorted by voxel
+  byte. Migration: register each block and turn each
+  `DropTable::register(byte, item, min, max)` into
+  `register_drop(block_id, BlockDropDefinition::new(item, DropCount::range(min, max)))`;
+  add an explicit drop for every block that relied on the byte identity
+  (#179, step 3).
 - **Breaking:** hardness, mining level and tool data are game data in the
   registries instead of trait methods. `BlockDefinition` gains
   `hardness(..)` / `mining_level(..)` and `ItemDefinition` gains

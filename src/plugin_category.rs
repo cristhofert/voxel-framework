@@ -143,9 +143,9 @@ impl VoxelFrameworkPlugin for HotbarPlugin {}
 impl GameplayPlugin for HotbarPlugin {}
 
 #[cfg(feature = "items")]
-impl<I: ItemType> VoxelFrameworkPlugin for DropsPlugin<I> {}
+impl<V: VoxelType, I: ItemType> VoxelFrameworkPlugin for DropsPlugin<V, I> {}
 #[cfg(feature = "items")]
-impl<I: ItemType> GameplayPlugin for DropsPlugin<I> {}
+impl<V: VoxelType, I: ItemType> GameplayPlugin for DropsPlugin<V, I> {}
 
 #[cfg(feature = "items")]
 impl<I: ItemType> VoxelFrameworkPlugin for DeathDropsPlugin<I> {}

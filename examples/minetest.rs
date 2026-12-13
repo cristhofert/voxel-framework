@@ -187,17 +187,21 @@ fn hide_block_info_in_menus(
 }
 
 /// Raycasts from the camera every frame and updates `LookedAtBlock` + the HUD.
-/// Registers the shipped definitions of the terrain blocks and the items:
-/// their hardness, mining levels and tools.
+/// Registers the shipped definitions of the terrain blocks and the items
+/// (hardness, mining levels and tools) and the shipped terrain drops.
 fn register_content(
     mut blocks: ResMut<BlockRegistry<DefaultTerrainVoxel>>,
     mut items: ResMut<ItemRegistry<DefaultItem>>,
+    mut drops: ResMut<BlockDropRegistry<DefaultItem>>,
 ) {
     for definition in DefaultTerrainVoxel::block_definitions() {
         blocks.insert_or_replace(definition);
     }
     for definition in DefaultItem::item_definitions() {
         items.insert_or_replace(definition);
+    }
+    for (block_id, drop) in DefaultItem::terrain_block_drops() {
+        drops.register_drop(block_id, drop);
     }
 }
 
@@ -353,7 +357,7 @@ fn main() -> AppExit {
         .add_plugins(ItemContentPlugin::<DefaultItem>::new())
         // ── Mining & placement input (batteries-included) ────────────────────
         .add_plugins(MiningInputPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
-        .add_plugins(DropsPlugin::<DefaultItem>::new())
+        .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
         // Draws each drop as a small cube in the item's color.
         .add_plugins(DropVisualPlugin::<DefaultItem>::new())
         // PlacementInputPlugin maps hotbar slot N to voxel byte N+1:
@@ -396,10 +400,9 @@ fn main() -> AppExit {
         .add_systems(
             Startup,
             (
-                register_content,
+                (register_content, setup_drops).chain(),
                 spawn_player_container,
                 setup_crafting,
-                setup_drops,
                 setup_audio,
                 setup_mobs,
                 spawn_block_info_ui,
@@ -536,29 +539,32 @@ fn setup_crafting(
     }
 }
 
-/// Populates the [`DropTable`] with item drops for each terrain voxel.
-///
-/// Byte mapping (matches `DefaultTerrainVoxel::to_byte`):
-///   1 = Grass, 3 = Stone, 5 = Wood, 8 = Snow, 10 = CoalOre
-///
-/// Identity drops (voxel byte == item byte) are omitted — the framework
-/// handles those automatically via the shared byte key:
-///   Dirt (2), Sand (4), Gravel (7), Cobblestone (12), Sandstone (13),
-///   Planks (14), Brick (15).
-///
-/// Leaves (6) and Water (9) drop nothing and are not registered.
-fn setup_drops(mut drop_table: ResMut<DropTable<DefaultItem>>) {
-    // Grass → Dirt (grass block drops dirt, no placeable Grass item)
-    drop_table.register(1, DefaultItem::Dirt, 1, 1);
-    // Stone → Cobblestone (mining_level 1, requires pickaxe)
-    drop_table.register(3, DefaultItem::Cobblestone, 1, 1);
-    // Wood → Log (wood voxel drops a log item, not a wood block)
-    drop_table.register(5, DefaultItem::Log, 1, 1);
-    // Snow → Snowball (snow voxel drops a snowball, not a snow block)
-    drop_table.register(8, DefaultItem::Snowball, 1, 2);
-    // CoalOre → Coal (ore drops processed coal lump)
-    drop_table.register(10, DefaultItem::Coal, 1, 1);
-    // Leaves and Water drop nothing
+/// Gives some terrain blocks drops of their own, on top of the shipped
+/// terrain drops of [`register_content`] (each block with an item of the same
+/// kind drops one of it). Leaves and water drop nothing.
+fn setup_drops(mut drops: ResMut<BlockDropRegistry<DefaultItem>>) {
+    // A grass block drops dirt: there is no grass item.
+    drops.replace_drops("grass", [BlockDropDefinition::fixed(DefaultItem::Dirt, 1)]);
+    // Stone drops cobblestone (mining level 1, needs a pickaxe).
+    drops.replace_drops(
+        "stone",
+        [BlockDropDefinition::fixed(DefaultItem::Cobblestone, 1)],
+    );
+    // Wood drops a log, not a wood block.
+    drops.replace_drops("wood", [BlockDropDefinition::fixed(DefaultItem::Log, 1)]);
+    // Snow drops one or two snowballs, not a snow block.
+    drops.replace_drops(
+        "snow",
+        [BlockDropDefinition::new(
+            DefaultItem::Snowball,
+            DropCount::range(1, 2),
+        )],
+    );
+    // Coal ore drops a coal lump.
+    drops.replace_drops(
+        "coal_ore",
+        [BlockDropDefinition::fixed(DefaultItem::Coal, 1)],
+    );
 }
 
 /// Registers sound effect asset paths.

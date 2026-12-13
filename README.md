@@ -87,7 +87,7 @@ app.insert_resource(HotbarSlotStyle {
 
 ## Visible collectible drops
 
-With the `items` feature, explicitly compose `DropsPlugin<I>` for gameplay and
+With the `items` feature, explicitly compose `DropsPlugin<V, I>` for gameplay and
 `DropVisualPlugin<I>` for optional default presentation. The latter draws small,
 unlit cubes using item colors and shared assets; it requires no external art or
 lights. Full inventories retain drops, partial pickups retain their remainder,
@@ -134,7 +134,7 @@ categories:
 |---|---|---|
 | Engine | Foundation for streamable/renderable voxel worlds | `WorldPlugin`, `RenderPlugin<V>`, `MeshPlugin<V>`, `OcclusionPlugin<V>`, `LoadingPlugin` |
 | World Data | Chunk sources, generation, persistence, lifecycle data | `GeneratorPlugin<V>`, `MultiGeneratorPlugin<V>`, `PersistencePlugin<V>` |
-| Gameplay | Reusable rules and interactions | `VoxelContentPlugin<V>`, `VoxelStatsPlugin`, `VoxelEffectsPlugin`, `MiningPlugin`, `PlacementPlugin`, `PlayerPlugin<V>`, `HotbarPlugin`, `DropsPlugin<I>` |
+| Gameplay | Reusable rules and interactions | `VoxelContentPlugin<V>`, `VoxelStatsPlugin`, `VoxelEffectsPlugin`, `MiningPlugin`, `PlacementPlugin`, `PlayerPlugin<V>`, `HotbarPlugin`, `DropsPlugin<V, I>` |
 | Default Implementation | Replaceable UI/audio/visual defaults | `UiPlugin`, `VoxelHudPlugin`, `SkyboxPlugin`, `FragmentPlugin`, `DropVisualPlugin<I>`, `DefaultAudioPlugin` |
 | Convenience | Bundles, input adapters, compatibility, recipes/prototyping helpers | `VoxelCorePlugin<V>`, `VoxelPlugin<V>`, `MiningInputPlugin<V, I>`, `PlacementInputPlugin<V>` |
 
@@ -344,9 +344,10 @@ helpers and block-drop validation:
   ids that were never registered.
 - `BlockDropRegistry::validate_items(&items)` catches drops that produce item
   values that were never registered.
-- `BlockDropRegistry::apply_to_drop_table(&blocks, &mut drop_table)` bridges
-  author-defined block ids into the runtime voxel-byte `DropTable` consumed by
-  `DropsPlugin`.
+- `DropsPlugin<V, I>` reads `BlockDropRegistry` directly: when a voxel breaks
+  it rolls the drops of its block (`BlockDropRegistry::drops_for_voxel`). A
+  voxel without a block definition, or a block without drops, drops nothing.
+  `replace_drops(id, drops)` overrides the drops of one block.
 - `snapshot()` on block, item, and drop registries returns deterministic
   serializable data for docs, tooling, manifests, or AI inspection.
 
@@ -410,22 +411,38 @@ fn register_items_and_drops(
     drops.validate_items(&items).expect("drops should use registered items");
 }
 
-fn bridge_content_drops_to_runtime(
-    blocks: Res<BlockRegistry<DefaultTerrainVoxel>>,
-    drops: Res<BlockDropRegistry<DefaultItem>>,
-    mut drop_table: ResMut<DropTable<DefaultItem>>,
-) {
-    drops
-        .apply_to_drop_table(&blocks, &mut drop_table)
-        .expect("drops should reference registered blocks");
-}
-
 App::new()
     .add_plugins(MinimalPlugins)
+    .add_plugins(VoxelContentPlugin::<DefaultTerrainVoxel>::new())
     .add_plugins(ItemContentPlugin::<DefaultItem>::new())
     .add_plugins(BlockDropContentPlugin::<DefaultItem>::new())
-    .add_plugins(DropsPlugin::<DefaultItem>::new())
-    .add_systems(Startup, (register_items_and_drops, bridge_content_drops_to_runtime).chain());
+    // Breaking a voxel spawns the drops of its block.
+    .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
+    .add_systems(Startup, register_items_and_drops);
+```
+
+The terrain palette ships the drops it had before 0.15 (each block with an
+item of the same kind drops one of it) as `DefaultItem::terrain_block_drops()`,
+for the block ids of `DefaultTerrainVoxel::block_definitions()`; no plugin
+registers them:
+
+```rust
+use bevy::prelude::*;
+use voxel_framework::prelude::*;
+
+fn register_terrain(
+    mut blocks: ResMut<BlockRegistry<DefaultTerrainVoxel>>,
+    mut drops: ResMut<BlockDropRegistry<DefaultItem>>,
+) {
+    for definition in DefaultTerrainVoxel::block_definitions() {
+        blocks.insert_or_replace(definition);
+    }
+    for (block_id, drop) in DefaultItem::terrain_block_drops() {
+        drops.register_drop(block_id, drop);
+    }
+    // Stone drops cobblestone instead of nothing.
+    drops.replace_drops("stone", [BlockDropDefinition::fixed(DefaultItem::Cobblestone, 1)]);
+}
 ```
 
 Run the headless content example:
@@ -755,7 +772,7 @@ App::new()
 
 ### Partial drop collection
 
-With `DropsPlugin<I>`, collection inserts only what the primary inventory can
+With `DropsPlugin<V, I>`, collection inserts only what the primary inventory can
 accept. A drop of three units arriving with room for one adds one unit and emits
 one `ItemPickedUp<I>` message with `count = 1`; the same drop entity keeps two
 units. When space becomes available, those two can be collected and the entity
@@ -796,7 +813,7 @@ use bevy::prelude::*;
 use voxel_framework::prelude::*;
 
 App::new()
-    .add_plugins(DropsPlugin::<DefaultItem>::new())
+    .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new())
     // Ten minutes, whatever left the item there.
     .insert_resource(DropLifetime::new(600.0));
 ```
@@ -817,7 +834,7 @@ use voxel_framework::prelude::*;
 
 App::new()
     .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
-    .add_plugins(DropsPlugin::<DefaultItem>::new())
+    .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new())
     .add_plugins(DeathDropsPlugin::<DefaultItem>::new())
     .insert_resource(DeathDropsConfig {
         lifetime: 600.0,      // seconds; the default is an ordinary drop: 60

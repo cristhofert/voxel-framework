@@ -1213,7 +1213,7 @@ impl<I: ItemType> Plugin for PickupNotificationPlugin<I> {
         app.init_resource::<PickupNotificationLayout>();
         app.init_resource::<PickupNotificationSeen<I>>();
         register_ui_fonts(app);
-        // Ensure the message is registered even if DropsPlugin<I> is not used.
+        // Ensure the message is registered even if DropsPlugin<V, I> is not used.
         app.add_message::<ItemPickedUp<I>>();
         app.add_message::<ShowPickupNotification<I>>();
         app.add_systems(Startup, spawn_notification_container);

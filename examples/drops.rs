@@ -9,7 +9,7 @@ fn main() {
         .add_plugins(DefaultPlugins)
         .add_plugins((
             MiningPlugin,
-            DropsPlugin::<DefaultItem>::new(),
+            DropsPlugin::<DefaultVoxel, DefaultItem>::new(),
             DropVisualPlugin::<DefaultItem>::new(),
         ))
         .add_systems(Startup, setup)

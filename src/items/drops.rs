@@ -1,11 +1,14 @@
-//! Drop table, world-entity lifecycle, and magnet pickup systems.
+//! Drops of broken voxels, world-entity lifecycle, and magnet pickup systems.
 //!
 //! When a voxel is destroyed the mining subsystem emits a
 //! [`crate::world::VoxelBroken`] message.  This module listens to that message
 //! and drives the full item-drop pipeline:
 //!
-//! 1. **Spawn** — `spawn_drops_system` consults [`DropTable`] and spawns a
-//!    [`DroppedItem`] entity at the broken voxel's world position.
+//! 1. **Spawn** — `spawn_drops_system` looks the broken voxel up in
+//!    [`crate::content::BlockRegistry`], rolls the drops of its block from
+//!    [`crate::content::BlockDropRegistry`] and spawns a [`DroppedItem`]
+//!    entity for each at the broken voxel's world position. A voxel without
+//!    a block definition, or a block without drops, drops nothing.
 //! 2. **Attract** — `magnet_system` applies a configurable acceleration toward
 //!    any entity tagged with [`ItemCollector`] once the item is within
 //!    [`MagnetConfig::radius`] world units.
@@ -20,239 +23,27 @@
 //! # Plugin registration
 //!
 //! [`DropsPlugin`] is intentionally **not** bundled inside
-//! [`crate::VoxelPlugin`] because it is generic over `I: `[`ItemType`].
-//! Add it explicitly in game code, alongside
+//! [`crate::VoxelPlugin`] because it is generic over the voxel and item
+//! types. Add it explicitly in game code, alongside
 //! [`crate::generator::GeneratorPlugin`]:
 //!
 //! ```rust,no_run
 //! use bevy::prelude::*;
 //! use voxel_framework::items::{DefaultItem, DropsPlugin};
+//! use voxel_framework::voxel::DefaultTerrainVoxel;
 //!
-//! App::new().add_plugins(DropsPlugin::<DefaultItem>::new());
+//! App::new().add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
 //! ```
 
-use std::collections::HashMap;
 use std::marker::PhantomData;
 
 use bevy::prelude::*;
 
+use crate::content::{BlockDropRegistry, BlockRegistry};
+use crate::voxel::VoxelType;
 use crate::world::VoxelBroken;
 
 use super::inventory::{ContainerComponent, ItemPickedUp, ItemType, PrimaryContainer};
-
-// ─── DropTable ────────────────────────────────────────────────────────────────
-
-/// One runtime drop entry for a voxel byte.
-///
-/// This is the runtime counterpart of
-/// [`crate::content::BlockDropDefinition`]. It is intentionally keyed by voxel
-/// byte because [`DropsPlugin`] reacts to [`crate::world::VoxelBroken`] events,
-/// and those events carry the destroyed voxel byte.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct DropTableEntry<I: ItemType> {
-    /// Item produced by this entry.
-    pub item: I,
-    /// Minimum count, inclusive.
-    pub min_count: u32,
-    /// Maximum count, inclusive.
-    pub max_count: u32,
-    /// Probability in `0.0..=1.0`.
-    pub chance: f32,
-}
-
-impl<I: ItemType> DropTableEntry<I> {
-    /// Creates a guaranteed drop entry.
-    pub fn new(item: I, min_count: u32, max_count: u32) -> Self {
-        Self::with_chance(item, min_count, max_count, 1.0)
-    }
-
-    /// Creates a drop entry with an explicit probability.
-    pub fn with_chance(item: I, min_count: u32, max_count: u32, chance: f32) -> Self {
-        Self {
-            item,
-            min_count: min_count.min(max_count),
-            max_count: min_count.max(max_count),
-            chance: chance.clamp(0.0, 1.0),
-        }
-    }
-}
-
-/// Mapping from voxel byte IDs to item drop definitions.
-///
-/// Each entry associates a voxel byte value (the `u8` returned by
-/// [`crate::voxel::VoxelType::to_byte`]) with an item type and a drop-count
-/// range `[min, max]`. Runtime entries may also carry a chance, and a voxel may
-/// have multiple entries. When a matching voxel is broken,
-/// `spawn_drops_system` queries this table and selects counts/chance outcomes
-/// using deterministic pseudo-random values seeded from the voxel's world
-/// position. If `min == max` the count is always fixed.
-///
-/// [`DropTable`] is initialized empty; register entries before the first
-/// [`crate::world::VoxelBroken`] message is processed.  It is available as a
-/// Bevy [`Resource`] after [`DropsPlugin`] is added.
-///
-/// # Examples
-///
-/// ```rust,no_run
-/// use voxel_framework::items::{DropTable, DefaultItem};
-///
-/// let mut table = DropTable::<DefaultItem>::new();
-/// // Voxel byte 1 drops 1–3 rock fragments.
-/// table.register(1, DefaultItem::RockFragment, 1, 3);
-/// // Voxel byte 2 always drops exactly 1 iron ore.
-/// table.register(2, DefaultItem::IronOre, 1, 1);
-/// // Voxel byte 3 can produce multiple runtime entries.
-/// table.add_entry(3, voxel_framework::items::DropTableEntry::new(DefaultItem::Cobblestone, 1, 1));
-/// table.add_entry(3, voxel_framework::items::DropTableEntry::with_chance(DefaultItem::Coal, 1, 2, 0.25));
-/// ```
-#[derive(Resource, Debug, Clone)]
-pub struct DropTable<I: ItemType> {
-    /// Internal map: `voxel_byte` → runtime drop entries.
-    entries: HashMap<u8, Vec<DropTableEntry<I>>>,
-}
-
-impl<I: ItemType> DropTable<I> {
-    /// Creates an empty drop table.
-    pub fn new() -> Self {
-        Self {
-            entries: HashMap::new(),
-        }
-    }
-
-    /// Registers a drop for the given voxel byte.
-    ///
-    /// When a voxel with `voxel_byte` is broken, between `min` and `max` items
-    /// (inclusive) of `item` will be dropped. If `min == max` the count is
-    /// always fixed.
-    ///
-    /// This replaces any previous runtime entries for the voxel byte, preserving
-    /// the historical one-entry behavior of [`DropTable::register`]. Use
-    /// [`DropTable::add_entry`] when a voxel should produce multiple drops.
-    pub fn register(&mut self, voxel_byte: u8, item: I, min: u32, max: u32) {
-        self.replace_entries(voxel_byte, [DropTableEntry::new(item, min, max)]);
-    }
-
-    /// Registers a single probabilistic drop for the given voxel byte.
-    ///
-    /// Like [`DropTable::register`], this replaces any previous entries for the
-    /// voxel byte.
-    pub fn register_with_chance(
-        &mut self,
-        voxel_byte: u8,
-        item: I,
-        min: u32,
-        max: u32,
-        chance: f32,
-    ) {
-        self.replace_entries(
-            voxel_byte,
-            [DropTableEntry::with_chance(item, min, max, chance)],
-        );
-    }
-
-    /// Appends one runtime entry without removing existing entries for the same
-    /// voxel byte.
-    pub fn add_entry(&mut self, voxel_byte: u8, entry: DropTableEntry<I>) {
-        self.entries.entry(voxel_byte).or_default().push(entry);
-    }
-
-    /// Replaces all runtime entries for one voxel byte.
-    pub fn replace_entries(
-        &mut self,
-        voxel_byte: u8,
-        entries: impl IntoIterator<Item = DropTableEntry<I>>,
-    ) {
-        self.entries
-            .insert(voxel_byte, entries.into_iter().collect());
-    }
-
-    /// Iterates over all explicitly registered drop entries.
-    ///
-    /// Yields `(voxel_byte, item, min_count, max_count)` for each registration.
-    /// Identity-fallback entries (not explicitly registered) are not included.
-    pub fn iter_entries(&self) -> impl Iterator<Item = (u8, I, u32, u32)> + '_ {
-        self.iter_drop_entries()
-            .map(|(voxel_byte, entry)| (voxel_byte, entry.item, entry.min_count, entry.max_count))
-    }
-
-    /// Iterates over all explicitly registered runtime drop entries, including
-    /// chance metadata.
-    pub fn iter_drop_entries(&self) -> impl Iterator<Item = (u8, &DropTableEntry<I>)> + '_ {
-        self.entries
-            .iter()
-            .flat_map(|(&voxel_byte, entries)| entries.iter().map(move |entry| (voxel_byte, entry)))
-    }
-
-    /// Returns the drop for `voxel_byte`, using `seed` for deterministic count
-    /// selection within `[min, max]`.
-    ///
-    /// Explicit registrations always win. If no entry is registered for
-    /// `voxel_byte`, falls back to the identity mapping: `I::from_byte(voxel_byte)`
-    /// with count 1. If the resulting item is the empty sentinel (i.e.
-    /// `item.to_byte() == 0`), returns `None` — meaning no drop.
-    pub fn get_drop(&self, voxel_byte: u8, seed: u64) -> Option<(I, u32)> {
-        self.get_drops(voxel_byte, seed).into_iter().next()
-    }
-
-    /// Returns all drops produced for `voxel_byte` with deterministic chance
-    /// rolls and count selection.
-    pub fn get_drops(&self, voxel_byte: u8, seed: u64) -> Vec<(I, u32)> {
-        if let Some(entries) = self.entries.get(&voxel_byte) {
-            return entries
-                .iter()
-                .enumerate()
-                .filter_map(|(index, entry)| entry.roll(seed, index as u64))
-                .collect();
-        }
-
-        // Identity fallback: try mapping the voxel byte directly to an item.
-        let item = I::from_byte(voxel_byte);
-        if !item.is_empty() {
-            vec![(item, 1)]
-        } else {
-            Vec::new()
-        }
-    }
-}
-
-impl<I: ItemType> DropTableEntry<I> {
-    fn roll(&self, seed: u64, salt: u64) -> Option<(I, u32)> {
-        if self.item.is_empty() || self.max_count == 0 || self.chance <= 0.0 {
-            return None;
-        }
-
-        let chance_roll = unit_interval(seed, salt);
-        if chance_roll > self.chance {
-            return None;
-        }
-
-        let count = if self.min_count == self.max_count {
-            self.min_count
-        } else {
-            let range = (self.max_count - self.min_count + 1) as u64;
-            self.min_count + (lcg(seed, salt.wrapping_add(1)) % range) as u32
-        };
-
-        (count > 0).then_some((self.item, count))
-    }
-}
-
-fn lcg(seed: u64, salt: u64) -> u64 {
-    seed.wrapping_add(salt.wrapping_mul(0x9E37_79B9_7F4A_7C15))
-        .wrapping_mul(6364136223846793005)
-        .wrapping_add(1442695040888963407)
-}
-
-fn unit_interval(seed: u64, salt: u64) -> f32 {
-    let value = lcg(seed, salt) >> 40;
-    value as f32 / ((1u64 << 24) - 1) as f32
-}
-
-impl<I: ItemType> Default for DropTable<I> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 
 // ─── MagnetConfig ─────────────────────────────────────────────────────────────
 
@@ -329,7 +120,7 @@ pub const DROP_LIFETIME_SECS: f32 = 60.0;
 /// use voxel_framework::prelude::*;
 ///
 /// App::new()
-///     .add_plugins(DropsPlugin::<DefaultItem>::new())
+///     .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
 ///     // Every item lying in the world stays for ten minutes.
 ///     .insert_resource(DropLifetime::new(600.0));
 /// ```
@@ -493,13 +284,18 @@ pub struct ItemCollector;
 
 // ─── Systems ─────────────────────────────────────────────────────────────────
 
-/// Reads [`VoxelBroken`] messages and spawns [`DroppedItem`] entities using
-/// [`DropTable`].
-fn spawn_drops_system<I: ItemType>(
+/// Reads [`VoxelBroken`] messages and spawns the drops of each broken voxel
+/// from [`BlockDropRegistry`]. Without a [`BlockRegistry`] nothing drops.
+fn spawn_drops_system<V: VoxelType, I: ItemType>(
     mut broken_reader: MessageReader<VoxelBroken>,
-    drop_table: Res<DropTable<I>>,
+    blocks: Option<Res<BlockRegistry<V>>>,
+    drops: Res<BlockDropRegistry<I>>,
     mut commands: Commands,
 ) {
+    let Some(blocks) = blocks else {
+        broken_reader.clear();
+        return;
+    };
     for event in broken_reader.read() {
         // Use world position bits as a deterministic seed.
         let seed = {
@@ -511,7 +307,8 @@ fn spawn_drops_system<I: ItemType>(
                 .wrapping_add(z)
         };
 
-        for (item, count) in drop_table.get_drops(event.voxel_byte, seed) {
+        let voxel = V::from_byte(event.voxel_byte);
+        for (item, count) in drops.drops_for_voxel(voxel, &blocks, seed) {
             spawn_dropped_item(&mut commands, item, count, event.world_pos);
         }
     }
@@ -586,36 +383,59 @@ fn magnet_system<I: ItemType>(
 
 // ─── DropsPlugin ─────────────────────────────────────────────────────────────
 
-/// Plugin that wires up the full item-drop pipeline for item type `I`.
+/// Plugin that wires up the full item-drop pipeline for voxel type `V` and
+/// item type `I`.
 ///
 /// Registering this plugin inserts the following resources (with defaults) and
 /// systems into the Bevy [`App`]:
 ///
 /// | Resource | Purpose |
 /// |---|---|
-/// | [`DropTable<I>`] | Empty table; populate it in a `Startup` system |
+/// | [`BlockDropRegistry<I>`] | Empty unless the game or [`crate::content::BlockDropContentPlugin`] made one; register drops in a `Startup` system |
 /// | [`MagnetConfig`] | Tunable attraction radius and force |
-/// | [`crate::items::inventory::Inventory<I>`] | Player's item storage |
+///
+/// Drops are rolled from [`BlockDropRegistry::drops_for_voxel`], so the
+/// broken voxel needs a definition in the [`BlockRegistry<V>`] of
+/// [`crate::content::VoxelContentPlugin`]; without that resource nothing
+/// drops.
 ///
 /// It also registers the [`crate::items::inventory::ItemPickedUp<I>`] message
 /// type and adds `spawn_drops_system` and `magnet_system` to the `Update`
 /// schedule.
 ///
-/// **This plugin is NOT included in [`crate::VoxelPlugin`]** — because it is
-/// generic over `I: `[`ItemType`], it must be added separately by game code.
-/// Add it alongside [`crate::generator::GeneratorPlugin`]:
+/// **This plugin is NOT included in [`crate::VoxelPlugin`]**; add it
+/// separately in game code:
 ///
 /// ```rust,no_run
 /// use bevy::prelude::*;
+/// use voxel_framework::content::{
+///     BlockDefinition, BlockDropContentPlugin, BlockDropDefinition, BlockDropRegistry,
+///     BlockRegistry, VoxelContentPlugin,
+/// };
 /// use voxel_framework::items::{DefaultItem, DropsPlugin};
+/// use voxel_framework::voxel::DefaultTerrainVoxel;
 ///
-/// App::new().add_plugins(DropsPlugin::<DefaultItem>::new());
+/// fn register_drops(
+///     mut blocks: ResMut<BlockRegistry<DefaultTerrainVoxel>>,
+///     mut drops: ResMut<BlockDropRegistry<DefaultItem>>,
+/// ) {
+///     blocks
+///         .register(BlockDefinition::new("stone", DefaultTerrainVoxel::Stone))
+///         .unwrap();
+///     drops.register_drop("stone", BlockDropDefinition::fixed(DefaultItem::Cobblestone, 1));
+/// }
+///
+/// App::new()
+///     .add_plugins(VoxelContentPlugin::<DefaultTerrainVoxel>::new())
+///     .add_plugins(BlockDropContentPlugin::<DefaultItem>::new())
+///     .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
+///     .add_systems(Startup, register_drops);
 /// ```
-pub struct DropsPlugin<I: ItemType> {
-    _marker: PhantomData<I>,
+pub struct DropsPlugin<V: VoxelType, I: ItemType> {
+    _marker: PhantomData<(V, I)>,
 }
 
-impl<I: ItemType> DropsPlugin<I> {
+impl<V: VoxelType, I: ItemType> DropsPlugin<V, I> {
     /// Creates a new `DropsPlugin`.
     pub fn new() -> Self {
         Self {
@@ -624,18 +444,18 @@ impl<I: ItemType> DropsPlugin<I> {
     }
 }
 
-impl<I: ItemType> Default for DropsPlugin<I> {
+impl<V: VoxelType, I: ItemType> Default for DropsPlugin<V, I> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<I: ItemType> Plugin for DropsPlugin<I> {
+impl<V: VoxelType, I: ItemType> Plugin for DropsPlugin<V, I> {
     fn build(&self, app: &mut App) {
-        app.init_resource::<DropTable<I>>();
+        app.init_resource::<BlockDropRegistry<I>>();
         app.init_resource::<MagnetConfig>();
         app.add_message::<ItemPickedUp<I>>();
-        app.add_systems(Update, spawn_drops_system::<I>);
+        app.add_systems(Update, spawn_drops_system::<V, I>);
         app.add_systems(Update, magnet_system::<I>);
     }
 }
@@ -643,9 +463,99 @@ impl<I: ItemType> Plugin for DropsPlugin<I> {
 // ─── Tests ───────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::content::{BlockDefinition, BlockDropDefinition, DropCount};
     use crate::items::DefaultItem;
+    use crate::voxel::DefaultTerrainVoxel;
+
+    /// Defines the terrain voxel of `byte` as a block (if it is not one yet)
+    /// whose drop is `min..=max` of `item`.
+    pub(crate) fn drop_rule(app: &mut App, byte: u8, item: DefaultItem, min: u32, max: u32) {
+        let voxel = DefaultTerrainVoxel::from_byte(byte);
+        let id = voxel.name().to_lowercase();
+        let world = app.world_mut();
+        let mut blocks = world.get_resource_or_init::<BlockRegistry<DefaultTerrainVoxel>>();
+        if blocks.get(&id).is_none() {
+            blocks
+                .register(BlockDefinition::new(id.clone(), voxel))
+                .unwrap();
+        }
+        world
+            .resource_mut::<BlockDropRegistry<DefaultItem>>()
+            .register_drop(
+                id,
+                BlockDropDefinition::new(item, DropCount::range(min, max)),
+            );
+    }
+
+    fn drop_count(app: &mut App) -> usize {
+        let world = app.world_mut();
+        world
+            .query::<&DroppedItem<DefaultItem>>()
+            .iter(world)
+            .count()
+    }
+
+    #[test]
+    fn a_broken_voxel_whose_block_has_no_drops_drops_nothing() {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .add_message::<VoxelBroken>()
+            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
+        drop_rule(&mut app, 7, DefaultItem::Coal, 1, 1);
+        // Dirt (byte 2) is not a block; sand (byte 4) is a block without
+        // drops. Both bytes are also item bytes.
+        app.world_mut()
+            .resource_mut::<BlockRegistry<DefaultTerrainVoxel>>()
+            .register(BlockDefinition::new("sand", DefaultTerrainVoxel::Sand))
+            .unwrap();
+        app.world_mut().write_message(broken_voxel(Vec3::ZERO, 2));
+        app.world_mut().write_message(broken_voxel(Vec3::ONE, 4));
+
+        app.update();
+
+        assert_eq!(drop_count(&mut app), 0);
+    }
+
+    #[test]
+    fn without_a_block_registry_nothing_drops() {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .add_message::<VoxelBroken>()
+            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
+        app.world_mut().write_message(broken_voxel(Vec3::ZERO, 2));
+
+        app.update();
+
+        assert_eq!(drop_count(&mut app), 0);
+    }
+
+    #[test]
+    fn the_plugin_keeps_a_drop_registry_the_game_filled() {
+        let mut drops = BlockDropRegistry::<DefaultItem>::default();
+        drops.register_drop("gravel", BlockDropDefinition::fixed(DefaultItem::Coal, 3));
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .add_message::<VoxelBroken>()
+            .insert_resource(drops)
+            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
+        let mut blocks = BlockRegistry::<DefaultTerrainVoxel>::default();
+        blocks
+            .register(BlockDefinition::new("gravel", DefaultTerrainVoxel::Gravel))
+            .unwrap();
+        app.insert_resource(blocks);
+        app.world_mut().write_message(broken_voxel(Vec3::ZERO, 7));
+
+        app.update();
+
+        let world = app.world_mut();
+        let drop = world
+            .query::<&DroppedItem<DefaultItem>>()
+            .single(world)
+            .unwrap();
+        assert_eq!((drop.item, drop.count), (DefaultItem::Coal, 3));
+    }
 
     fn broken_voxel(world_pos: Vec3, voxel_byte: u8) -> VoxelBroken {
         VoxelBroken {
@@ -661,10 +571,8 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
-            .add_plugins(DropsPlugin::<DefaultItem>::new());
-        app.world_mut()
-            .resource_mut::<DropTable<DefaultItem>>()
-            .register(7, DefaultItem::Coal, 2, 2);
+            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
+        drop_rule(&mut app, 7, DefaultItem::Coal, 2, 2);
         app.world_mut()
             .write_message(broken_voxel(Vec3::new(1.0, 2.0, 3.0), 7));
         app.update();
@@ -710,10 +618,8 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
-            .add_plugins(DropsPlugin::<DefaultItem>::new());
-        app.world_mut()
-            .resource_mut::<DropTable<DefaultItem>>()
-            .register(7, DefaultItem::Coal, 2, 2);
+            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
+        drop_rule(&mut app, 7, DefaultItem::Coal, 2, 2);
         app
     }
 
@@ -862,7 +768,7 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
-            .add_plugins(DropsPlugin::<DefaultItem>::new());
+            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
         let player = app
             .world_mut()
             .spawn((
@@ -903,7 +809,7 @@ mod tests {
             let mut app = App::new();
             app.init_resource::<Time>()
                 .add_message::<VoxelBroken>()
-                .add_plugins(DropsPlugin::<DefaultItem>::new());
+                .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
             for _ in 0..collectors {
                 app.world_mut().spawn((ItemCollector, Transform::default()));
             }
@@ -946,10 +852,8 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
-            .add_plugins(DropsPlugin::<DefaultItem>::new());
-        app.world_mut()
-            .resource_mut::<DropTable<DefaultItem>>()
-            .register(1, DefaultItem::RockFragment, 1, 1);
+            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
+        drop_rule(&mut app, 1, DefaultItem::RockFragment, 1, 1);
         let position = Vec3::new(18.5, -12.5, 36.5);
         app.world_mut().write_message(VoxelBroken {
             chunk_coord: IVec3::new(1, -1, 2),
@@ -980,7 +884,7 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
-            .add_plugins(DropsPlugin::<DefaultItem>::new());
+            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
         let player = app
             .world_mut()
             .spawn((
@@ -1063,7 +967,7 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
-            .add_plugins(DropsPlugin::<DefaultItem>::new());
+            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
         let item = DefaultItem::RockFragment;
         let mut container = ContainerComponent::<DefaultItem>::new(1);
         // Published inventories use u32 aggregate quantities: leave room for one.
@@ -1151,7 +1055,7 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
-            .add_plugins(DropsPlugin::<DefaultItem>::new());
+            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
         let mut container = ContainerComponent::<DefaultItem>::new(1);
         assert_eq!(container.0.add(DefaultItem::IronOre, 1), 0);
         let player = app
@@ -1235,92 +1139,5 @@ mod tests {
                 assert_eq!(pickup.count, 3);
             }
         }
-    }
-
-    #[test]
-    fn test_drop_table_get_drop() {
-        let mut table = DropTable::<DefaultItem>::new();
-        table.register(1, DefaultItem::RockFragment, 1, 3);
-
-        // With seed 0: deterministic count should be in [1, 3].
-        let result = table.get_drop(1, 0);
-        assert!(result.is_some());
-        let (item, count) = result.unwrap();
-        assert_eq!(item, DefaultItem::RockFragment);
-        assert!((1..=3).contains(&count));
-    }
-
-    #[test]
-    fn test_drop_table_no_entry_returns_none() {
-        let table = DropTable::<DefaultItem>::new();
-        assert!(table.get_drop(99, 42).is_none());
-    }
-
-    #[test]
-    fn test_drop_table_fixed_count() {
-        let mut table = DropTable::<DefaultItem>::new();
-        table.register(2, DefaultItem::IronOre, 5, 5);
-        let (_, count) = table.get_drop(2, 12345).unwrap();
-        assert_eq!(count, 5);
-    }
-
-    #[test]
-    fn test_drop_table_identity_fallback_with_other_entries() {
-        let mut table = DropTable::<DefaultItem>::new();
-        table.register(2, DefaultItem::Dirt, 1, 1);
-        let (item, count) = table.get_drop(11, 0).unwrap();
-        assert_eq!(item, DefaultItem::IronOre);
-        assert_eq!(count, 1);
-    }
-
-    #[test]
-    fn drop_table_supports_multiple_runtime_entries() {
-        let mut table = DropTable::<DefaultItem>::new();
-        table.add_entry(3, DropTableEntry::new(DefaultItem::Cobblestone, 1, 1));
-        table.add_entry(3, DropTableEntry::new(DefaultItem::Coal, 2, 2));
-
-        let drops = table.get_drops(3, 123);
-        assert_eq!(drops.len(), 2);
-        assert_eq!(drops[0], (DefaultItem::Cobblestone, 1));
-        assert_eq!(drops[1], (DefaultItem::Coal, 2));
-    }
-
-    #[test]
-    fn register_preserves_single_entry_replacement_behavior() {
-        let mut table = DropTable::<DefaultItem>::new();
-        table.add_entry(3, DropTableEntry::new(DefaultItem::Cobblestone, 1, 1));
-        table.add_entry(3, DropTableEntry::new(DefaultItem::Coal, 1, 1));
-
-        table.register(3, DefaultItem::IronOre, 1, 1);
-
-        let drops = table.get_drops(3, 0);
-        assert_eq!(drops, vec![(DefaultItem::IronOre, 1)]);
-    }
-
-    #[test]
-    fn drop_table_entry_chance_can_disable_a_drop() {
-        let mut table = DropTable::<DefaultItem>::new();
-        table.add_entry(
-            3,
-            DropTableEntry::with_chance(DefaultItem::Cobblestone, 1, 1, 0.0),
-        );
-        table.add_entry(3, DropTableEntry::with_chance(DefaultItem::Coal, 1, 1, 1.0));
-
-        let drops = table.get_drops(3, 0);
-        assert_eq!(drops, vec![(DefaultItem::Coal, 1)]);
-    }
-
-    #[test]
-    fn iter_drop_entries_includes_chance_metadata() {
-        let mut table = DropTable::<DefaultItem>::new();
-        table.register_with_chance(3, DefaultItem::Cobblestone, 1, 2, 0.25);
-
-        let entries: Vec<_> = table.iter_drop_entries().collect();
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].0, 3);
-        assert_eq!(entries[0].1.item, DefaultItem::Cobblestone);
-        assert_eq!(entries[0].1.min_count, 1);
-        assert_eq!(entries[0].1.max_count, 2);
-        assert_eq!(entries[0].1.chance, 0.25);
     }
 }

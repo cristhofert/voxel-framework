@@ -114,8 +114,7 @@ pub trait Container<I: ItemType> {
 /// Contract that all item types must satisfy to participate in the item pipeline.
 ///
 /// Implement this trait for any `Copy + Hash + Default` enum to make it usable
-/// with [`Inventory`], [`crate::items::drops::DropTable`],
-/// [`crate::items::drops::DropsPlugin`], and
+/// with [`Inventory`], [`crate::items::drops::DropsPlugin`], and
 /// [`crate::items::persistence::save_inventory`] /
 /// [`crate::items::persistence::load_inventory`].
 ///
@@ -128,7 +127,7 @@ pub trait Container<I: ItemType> {
 /// * `Copy + Clone` — slots are copied freely; no heap allocation per item.
 /// * `Default` — produces the empty-sentinel value.
 /// * `PartialEq + Eq + Hash` — required for slot deduplication and hash-map
-///   lookups in [`crate::items::drops::DropTable`].
+///   lookups in the content registries.
 /// * `Send + Sync + 'static` — required for use as a Bevy [`Resource`] type
 ///   parameter.
 /// * [`to_byte`](ItemType::to_byte) / [`from_byte`](ItemType::from_byte) —
@@ -570,8 +569,9 @@ pub struct ItemPickedUp<I: ItemType> {
 /// Built-in item type covering common mineral pickups.
 ///
 /// `DefaultItem` is the item counterpart of [`crate::voxel::DefaultVoxel`]:
-/// it implements [`ItemType`] out of the box and is wired into the default
-/// [`crate::items::drops::DropTable`] entries provided by the framework.
+/// it implements [`ItemType`] out of the box. Its definitions and the drops
+/// of the terrain blocks ship as [`DefaultItem::item_definitions`] and
+/// [`DefaultItem::terrain_block_drops`], which the game registers.
 ///
 /// `Empty` is the empty-slot sentinel returned by [`Default`] and by
 /// [`ItemType::from_byte`] for unknown byte values.  It should never appear
