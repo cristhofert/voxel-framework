@@ -23,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `BlockDefinition::engine()` always returns the engine
+  properties of its voxel value (`BlockEngineProperties::from_voxel`), which
+  is what meshing, collision and rendering read. The setter
+  `BlockDefinition::engine_properties` and the constructors
+  `BlockEngineProperties::new` and `::empty` are removed; snapshots keep the
+  `engine` field. Migration: remove the `engine_properties(..)` call and
+  change the block's `VoxelType` implementation (`is_solid`, `color`,
+  `alpha`, `texture_layer`) instead (#179, step 1).
 - Tests and examples build Bevy without its default features: the
   dev-dependency now lists only what they use (window and platform, UI
   rendering, the default font, PNG textures, tonemapping LUTs, audio). Cargo

@@ -6,12 +6,12 @@
 //! block definitions can be registered, queried, tagged, and annotated with
 //! custom attributes.
 //!
-//! The framework still needs a few technical contracts to drive engine systems
-//! such as meshing, rendering, and collision. Those live in
-//! [`BlockEngineProperties`]. Everything else — gameplay categories, hardness
-//! semantics, factions, rarity, economy values, magic conductivity, oxygen
-//! rules, and so on — belongs to game-authored [`ContentValue`] attributes or
-//! author-defined tags.
+//! The technical contracts that drive engine systems such as meshing,
+//! rendering, and collision come from the [`VoxelType`] implementation;
+//! [`BlockEngineProperties`] shows them for each definition. Everything else —
+//! gameplay categories, hardness semantics, factions, rarity, economy values,
+//! magic conductivity, oxygen rules, and so on — belongs to game-authored
+//! [`ContentValue`] attributes or author-defined tags.
 //!
 //! # Example
 //!
@@ -245,11 +245,12 @@ impl From<[f32; 4]> for ContentValue {
     }
 }
 
-/// Engine-facing block contracts derived from or attached to a voxel value.
+/// Engine-facing block contracts derived from a voxel value.
 ///
-/// These are not gameplay categories. They are the minimum technical facts the
-/// framework may need for systems such as rendering, meshing, collision, and
-/// visibility. Game-specific meaning belongs in [`BlockDefinition::attributes`]
+/// These are not gameplay categories. They are the technical facts that
+/// rendering, meshing, collision and visibility read from [`VoxelType`],
+/// shown as one value for inspection and snapshots; editing a copy changes
+/// nothing in the engine. Game-specific meaning belongs in [`BlockDefinition::attributes`]
 /// and [`BlockDefinition::tags`].
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct BlockEngineProperties {
@@ -266,23 +267,6 @@ pub struct BlockEngineProperties {
 }
 
 impl BlockEngineProperties {
-    /// Creates engine properties with explicit values.
-    pub fn new(
-        emits_mesh: bool,
-        collidable: bool,
-        opacity: f32,
-        color: [f32; 4],
-        texture_layers: [u32; 6],
-    ) -> Self {
-        Self {
-            emits_mesh,
-            collidable,
-            opacity,
-            color,
-            texture_layers,
-        }
-    }
-
     /// Derives engine properties from an existing [`VoxelType`] value.
     pub fn from_voxel<V: VoxelType>(voxel: V) -> Self {
         Self {
@@ -300,11 +284,6 @@ impl BlockEngineProperties {
             ],
         }
     }
-
-    /// A fully empty technical block: no mesh, no collider, no opacity.
-    pub fn empty() -> Self {
-        Self::new(false, false, 0.0, [0.0, 0.0, 0.0, 0.0], [0; 6])
-    }
 }
 
 /// Author-defined block content associated with a concrete voxel value.
@@ -313,7 +292,6 @@ pub struct BlockDefinition<V: VoxelType> {
     id: ContentId,
     voxel: V,
     display_name: String,
-    engine: BlockEngineProperties,
     attributes: HashMap<String, ContentValue>,
     tags: HashSet<String>,
 }
@@ -346,7 +324,6 @@ impl<V: VoxelType> BlockDefinition<V> {
             id: id.into(),
             voxel,
             display_name: voxel.name().to_owned(),
-            engine: BlockEngineProperties::from_voxel(voxel),
             attributes: HashMap::new(),
             tags: HashSet::new(),
         }
@@ -373,15 +350,14 @@ impl<V: VoxelType> BlockDefinition<V> {
         self
     }
 
-    /// Returns engine-facing technical properties.
+    /// Returns the engine-facing technical properties of the voxel value,
+    /// as [`BlockEngineProperties::from_voxel`] derives them.
+    ///
+    /// They are a read-only view of the [`VoxelType`] implementation, which
+    /// is what meshing, collision and rendering read. To change how a block
+    /// is drawn or collides, change its `VoxelType`.
     pub fn engine(&self) -> BlockEngineProperties {
-        self.engine
-    }
-
-    /// Replaces engine-facing technical properties.
-    pub fn engine_properties(mut self, engine: BlockEngineProperties) -> Self {
-        self.engine = engine;
-        self
+        BlockEngineProperties::from_voxel(self.voxel)
     }
 
     /// Adds or replaces an author-defined gameplay attribute.
@@ -460,7 +436,7 @@ impl<V: VoxelType> BlockDefinition<V> {
             id: self.id.clone(),
             display_name: self.display_name.clone(),
             voxel_byte: self.voxel.to_byte(),
-            engine: self.engine,
+            engine: self.engine(),
             attributes: ordered_attributes(&self.attributes),
             tags: ordered_tags(&self.tags),
         }
@@ -1404,6 +1380,19 @@ mod tests {
     #[cfg(feature = "items")]
     use crate::items::DefaultItem;
     use crate::voxel::DefaultTerrainVoxel;
+
+    #[test]
+    fn engine_properties_and_snapshot_come_from_the_voxel_type() {
+        for voxel in [DefaultTerrainVoxel::Water, DefaultTerrainVoxel::Stone] {
+            let definition = BlockDefinition::new("block", voxel)
+                .named("Block")
+                .tag("terrain")
+                .attribute("fragile", true);
+            let expected = BlockEngineProperties::from_voxel(voxel);
+            assert_eq!(definition.engine(), expected);
+            assert_eq!(definition.snapshot().engine, expected);
+        }
+    }
 
     #[test]
     fn block_definition_keeps_author_defined_attributes_and_tags() {
