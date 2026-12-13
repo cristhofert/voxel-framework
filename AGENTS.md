@@ -279,6 +279,9 @@ does nothing:
 
 ## Where to look next
 
+- **[CONTRACT.md](./CONTRACT.md)** — what every game on the framework has in
+  common, what a game may change, what the framework never does, and which
+  rules the code does not follow yet.
 - **[README.md](./README.md)** — full guide: world config, persistence, LOD,
   occlusion, mining/placement, player, custom voxel types, custom generators.
 - **[examples/basic_world.rs](./examples/basic_world.rs)** — minimal working game

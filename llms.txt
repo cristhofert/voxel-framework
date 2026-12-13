@@ -17,6 +17,7 @@ Key mental model: implement (or use the built-in `DefaultVoxel`) the `VoxelType`
 
 - [AGENTS.md](./AGENTS.md): Fast orientation for agents building a game with the crate — core model, the plugin decision, and the non-obvious runtime gotchas.
 - [README.md](./README.md): Full usage guide — quick start, stability, known limitations, world config, persistence, LOD, occlusion, mining/placement, player, custom voxel types and generators.
+- [CONTRACT.md](./CONTRACT.md): What every game on the framework has in common, what a game may change, what the framework never does; each rule marked as holding or pending with its issue.
 - [docs/architecture.md](./docs/architecture.md): Plugin catalog, runtime pipeline, persistence flow, interaction flow, player modes, and extension seams.
 
 ## Examples
