@@ -307,7 +307,10 @@ fn setup(
         TextureDimension::D2,
         grey_pixel,
         TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::RENDER_WORLD,
+        // Kept in the main world too: `assemble_texture_array` reads its
+        // pixels after the PNGs load, and a RENDER_WORLD-only image loses
+        // them at its first extraction.
+        RenderAssetUsages::default(),
     );
     let placeholder_handle = images.add(placeholder);
 
