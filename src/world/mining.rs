@@ -58,7 +58,7 @@ use crate::items::inventory::{ContainerComponent, PrimaryContainer};
 #[cfg(feature = "items")]
 use crate::items::{HotbarState, ItemType};
 #[cfg(feature = "items")]
-use crate::player::effects::AppliedEffectModifiers;
+use crate::player::PlayerModifiers;
 use crate::voxel::VoxelType;
 
 use super::{ChunkManager, ChunkModified, record_voxel_edit};
@@ -615,7 +615,7 @@ pub fn hotbar_to_tool_system<I: ItemType>(
     hotbar: Res<HotbarState>,
     container_query: Query<&ContainerComponent<I>, With<PrimaryContainer>>,
     mut tool_stats: ResMut<ToolStats>,
-    applied: Option<Res<AppliedEffectModifiers>>,
+    modifiers: Option<Res<PlayerModifiers>>,
     items: Option<Res<ItemRegistry<I>>>,
 ) {
     let Ok(container) = container_query.single() else {
@@ -627,11 +627,7 @@ pub fn hotbar_to_tool_system<I: ItemType>(
         // Without a registry, or without a definition, the item is a bare hand.
         let (level, speed) = items.as_deref().map_or((0, 1.0), |r| r.tool_of(slot.item));
         tool_stats.tool_level = level;
-        tool_stats.tool_speed = speed
-            * applied
-                .as_deref()
-                .map(|a| a.0.mining_speed_mult)
-                .unwrap_or(1.0);
+        tool_stats.tool_speed = speed * modifiers.as_deref().map_or(1.0, |m| m.mining_speed);
     } else {
         tool_stats.reset();
     }
@@ -897,6 +893,14 @@ mod tests {
         app.update();
         let stats = app.world().resource::<ToolStats>().clone();
         assert_eq!((stats.tool_level, stats.tool_speed), (2, 4.0));
+
+        // The game's mining speed multiplier applies on top.
+        app.insert_resource(crate::player::PlayerModifiers {
+            mining_speed: 1.5,
+            ..Default::default()
+        });
+        app.update();
+        assert_eq!(app.world().resource::<ToolStats>().tool_speed, 6.0);
     }
 
     #[test]

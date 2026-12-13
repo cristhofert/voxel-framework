@@ -109,13 +109,10 @@ Decided by the owner on 2026-12-11 and 2026-12-13 (#179):
 - `BlockEngineProperties` is a read-only view derived from `VoxelType`, not
   a second source. **Holds.**
 - Player health is a stat and status effects are active effects; the
-  framework ships no built-in regeneration or poison.
+  framework ships no built-in regeneration or poison. **Holds.**
 
 Mining level, hardness and tool data come from the registries, and so do
 the drops of a broken voxel and the voxel an item places. **Holds.**
-
-**Pending (#179)** for the rest: `PlayerHealth` and `StatusEffect` (with built-in
-regeneration and poison) are a separate model.
 
 ## 8. Persistence
 
@@ -151,7 +148,7 @@ regeneration and poison) are a separate model.
 
 - Name or assume a particular game.
 - Define genre presets: classes, health or mana bars, poison, game modes.
-  **Pending (#179)** for the built-in regeneration and poison effects.
+  **Holds.**
 - Read configuration from anywhere but `world.toml` in the working directory
   and `worlds/<name>/`. **Holds.**
 - Turn on test automation by itself. **Holds.**

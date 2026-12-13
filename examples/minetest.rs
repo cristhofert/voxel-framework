@@ -31,87 +31,96 @@ use voxel_framework::items::{DefaultItem, ItemCollector};
 use voxel_framework::prelude::*;
 
 // ─── Status effects ──────────────────────────────────────────────────────────
+//
+// The framework gives no meaning to effects. This example defines its own in
+// the `EffectRegistry`, keeps the active ones in an `ActiveEffectSet`
+// resource, and `apply_effects` turns them into `PlayerModifiers` and into
+// regeneration and poison on the health stat. The level of an active effect
+// is its stack count.
+//
+// Attributes, per level: `speed`, `jump` and `mining_speed` multiply by
+// `1 + a * level` when positive and divide by `1 + |a| * level` when
+// negative; `resistance` removes `a * level` of the damage taken;
+// `regen_per_sec` heals and `poison_per_sec` hurts (never below 1 point).
 
-#[allow(dead_code)]
-#[derive(Clone, PartialEq)]
-enum MinetestEffect {
-    Speed,
-    Slowness,
-    JumpBoost,
-    Haste,
-    MiningFatigue,
-    Regeneration,
-    Poison,
-    Resistance,
+/// Registers the example's effects.
+fn register_effects(mut effects: ResMut<EffectRegistry>) {
+    let effect = |id: &str, name: &str, color: [f32; 4]| {
+        EffectDefinition::new(id)
+            .named(name)
+            .max_stacks(3)
+            .attribute("color", ContentValue::Color(color))
+    };
+    for definition in [
+        effect("speed", "Speed", [0.4, 0.8, 1.0, 1.0]).attribute("speed", 0.2),
+        effect("slowness", "Slowness", [0.5, 0.5, 0.7, 1.0]).attribute("speed", -0.15),
+        effect("jump_boost", "Jump Boost", [0.5, 1.0, 0.5, 1.0]).attribute("jump", 0.2),
+        effect("haste", "Haste", [0.9, 0.7, 0.2, 1.0]).attribute("mining_speed", 0.2),
+        effect("mining_fatigue", "Mining Fatigue", [0.3, 0.2, 0.5, 1.0])
+            .attribute("mining_speed", -0.3),
+        effect("regeneration", "Regeneration", [0.6, 1.0, 0.6, 1.0])
+            .attribute("regen_per_sec", 1.0),
+        effect("poison", "Poison", [0.4, 0.6, 0.1, 1.0]).attribute("poison_per_sec", 1.0),
+        effect("resistance", "Resistance", [0.6, 0.4, 0.8, 1.0]).attribute("resistance", 0.2),
+    ] {
+        effects.insert_or_replace(definition);
+    }
 }
 
-impl StatusEffect for MinetestEffect {
-    fn name(&self) -> &'static str {
-        match self {
-            Self::Speed => "Speed",
-            Self::Slowness => "Slowness",
-            Self::JumpBoost => "Jump Boost",
-            Self::Haste => "Haste",
-            Self::MiningFatigue => "Mining Fatigue",
-            Self::Regeneration => "Regeneration",
-            Self::Poison => "Poison",
-            Self::Resistance => "Resistance",
-        }
+/// `1 + a * level` for a positive `a`, `1 / (1 + |a| * level)` for a negative one.
+fn level_multiplier(a: f32, level: f32) -> f32 {
+    if a >= 0.0 {
+        1.0 + a * level
+    } else {
+        1.0 / (1.0 + a.abs() * level)
     }
+}
 
-    fn modifiers(&self, amplifier: u8) -> EffectModifiers {
-        let lvl = (amplifier + 1) as f32;
-        match self {
-            Self::Speed => EffectModifiers {
-                speed_mult: 1.0 + 0.2 * lvl,
-                ..Default::default()
-            },
-            Self::Slowness => EffectModifiers {
-                speed_mult: 1.0 / (1.0 + 0.15 * lvl),
-                ..Default::default()
-            },
-            Self::JumpBoost => EffectModifiers {
-                jump_mult: 1.0 + 0.2 * lvl,
-                ..Default::default()
-            },
-            Self::Haste => EffectModifiers {
-                mining_speed_mult: 1.0 + 0.2 * lvl,
-                ..Default::default()
-            },
-            Self::MiningFatigue => EffectModifiers {
-                mining_speed_mult: 1.0 / (1.0 + 0.3 * lvl),
-                ..Default::default()
-            },
-            Self::Regeneration => EffectModifiers {
-                regen_per_sec: 1.0 * lvl,
-                ..Default::default()
-            },
-            Self::Poison => EffectModifiers {
-                damage_per_sec: 1.0 * lvl,
-                ..Default::default()
-            },
-            Self::Resistance => EffectModifiers {
-                damage_resistance: 0.2 * lvl,
-                ..Default::default()
-            },
-        }
+/// Ticks the active effects, writes `PlayerModifiers` from them, and applies
+/// regeneration and poison to the player's health stat.
+fn apply_effects(
+    time: Res<Time>,
+    registry: Res<EffectRegistry>,
+    mut active: ResMut<ActiveEffectSet>,
+    mut modifiers: ResMut<PlayerModifiers>,
+    config: Res<PlayerConfig>,
+    stats: Res<StatRegistry>,
+    mut players: Query<&mut StatSet, With<Player>>,
+    mut changed: MessageWriter<StatChanged>,
+) {
+    let dt = time.delta_secs();
+    active.tick(dt);
+
+    let mut next = PlayerModifiers::default();
+    let mut health_per_sec = 0.0;
+    let mut poison_per_sec = 0.0;
+    for instance in active.iter() {
+        let Some(definition) = registry.get(instance.id().as_str()) else {
+            continue;
+        };
+        let level = instance.stacks() as f32;
+        let attr = |key: &str| definition.number_attribute(key).unwrap_or(0.0) as f32;
+        next.speed *= level_multiplier(attr("speed"), level);
+        next.jump *= level_multiplier(attr("jump"), level);
+        next.mining_speed *= level_multiplier(attr("mining_speed"), level);
+        next.damage_taken *= 1.0 - (attr("resistance") * level).clamp(0.0, 1.0);
+        health_per_sec += attr("regen_per_sec") * level;
+        poison_per_sec += attr("poison_per_sec") * level;
     }
+    *modifiers = next;
 
-    fn is_beneficial(&self) -> bool {
-        !matches!(self, Self::Slowness | Self::MiningFatigue | Self::Poison)
-    }
-
-    fn color(&self) -> [f32; 4] {
-        match self {
-            Self::Speed => [0.4, 0.8, 1.0, 1.0],
-            Self::Slowness => [0.5, 0.5, 0.7, 1.0],
-            Self::JumpBoost => [0.5, 1.0, 0.5, 1.0],
-            Self::Haste => [0.9, 0.7, 0.2, 1.0],
-            Self::MiningFatigue => [0.3, 0.2, 0.5, 1.0],
-            Self::Regeneration => [0.6, 1.0, 0.6, 1.0],
-            Self::Poison => [0.4, 0.6, 0.1, 1.0],
-            Self::Resistance => [0.6, 0.4, 0.8, 1.0],
-        }
+    let Ok(mut values) = players.single_mut() else {
+        return;
+    };
+    let id = config.health_stat.as_str();
+    let Ok(health) = values.get(id, &stats) else {
+        return;
+    };
+    // Poison never takes the last point; regeneration is not limited by it.
+    let poison = (poison_per_sec * dt).min((health - 1.0).max(0.0));
+    let delta = health_per_sec * dt - poison;
+    if delta != 0.0 {
+        let _ = add_stat(id, delta, &stats, &mut values, &mut changed);
     }
 }
 
@@ -380,8 +389,9 @@ fn main() -> AppExit {
         .add_plugins(
             WorldManifestPlugin::<DefaultTerrainVoxel, DefaultItem>::new("DefaultTerrainVoxel"),
         )
-        // ── Status effects ────────────────────────────────────────────────────
-        .add_plugins(StatusEffectsPlugin::<MinetestEffect>::new())
+        // ── Stats and effects: the health stat and the example's effects ─────
+        .add_plugins(VoxelStatsPlugin)
+        .add_plugins(VoxelEffectsPlugin)
         // ── Pause menu ───────────────────────────────────────────────────────
         .add_plugins(PauseMenuPlugin)
         // ── Resources ────────────────────────────────────────────────────────
@@ -402,6 +412,7 @@ fn main() -> AppExit {
             Startup,
             (
                 (register_content, setup_drops).chain(),
+                register_effects,
                 // The container must exist before it is seeded.
                 (spawn_player_container, setup_crafting).chain(),
                 setup_audio,
@@ -420,6 +431,7 @@ fn main() -> AppExit {
                 toggle_inventory_ui,
                 update_inventory_ui,
                 debug_apply_effects,
+                apply_effects.before(PlayerSystems),
             )
                 .run_if(in_state(PauseMenuState::Playing)),
         )
@@ -447,18 +459,28 @@ fn main() -> AppExit {
 fn log_damage_and_respawn(
     mut damaged: MessageReader<PlayerDamaged>,
     mut respawned: MessageReader<PlayerRespawned>,
-    health: Res<PlayerHealth>,
+    config: Res<PlayerConfig>,
+    stats: Res<StatRegistry>,
+    players: Query<&StatSet, With<Player>>,
 ) {
+    let id = config.health_stat.as_str();
+    let (health, max) = match (players.single(), stats.get(id)) {
+        (Ok(values), Some(definition)) => (
+            values.get(id, &stats).unwrap_or(0.0),
+            definition.max_value(),
+        ),
+        _ => (0.0, 0.0),
+    };
     for event in damaged.read() {
         info!(
             "player damaged: {:.1} (health {:.1}/{:.1})",
-            event.amount, health.health, health.max_health
+            event.amount, health, max
         );
     }
     for event in respawned.read() {
         info!(
             "player respawned: died at {:.1}, respawned at {:.1} (health {:.1}/{:.1})",
-            event.died_at, event.respawn_at, health.health, health.max_health
+            event.died_at, event.respawn_at, health, max
         );
     }
 }
@@ -826,9 +848,10 @@ fn spawn_effects_hud(mut commands: Commands) {
     ));
 }
 
-/// Rebuilds the effects HUD every frame from `ActiveEffects<MinetestEffect>`.
+/// Rebuilds the effects HUD every frame from the active effects.
 fn update_effects_hud(
-    effects: Res<ActiveEffects<MinetestEffect>>,
+    effects: Res<ActiveEffectSet>,
+    registry: Res<EffectRegistry>,
     pause: Res<State<PauseMenuState>>,
     mut root_q: Query<(Entity, &mut Visibility), With<EffectsHudRoot>>,
     row_q: Query<Entity, With<EffectHudRow>>,
@@ -844,7 +867,7 @@ fn update_effects_hud(
     };
 
     // 2. Hide when no active effects, and while a menu is open.
-    if effects.effects.is_empty() || *pause.get() != PauseMenuState::Playing {
+    if effects.is_empty() || *pause.get() != PauseMenuState::Playing {
         *root_vis = Visibility::Hidden;
         return;
     }
@@ -853,16 +876,24 @@ fn update_effects_hud(
     *root_vis = Visibility::Visible;
 
     // 4. Spawn one row per active effect.
-    for active in effects.effects.iter() {
-        let c = active.effect.color();
-        let first_char = active
-            .effect
-            .name()
+    // Sorted by id, so a newly applied effect does not reorder the rows.
+    let mut active_effects: Vec<_> = effects.iter().collect();
+    active_effects.sort_by(|a, b| a.id().as_str().cmp(b.id().as_str()));
+    for active in active_effects {
+        let Some(definition) = registry.get(active.id().as_str()) else {
+            continue;
+        };
+        let c = definition
+            .get_attribute("color")
+            .and_then(ContentValue::as_color)
+            .unwrap_or([1.0; 4]);
+        let first_char = definition
+            .display_name()
             .chars()
             .next()
             .unwrap_or('?')
             .to_string();
-        let secs_text = format!("{:.0}s", active.remaining_secs);
+        let secs_text = format!("{:.0}s", active.remaining_secs().unwrap_or(0.0));
 
         // Icon square (28×28) with first letter centred inside.
         let icon = commands
@@ -922,24 +953,22 @@ fn update_effects_hud(
     }
 }
 
+/// Test keys: each applies one effect at a level for some seconds.
 fn debug_apply_effects(
     keys: Res<ButtonInput<KeyCode>>,
-    mut effects: ResMut<ActiveEffects<MinetestEffect>>,
+    registry: Res<EffectRegistry>,
+    mut effects: ResMut<ActiveEffectSet>,
 ) {
-    if keys.just_pressed(KeyCode::F5) {
-        effects.apply(MinetestEffect::Speed, 1, 10.0);
-    }
-    if keys.just_pressed(KeyCode::F6) {
-        effects.apply(MinetestEffect::Regeneration, 1, 15.0);
-    }
-    if keys.just_pressed(KeyCode::F7) {
-        effects.apply(MinetestEffect::Poison, 1, 8.0);
-    }
-    if keys.just_pressed(KeyCode::F8) {
-        effects.apply(MinetestEffect::JumpBoost, 2, 20.0);
-    }
-    if keys.just_pressed(KeyCode::KeyP) {
-        effects.apply(MinetestEffect::Haste, 1, 30.0);
+    for (key, id, level, secs) in [
+        (KeyCode::F5, "speed", 2, 10.0),
+        (KeyCode::F6, "regeneration", 2, 15.0),
+        (KeyCode::F7, "poison", 2, 8.0),
+        (KeyCode::F8, "jump_boost", 3, 20.0),
+        (KeyCode::KeyP, "haste", 2, 30.0),
+    ] {
+        if keys.just_pressed(key) {
+            let _ = effects.apply_instance(EffectInstance::new(id, Some(secs), level), &registry);
+        }
     }
 }
 

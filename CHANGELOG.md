@@ -23,6 +23,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** the player's health is a stat and effects belong to the
+  game. `PlayerHealth` is removed: the health is the stat
+  `PlayerConfig::health_stat` (default `"health"`) in the `StatSet` that every
+  `Player` entity now carries (a required component), with its maximum as the
+  stat's upper bound; `PlayerPlugin` registers `default_health_stat` (0 to
+  20) when the game has no stat of that id. The spawn point is the new
+  `PlayerSpawnPoint` resource and `fall_safe_speed` moves to `PlayerConfig`.
+  `health_system` drains the stat and sends `StatChanged`. `StatusEffect`,
+  `ActiveEffect`, `ActiveEffects`, `EffectModifiers`,
+  `AppliedEffectModifiers`, `StatusEffectsPlugin` and the `player::effects`
+  module are removed, with their built-in regeneration and poison; the game
+  writes the new `PlayerModifiers` resource (`speed`, `jump`, `gravity`,
+  `mining_speed`, `damage_taken`), which movement, the mining adapter and
+  damage read. The gravity multiplier is now applied (the old
+  `gravity_mult` was not). Mobs hurt the player with `PlayerDamaged`.
+  Migration: read the health from the player's `StatSet`, heal with
+  `fill_stat`, hurt with `PlayerDamaged`; write `PlayerSpawnPoint` for the
+  respawn point; move effect enums to `EffectRegistry` / `ActiveEffectSet`
+  and write `PlayerModifiers` from them (#179, step 5).
 - **Breaking:** the placement input adapter places the held item.
   `PlacementInputPlugin<V>` is now `PlacementInputPlugin<V, I>` (and
   `placement_input_system::<V, I>`): a right-button press places the voxel of

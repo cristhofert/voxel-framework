@@ -148,7 +148,7 @@ fn drop_inventory_on_death<I: ItemType>(
 mod tests {
     use super::*;
     use crate::items::{DefaultItem, DropLifetime, DropsPlugin, ItemCollector, ItemPickedUp};
-    use crate::player::{Player, PlayerDamaged, PlayerHealth, PlayerPlugin};
+    use crate::player::{Player, PlayerDamaged, PlayerPlugin, PlayerSpawnPoint};
     use crate::voxel::DefaultVoxel;
 
     const DIED_AT: Vec3 = Vec3::new(800.0, -40.0, 120.0);
@@ -361,10 +361,9 @@ mod tests {
         kill(&mut app);
 
         // The death did happen.
-        let health = app.world().resource::<PlayerHealth>();
         assert_eq!(
             app.world().get::<Transform>(player).unwrap().translation,
-            health.spawn_position
+            app.world().resource::<PlayerSpawnPoint>().0
         );
         assert!(drops(&mut app).is_empty());
         assert_eq!(carried(&app, player), vec![(DefaultItem::IronOre, 5)]);
