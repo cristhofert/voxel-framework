@@ -140,8 +140,6 @@ classDiagram
         color()
         to_byte()
         from_byte()
-        hardness()
-        mining_level()
         texture_layer()
         movement_modifier()
     }

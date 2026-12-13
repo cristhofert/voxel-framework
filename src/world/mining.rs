@@ -16,6 +16,7 @@
 //! # use voxel_framework::world::{ChunkManager, ChunkModified};
 //! # use voxel_framework::chunk::Chunk;
 //! # use voxel_framework::voxel::DefaultVoxel;
+//! # use voxel_framework::content::BlockRegistry;
 //! // 1. Add the plugin once when building the App.
 //! //    App::new().add_plugins(MiningPlugin);
 //!
@@ -26,6 +27,7 @@
 //!     config:       Res<MiningConfig>,
 //!     manager:      Res<ChunkManager>,
 //!     mut chunks:   Query<&mut Chunk<DefaultVoxel>>,
+//!     blocks:       Res<BlockRegistry<DefaultVoxel>>,
 //!     mut broken:   MessageWriter<VoxelBroken>,
 //!     mut progress: MessageWriter<MiningProgress>,
 //!     mut modified: MessageWriter<ChunkModified>,
@@ -37,7 +39,7 @@
 //!             IVec3::ZERO, (8, 8, 8),
 //!             time.delta_secs(),
 //!             &mut state, &config, &manager,
-//!             &mut chunks, &mut broken, &mut progress, &mut modified,
+//!             &mut chunks, &blocks, &mut broken, &mut progress, &mut modified,
 //!         );
 //!     } else {
 //!         stop_mining(&mut state);
@@ -48,6 +50,9 @@
 use bevy::prelude::*;
 
 use crate::chunk::Chunk;
+#[cfg(feature = "items")]
+use crate::content::ItemRegistry;
+use crate::content::{BlockRegistry, DEFAULT_HARDNESS};
 #[cfg(feature = "items")]
 use crate::items::inventory::{ContainerComponent, PrimaryContainer};
 #[cfg(feature = "items")]
@@ -203,6 +208,7 @@ pub struct MiningProgress {
 fn break_voxel<V: VoxelType>(
     world_voxel: IVec3,
     tool_level: u8,
+    blocks: &BlockRegistry<V>,
     manager: &ChunkManager,
     chunks: &mut Query<&mut Chunk<V>>,
     broken: &mut MessageWriter<VoxelBroken>,
@@ -228,7 +234,7 @@ fn break_voxel<V: VoxelType>(
         return;
     };
     let voxel = chunk.get(local.0, local.1, local.2);
-    if !voxel.is_solid() || tool_level < voxel.mining_level() {
+    if !voxel.is_solid() || tool_level < blocks.mining_level_of(voxel) {
         return;
     }
     let voxel_byte = voxel.to_byte();
@@ -351,6 +357,9 @@ fn voxel_world_pos(chunk_coord: IVec3, local: (usize, usize, usize)) -> Vec3 {
 /// - `config` — Read-only mining configuration (break time).
 /// - `manager` — Chunk registry used to look up the chunk entity.
 /// - `chunks` — Mutable query used to set voxels to air on break.
+/// - `blocks` — Block registry the hardness of the voxel is read from
+///   ([`BlockRegistry::hardness_of`]); pass an empty registry when the game
+///   has none.
 /// - `broken` — Message writer for [`VoxelBroken`].
 /// - `progress_writer` — Message writer for [`MiningProgress`].
 /// - `modified` — Message writer for [`crate::world::ChunkModified`].
@@ -363,11 +372,13 @@ fn voxel_world_pos(chunk_coord: IVec3, local: (usize, usize, usize)) -> Vec3 {
 /// # use voxel_framework::world::{ChunkManager, ChunkModified};
 /// # use voxel_framework::chunk::Chunk;
 /// # use voxel_framework::voxel::DefaultVoxel;
+/// # use voxel_framework::content::BlockRegistry;
 /// fn my_system(
 ///     mut state:    ResMut<MiningState>,
 ///     config:       Res<MiningConfig>,
 ///     manager:      Res<ChunkManager>,
 ///     mut chunks:   Query<&mut Chunk<DefaultVoxel>>,
+///     blocks:       Res<BlockRegistry<DefaultVoxel>>,
 ///     mut broken:   MessageWriter<VoxelBroken>,
 ///     mut progress: MessageWriter<MiningProgress>,
 ///     mut modified: MessageWriter<ChunkModified>,
@@ -377,7 +388,7 @@ fn voxel_world_pos(chunk_coord: IVec3, local: (usize, usize, usize)) -> Vec3 {
 ///         IVec3::ZERO, (4, 0, 4),
 ///         time.delta_secs(),
 ///         &mut state, &config, &manager,
-///         &mut chunks, &mut broken, &mut progress, &mut modified,
+///         &mut chunks, &blocks, &mut broken, &mut progress, &mut modified,
 ///     );
 /// }
 /// ```
@@ -389,6 +400,7 @@ pub fn tick_mining<V: VoxelType>(
     config: &MiningConfig,
     manager: &ChunkManager,
     chunks: &mut Query<&mut Chunk<V>>,
+    blocks: &BlockRegistry<V>,
     broken: &mut MessageWriter<VoxelBroken>,
     progress_writer: &mut MessageWriter<MiningProgress>,
     modified: &mut MessageWriter<ChunkModified>,
@@ -400,9 +412,9 @@ pub fn tick_mining<V: VoxelType>(
             .and_then(|e| chunks.get(e).ok())
             .map(|chunk| {
                 let (x, y, z) = target_local;
-                chunk.get(x, y, z).hardness()
+                blocks.hardness_of(chunk.get(x, y, z))
             })
-            .unwrap_or(1.0);
+            .unwrap_or(DEFAULT_HARDNESS);
 
         // Hardness 0.0 means unbreakable — use a very large break time.
         state.effective_break_time = if hardness > 0.0 {
@@ -602,6 +614,7 @@ pub fn hotbar_to_tool_system<I: ItemType>(
     container_query: Query<&ContainerComponent<I>, With<PrimaryContainer>>,
     mut tool_stats: ResMut<ToolStats>,
     applied: Option<Res<AppliedEffectModifiers>>,
+    items: Option<Res<ItemRegistry<I>>>,
 ) {
     let Ok(container) = container_query.single() else {
         tool_stats.reset();
@@ -609,8 +622,10 @@ pub fn hotbar_to_tool_system<I: ItemType>(
     };
     let active_slot = hotbar.selected;
     if let Some(slot) = container.0.slots.get(active_slot).and_then(|s| s.as_ref()) {
-        tool_stats.tool_level = slot.item.tool_level();
-        tool_stats.tool_speed = slot.item.tool_speed()
+        // Without a registry, or without a definition, the item is a bare hand.
+        let (level, speed) = items.as_deref().map_or((0, 1.0), |r| r.tool_of(slot.item));
+        tool_stats.tool_level = level;
+        tool_stats.tool_speed = speed
             * applied
                 .as_deref()
                 .map(|a| a.0.mining_speed_mult)
@@ -646,11 +661,16 @@ pub fn mining_input_system<V: VoxelType>(
     mut state: ResMut<MiningState>,
     config: Res<MiningConfig>,
     tool_stats: Res<ToolStats>,
+    blocks: Option<Res<BlockRegistry<V>>>,
     mut broken: MessageWriter<VoxelBroken>,
     mut progress: MessageWriter<MiningProgress>,
     mut modified: MessageWriter<ChunkModified>,
     time: Res<Time>,
 ) {
+    // Without a registry every voxel has the default hardness and level.
+    let no_blocks = BlockRegistry::default();
+    let blocks = blocks.as_deref().unwrap_or(&no_blocks);
+
     if !buttons.pressed(MouseButton::Left) {
         stop_mining(&mut state);
         return;
@@ -680,7 +700,7 @@ pub fn mining_input_system<V: VoxelType>(
         )
         .map(|chunk| {
             let (x, y, z) = hit.local;
-            chunk.get(x, y, z).mining_level()
+            blocks.mining_level_of(chunk.get(x, y, z))
         })
         .unwrap_or(0);
 
@@ -703,6 +723,7 @@ pub fn mining_input_system<V: VoxelType>(
         &config,
         &manager,
         &mut chunks,
+        blocks,
         &mut broken,
         &mut progress,
         &mut modified,
@@ -724,6 +745,7 @@ pub fn mining_input_system<V: VoxelType>(
             break_voxel(
                 primary + offset,
                 tool_stats.tool_level,
+                blocks,
                 &manager,
                 &mut chunks,
                 &mut broken,
@@ -766,9 +788,113 @@ mod tests {
                 _ => Self::Air,
             }
         }
-        fn mining_level(&self) -> u8 {
-            if *self == Self::Ore { 2 } else { 0 }
+    }
+
+    /// Ore needs tool level 2; the soft voxel has no definition.
+    fn patch_blocks() -> crate::content::BlockRegistry<PatchVoxel> {
+        let mut blocks = crate::content::BlockRegistry::default();
+        blocks
+            .register(crate::content::BlockDefinition::new("ore", PatchVoxel::Ore).mining_level(2))
+            .unwrap();
+        blocks
+    }
+
+    /// One soft voxel at `(4, 4, 4)` in front of a camera, the left button
+    /// held, frames of 500 ms. Returns whether it broke after `frames`.
+    fn breaks_after(
+        blocks: Option<crate::content::BlockRegistry<PatchVoxel>>,
+        voxel: PatchVoxel,
+        tool_level: u8,
+        frames: usize,
+    ) -> bool {
+        let mut app = App::new();
+        app.add_plugins(MiningPlugin)
+            .init_resource::<Time>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .insert_resource(ChunkManager::new(32.0, 48.0))
+            .insert_resource(ToolStats {
+                tool_level,
+                tool_speed: 1.0,
+            })
+            .insert_resource(MiningConfig { break_time: 1.0 })
+            .add_message::<ChunkModified>()
+            .add_systems(Update, mining_input_system::<PatchVoxel>);
+        if let Some(blocks) = blocks {
+            app.insert_resource(blocks);
         }
+        let mut chunk = Chunk::<PatchVoxel>::new();
+        chunk.set(4, 4, 4, voxel);
+        let entity = app.world_mut().spawn(chunk).id();
+        app.world_mut()
+            .resource_mut::<ChunkManager>()
+            .register(IVec3::ZERO, entity);
+        app.world_mut().spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(Vec3::new(4.5, 4.5, 8.0)),
+        ));
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        for _ in 0..frames {
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_millis(500));
+            app.update();
+        }
+        app.world()
+            .get::<Chunk<PatchVoxel>>(entity)
+            .unwrap()
+            .get(4, 4, 4)
+            == PatchVoxel::Air
+    }
+
+    #[test]
+    fn mining_reads_hardness_and_level_from_the_block_registry() {
+        let mut blocks = patch_blocks();
+        blocks.insert_or_replace(
+            crate::content::BlockDefinition::new("ore", PatchVoxel::Ore)
+                .hardness(3.0)
+                .mining_level(1),
+        );
+        // A weak tool makes no progress at all.
+        assert!(!breaks_after(Some(blocks.clone()), PatchVoxel::Ore, 0, 20));
+        // The right tool needs 3 × break_time: not after 2 s, yes after 3.5 s.
+        assert!(!breaks_after(Some(blocks.clone()), PatchVoxel::Ore, 1, 4));
+        assert!(breaks_after(Some(blocks), PatchVoxel::Ore, 1, 7));
+    }
+
+    #[cfg(feature = "items")]
+    #[test]
+    fn the_held_tool_comes_from_the_item_registry() {
+        use crate::content::{ItemDefinition, ItemRegistry};
+        use crate::items::DefaultItem;
+        let mut app = App::new();
+        app.init_resource::<HotbarState>()
+            .init_resource::<ToolStats>()
+            .add_systems(Update, hotbar_to_tool_system::<DefaultItem>);
+        let mut container = ContainerComponent::<DefaultItem>::new(9);
+        container.0.add(DefaultItem::IronPickaxe, 1);
+        app.world_mut().spawn((container, PrimaryContainer));
+
+        // Without a registry the held item is a bare hand.
+        app.update();
+        let stats = app.world().resource::<ToolStats>().clone();
+        assert_eq!((stats.tool_level, stats.tool_speed), (0, 1.0));
+
+        let mut items = ItemRegistry::<DefaultItem>::default();
+        items
+            .register(ItemDefinition::new("iron_pickaxe", DefaultItem::IronPickaxe).tool(2, 4.0))
+            .unwrap();
+        app.insert_resource(items);
+        app.update();
+        let stats = app.world().resource::<ToolStats>().clone();
+        assert_eq!((stats.tool_level, stats.tool_speed), (2, 4.0));
+    }
+
+    #[test]
+    fn without_a_block_registry_every_solid_voxel_breaks_in_break_time() {
+        assert!(breaks_after(None, PatchVoxel::Ore, 0, 3));
+        assert!(breaks_after(None, PatchVoxel::Soft, 0, 3));
     }
 
     #[test]
@@ -784,6 +910,7 @@ mod tests {
                     tool_speed: 1.0,
                 })
                 .insert_resource(MiningConfig { break_time: 1.0 })
+                .insert_resource(patch_blocks())
                 .add_message::<ChunkModified>()
                 .add_systems(Update, mining_input_system::<PatchVoxel>);
             #[cfg(feature = "items")]

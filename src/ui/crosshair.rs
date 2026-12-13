@@ -638,6 +638,7 @@ fn voxel_target<V: VoxelType>(
     direction: Vec3,
     max_distance: f32,
     tool_level: u8,
+    blocks: &crate::content::BlockRegistry<V>,
     manager: &ChunkManager,
     chunks: &Query<&Chunk<V>>,
 ) -> CrosshairTarget {
@@ -654,7 +655,7 @@ fn voxel_target<V: VoxelType>(
         return CrosshairTarget::Idle;
     };
     let (x, y, z) = hit.local;
-    if tool_level >= chunk.get(x, y, z).mining_level() {
+    if tool_level >= blocks.mining_level_of(chunk.get(x, y, z)) {
         CrosshairTarget::Targeting
     } else {
         CrosshairTarget::Idle
@@ -666,9 +667,10 @@ fn voxel_target<V: VoxelType>(
 ///
 /// The state is [`CrosshairTarget::Targeting`] when the first solid voxel
 /// within [`CrosshairReach::max_distance`] of the single [`Camera3d`] has a
-/// [`mining_level`](crate::voxel::VoxelType::mining_level) that the current
-/// [`ToolStats::tool_level`] satisfies, and [`CrosshairTarget::Idle`]
-/// otherwise. A missing [`ToolStats`] resource counts as tool level `0`.
+/// mining level ([`BlockRegistry::mining_level_of`](crate::content::BlockRegistry::mining_level_of))
+/// that the current [`ToolStats::tool_level`] satisfies, and
+/// [`CrosshairTarget::Idle`] otherwise. A missing [`ToolStats`] resource
+/// counts as tool level `0`, and a missing block registry as an empty one.
 /// Without exactly one [`Camera3d`], or without a [`ChunkManager`], the state
 /// is `Idle`. The resource is only marked as changed when the state changes.
 ///
@@ -679,16 +681,20 @@ pub fn crosshair_target_system<V: VoxelType>(
     manager: Option<Res<ChunkManager>>,
     chunks: Query<&Chunk<V>>,
     tool_stats: Option<Res<ToolStats>>,
+    blocks: Option<Res<crate::content::BlockRegistry<V>>>,
     reach: Res<CrosshairReach>,
     mut target: ResMut<CrosshairTarget>,
 ) {
     let tool_level = tool_stats.as_deref().map_or(0, |stats| stats.tool_level);
+    let no_blocks = crate::content::BlockRegistry::default();
+    let blocks = blocks.as_deref().unwrap_or(&no_blocks);
     let next = match (camera_q.single(), manager.as_deref()) {
         (Ok(camera), Some(manager)) => voxel_target(
             camera.translation(),
             camera.forward().as_vec3(),
             reach.max_distance,
             tool_level,
+            blocks,
             manager,
             &chunks,
         ),
@@ -1275,9 +1281,6 @@ mod tests {
                 _ => Self::Air,
             }
         }
-        fn mining_level(&self) -> u8 {
-            if *self == Self::Ore { 2 } else { 0 }
-        }
     }
 
     /// An app with one chunk holding `voxel` at `(4, 4, 4)` and a camera three
@@ -1325,6 +1328,15 @@ mod tests {
     #[test]
     fn voxel_needs_a_tool_level_that_can_mine_it() {
         let mut app = reach_app(ReachVoxel::Ore);
+        // Without a block registry every voxel has mining level 0.
+        app.update();
+        assert_eq!(target(&app), CrosshairTarget::Targeting);
+
+        let mut blocks = crate::content::BlockRegistry::<ReachVoxel>::default();
+        blocks
+            .register(crate::content::BlockDefinition::new("ore", ReachVoxel::Ore).mining_level(2))
+            .unwrap();
+        app.insert_resource(blocks);
         // Without `ToolStats` the tool level is zero.
         app.update();
         assert_eq!(target(&app), CrosshairTarget::Idle);

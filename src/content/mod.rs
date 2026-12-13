@@ -292,6 +292,8 @@ pub struct BlockDefinition<V: VoxelType> {
     id: ContentId,
     voxel: V,
     display_name: String,
+    hardness: f32,
+    mining_level: u8,
     attributes: HashMap<String, ContentValue>,
     tags: HashSet<String>,
 }
@@ -311,11 +313,23 @@ pub struct BlockContentSnapshot {
     pub voxel_byte: u8,
     /// Engine-facing technical properties.
     pub engine: BlockEngineProperties,
+    /// Break time multiplier; `0.0` means unbreakable.
+    pub hardness: f32,
+    /// Minimum tool level that can break the block.
+    pub mining_level: u8,
     /// Author-defined attributes in deterministic key order.
     pub attributes: BTreeMap<String, ContentValue>,
     /// Author-defined tags in deterministic lexical order.
     pub tags: Vec<String>,
 }
+
+/// Hardness of a voxel that has no [`BlockDefinition`], and of a definition
+/// that does not set one.
+pub const DEFAULT_HARDNESS: f32 = 1.0;
+
+/// Mining level of a voxel that has no [`BlockDefinition`], and of a
+/// definition that does not set one: any tool, or none, can break it.
+pub const DEFAULT_MINING_LEVEL: u8 = 0;
 
 impl<V: VoxelType> BlockDefinition<V> {
     /// Creates a block definition for the given id and voxel value.
@@ -324,9 +338,43 @@ impl<V: VoxelType> BlockDefinition<V> {
             id: id.into(),
             voxel,
             display_name: voxel.name().to_owned(),
+            hardness: DEFAULT_HARDNESS,
+            mining_level: DEFAULT_MINING_LEVEL,
             attributes: HashMap::new(),
             tags: HashSet::new(),
         }
+    }
+
+    /// Sets the hardness: the mining break time is
+    /// [`MiningConfig::break_time`](crate::world::MiningConfig::break_time)
+    /// times this value, and `0.0` makes the block unbreakable.
+    ///
+    /// Negative values become `0.0`; values that are not finite keep the
+    /// default ([`DEFAULT_HARDNESS`]).
+    pub fn hardness(mut self, hardness: f32) -> Self {
+        self.hardness = if hardness.is_finite() {
+            hardness.max(0.0)
+        } else {
+            DEFAULT_HARDNESS
+        };
+        self
+    }
+
+    /// Returns the hardness. Default: [`DEFAULT_HARDNESS`].
+    pub fn hardness_value(&self) -> f32 {
+        self.hardness
+    }
+
+    /// Sets the minimum tool level that can break the block.
+    pub fn mining_level(mut self, level: u8) -> Self {
+        self.mining_level = level;
+        self
+    }
+
+    /// Returns the minimum tool level that can break the block.
+    /// Default: [`DEFAULT_MINING_LEVEL`].
+    pub fn mining_level_value(&self) -> u8 {
+        self.mining_level
     }
 
     /// Returns the stable author-defined id.
@@ -437,6 +485,8 @@ impl<V: VoxelType> BlockDefinition<V> {
             display_name: self.display_name.clone(),
             voxel_byte: self.voxel.to_byte(),
             engine: self.engine(),
+            hardness: self.hardness,
+            mining_level: self.mining_level,
             attributes: ordered_attributes(&self.attributes),
             tags: ordered_tags(&self.tags),
         }
@@ -564,6 +614,20 @@ impl<V: VoxelType> BlockRegistry<V> {
             .and_then(|id| self.blocks_by_id.get(id))
     }
 
+    /// Returns the hardness of `voxel`: that of its definition, or
+    /// [`DEFAULT_HARDNESS`] when it has none.
+    pub fn hardness_of(&self, voxel: V) -> f32 {
+        self.get_by_voxel(voxel)
+            .map_or(DEFAULT_HARDNESS, BlockDefinition::hardness_value)
+    }
+
+    /// Returns the minimum tool level that can break `voxel`: that of its
+    /// definition, or [`DEFAULT_MINING_LEVEL`] when it has none.
+    pub fn mining_level_of(&self, voxel: V) -> u8 {
+        self.get_by_voxel(voxel)
+            .map_or(DEFAULT_MINING_LEVEL, BlockDefinition::mining_level_value)
+    }
+
     /// Returns true if an id exists.
     pub fn contains_id(&self, id: impl AsRef<str>) -> bool {
         self.get(id).is_some()
@@ -606,6 +670,8 @@ pub struct ItemDefinition<I: ItemType> {
     item: I,
     display_name: String,
     color: [f32; 4],
+    tool_level: u8,
+    tool_speed: f32,
     attributes: HashMap<String, ContentValue>,
     tags: HashSet<String>,
 }
@@ -622,6 +688,10 @@ pub struct ItemContentSnapshot {
     pub item_byte: u8,
     /// Fallback display color.
     pub color: [f32; 4],
+    /// Tool level: blocks up to this mining level can be broken with it.
+    pub tool_level: u8,
+    /// Tool speed: the break time is divided by it.
+    pub tool_speed: f32,
     /// Author-defined attributes in deterministic key order.
     pub attributes: BTreeMap<String, ContentValue>,
     /// Author-defined tags in deterministic lexical order.
@@ -637,9 +707,35 @@ impl<I: ItemType> ItemDefinition<I> {
             item,
             display_name: item.name().to_owned(),
             color: item.color(),
+            tool_level: 0,
+            tool_speed: 1.0,
             attributes: HashMap::new(),
             tags: HashSet::new(),
         }
+    }
+
+    /// Makes the item a mining tool: it breaks blocks whose mining level is
+    /// at most `level`, and divides the break time by `speed`.
+    ///
+    /// A speed that is not finite or not positive keeps `1.0`.
+    pub fn tool(mut self, level: u8, speed: f32) -> Self {
+        self.tool_level = level;
+        self.tool_speed = if speed.is_finite() && speed > 0.0 {
+            speed
+        } else {
+            1.0
+        };
+        self
+    }
+
+    /// Returns the tool level. Default: `0` (a bare hand).
+    pub fn tool_level(&self) -> u8 {
+        self.tool_level
+    }
+
+    /// Returns the tool speed. Default: `1.0`.
+    pub fn tool_speed(&self) -> f32 {
+        self.tool_speed
     }
 
     /// Returns the stable author-defined id.
@@ -751,6 +847,8 @@ impl<I: ItemType> ItemDefinition<I> {
             display_name: self.display_name.clone(),
             item_byte: self.item.to_byte(),
             color: self.color,
+            tool_level: self.tool_level,
+            tool_speed: self.tool_speed,
             attributes: ordered_attributes(&self.attributes),
             tags: ordered_tags(&self.tags),
         }
@@ -867,6 +965,13 @@ impl<I: ItemType> ItemRegistry<I> {
         self.ids_by_item
             .get(&item)
             .and_then(|id| self.items_by_id.get(id))
+    }
+
+    /// Returns the tool level and speed of `item`: those of its definition,
+    /// or `(0, 1.0)` (a bare hand) when it has none.
+    pub fn tool_of(&self, item: I) -> (u8, f32) {
+        self.get_by_item(item)
+            .map_or((0, 1.0), |d| (d.tool_level, d.tool_speed))
     }
 
     /// Returns true if an id exists.
@@ -1372,6 +1477,118 @@ fn ordered_tags(tags: &HashSet<String>) -> Vec<String> {
     tags
 }
 
+// ─── Definitions of the built-in palettes ────────────────────────────────────
+
+impl DefaultVoxel {
+    /// Block definitions of the asteroid palette with its mining data.
+    ///
+    /// Nothing registers them for you; a game that uses [`DefaultVoxel`] and
+    /// wants this hardness and these mining levels registers them at startup:
+    ///
+    /// ```rust
+    /// use bevy::prelude::*;
+    /// use voxel_framework::content::BlockRegistry;
+    /// use voxel_framework::voxel::DefaultVoxel;
+    ///
+    /// fn register(mut blocks: ResMut<BlockRegistry<DefaultVoxel>>) {
+    ///     for definition in DefaultVoxel::block_definitions() {
+    ///         blocks.insert_or_replace(definition);
+    ///     }
+    /// }
+    /// ```
+    pub fn block_definitions() -> Vec<BlockDefinition<Self>> {
+        [
+            ("rock", Self::Rock, 3.0, 1),
+            ("iron_ore", Self::IronOre, 4.0, 2),
+            ("silicon_crystal", Self::SiliconCrystal, 2.5, 1),
+            ("rare_mineral", Self::RareMineral, 5.0, 2),
+        ]
+        .into_iter()
+        .map(|(id, voxel, hardness, level)| {
+            BlockDefinition::new(id, voxel)
+                .hardness(hardness)
+                .mining_level(level)
+        })
+        .collect()
+    }
+}
+
+impl crate::voxel::DefaultTerrainVoxel {
+    /// Block definitions of the terrain palette with its mining data. Water
+    /// is unbreakable (hardness `0.0`).
+    ///
+    /// Nothing registers them for you; see
+    /// [`DefaultVoxel::block_definitions`] for how a game registers them.
+    pub fn block_definitions() -> Vec<BlockDefinition<Self>> {
+        [
+            ("grass", Self::Grass, 0.5, 0),
+            ("dirt", Self::Dirt, 0.5, 0),
+            ("stone", Self::Stone, 3.0, 1),
+            ("sand", Self::Sand, 0.5, 0),
+            ("wood", Self::Wood, 1.5, 0),
+            ("leaves", Self::Leaves, 0.3, 0),
+            ("gravel", Self::Gravel, 0.75, 1),
+            ("snow", Self::Snow, 0.3, 0),
+            ("water", Self::Water, 0.0, 0),
+            ("coal_ore", Self::CoalOre, 3.0, 1),
+            ("iron_ore", Self::IronOre, 4.0, 2),
+            ("cobblestone", Self::Cobblestone, 2.5, 1),
+            ("sandstone", Self::Sandstone, 1.5, 1),
+            ("planks", Self::Planks, 1.0, 0),
+            ("brick", Self::Brick, 2.0, 1),
+        ]
+        .into_iter()
+        .map(|(id, voxel, hardness, level)| {
+            BlockDefinition::new(id, voxel)
+                .hardness(hardness)
+                .mining_level(level)
+        })
+        .collect()
+    }
+}
+
+#[cfg(feature = "items")]
+impl DefaultItem {
+    /// Item definitions of the built-in items; the three pickaxes are tools.
+    ///
+    /// Nothing registers them for you; a game registers them at startup into
+    /// [`ItemRegistry<DefaultItem>`], as with
+    /// [`DefaultVoxel::block_definitions`].
+    pub fn item_definitions() -> Vec<ItemDefinition<Self>> {
+        let plain = [
+            ("dirt", Self::Dirt),
+            ("sand", Self::Sand),
+            ("wood", Self::Wood),
+            ("gravel", Self::Gravel),
+            ("snow", Self::Snow),
+            ("coal_ore", Self::CoalOre),
+            ("iron_ore", Self::IronOre),
+            ("iron_ore_item", Self::IronOreItem),
+            ("cobblestone", Self::Cobblestone),
+            ("sandstone", Self::Sandstone),
+            ("planks", Self::Planks),
+            ("brick", Self::Brick),
+            ("coal", Self::Coal),
+            ("iron_ingot", Self::IronIngot),
+            ("log", Self::Log),
+            ("snowball", Self::Snowball),
+            ("rock_fragment", Self::RockFragment),
+            ("crystal", Self::Crystal),
+            ("rare_mineral", Self::RareMineral),
+        ]
+        .into_iter()
+        .map(|(id, item)| ItemDefinition::new(id, item));
+        let tools = [
+            ("wooden_pickaxe", Self::WoodenPickaxe, 1, 1.0),
+            ("stone_pickaxe", Self::StonePickaxe, 1, 2.0),
+            ("iron_pickaxe", Self::IronPickaxe, 2, 4.0),
+        ]
+        .into_iter()
+        .map(|(id, item, level, speed)| ItemDefinition::new(id, item).tool(level, speed));
+        plain.chain(tools).collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use bevy::prelude::{App, MinimalPlugins};
@@ -1380,6 +1597,149 @@ mod tests {
     #[cfg(feature = "items")]
     use crate::items::DefaultItem;
     use crate::voxel::DefaultTerrainVoxel;
+
+    #[test]
+    fn block_mining_data_has_defaults_and_is_looked_up_by_voxel() {
+        let mut blocks = BlockRegistry::<DefaultTerrainVoxel>::default();
+        blocks
+            .register(
+                BlockDefinition::new("stone", DefaultTerrainVoxel::Stone)
+                    .hardness(3.0)
+                    .mining_level(1),
+            )
+            .unwrap();
+        blocks
+            .register(BlockDefinition::new("dirt", DefaultTerrainVoxel::Dirt))
+            .unwrap();
+
+        assert_eq!(blocks.hardness_of(DefaultTerrainVoxel::Stone), 3.0);
+        assert_eq!(blocks.mining_level_of(DefaultTerrainVoxel::Stone), 1);
+        // A definition without mining data, and no definition at all.
+        for voxel in [DefaultTerrainVoxel::Dirt, DefaultTerrainVoxel::Sand] {
+            assert_eq!(blocks.hardness_of(voxel), DEFAULT_HARDNESS);
+            assert_eq!(blocks.mining_level_of(voxel), DEFAULT_MINING_LEVEL);
+        }
+        let stone = blocks.get("stone").unwrap();
+        assert_eq!(stone.hardness_value(), 3.0);
+        assert_eq!(stone.mining_level_value(), 1);
+        assert_eq!(stone.snapshot().hardness, 3.0);
+        assert_eq!(stone.snapshot().mining_level, 1);
+    }
+
+    #[test]
+    fn hardness_is_never_negative_or_not_finite() {
+        let voxel = DefaultTerrainVoxel::Stone;
+        assert_eq!(
+            BlockDefinition::new("a", voxel)
+                .hardness(-2.0)
+                .hardness_value(),
+            0.0
+        );
+        assert_eq!(
+            BlockDefinition::new("b", voxel)
+                .hardness(f32::NAN)
+                .hardness_value(),
+            DEFAULT_HARDNESS
+        );
+        assert_eq!(
+            BlockDefinition::new("c", voxel)
+                .hardness(f32::INFINITY)
+                .hardness_value(),
+            DEFAULT_HARDNESS
+        );
+    }
+
+    #[test]
+    fn built_in_block_definitions_keep_the_palette_numbers() {
+        use crate::voxel::DefaultVoxel;
+        let terrain = DefaultTerrainVoxel::block_definitions();
+        let stone = terrain
+            .iter()
+            .find(|d| d.voxel() == DefaultTerrainVoxel::Stone)
+            .unwrap();
+        assert_eq!(
+            (
+                stone.id().as_str(),
+                stone.hardness_value(),
+                stone.mining_level_value()
+            ),
+            ("stone", 3.0, 1)
+        );
+        let water = terrain
+            .iter()
+            .find(|d| d.voxel() == DefaultTerrainVoxel::Water)
+            .unwrap();
+        assert_eq!(water.hardness_value(), 0.0, "water stays unbreakable");
+        let coal = terrain
+            .iter()
+            .find(|d| d.voxel() == DefaultTerrainVoxel::CoalOre)
+            .unwrap();
+        assert_eq!(
+            (
+                coal.id().as_str(),
+                coal.hardness_value(),
+                coal.mining_level_value()
+            ),
+            ("coal_ore", 3.0, 1)
+        );
+        assert!(
+            terrain
+                .iter()
+                .all(|d| d.voxel() != DefaultTerrainVoxel::Air)
+        );
+        assert_eq!(terrain.len(), 15);
+
+        let asteroid = DefaultVoxel::block_definitions();
+        let rare = asteroid
+            .iter()
+            .find(|d| d.voxel() == DefaultVoxel::RareMineral)
+            .unwrap();
+        assert_eq!((rare.hardness_value(), rare.mining_level_value()), (5.0, 2));
+        assert_eq!(asteroid.len(), 4);
+
+        // Every built-in definition registers without an id or voxel clash.
+        let mut registry = BlockRegistry::<DefaultTerrainVoxel>::default();
+        for definition in terrain {
+            registry.register(definition).unwrap();
+        }
+    }
+
+    #[cfg(feature = "items")]
+    #[test]
+    fn item_tool_data_has_defaults_and_is_looked_up_by_item() {
+        let mut items = ItemRegistry::<DefaultItem>::default();
+        items
+            .register(ItemDefinition::new("iron_pickaxe", DefaultItem::IronPickaxe).tool(2, 4.0))
+            .unwrap();
+        items
+            .register(ItemDefinition::new("dirt", DefaultItem::Dirt))
+            .unwrap();
+        assert_eq!(items.tool_of(DefaultItem::IronPickaxe), (2, 4.0));
+        assert_eq!(items.tool_of(DefaultItem::Dirt), (0, 1.0));
+        assert_eq!(items.tool_of(DefaultItem::StonePickaxe), (0, 1.0));
+        let pickaxe = items.get("iron_pickaxe").unwrap();
+        assert_eq!((pickaxe.tool_level(), pickaxe.tool_speed()), (2, 4.0));
+        let snapshot = pickaxe.snapshot();
+        assert_eq!((snapshot.tool_level, snapshot.tool_speed), (2, 4.0));
+    }
+
+    #[cfg(feature = "items")]
+    #[test]
+    fn built_in_item_definitions_keep_the_tool_numbers() {
+        let items = DefaultItem::item_definitions();
+        let tool = |item| {
+            let d = items.iter().find(|d| d.item() == item).unwrap();
+            (d.tool_level(), d.tool_speed())
+        };
+        assert_eq!(tool(DefaultItem::WoodenPickaxe), (1, 1.0));
+        assert_eq!(tool(DefaultItem::StonePickaxe), (1, 2.0));
+        assert_eq!(tool(DefaultItem::IronPickaxe), (2, 4.0));
+        assert!(items.iter().all(|d| d.item() != DefaultItem::Empty));
+        let mut registry = ItemRegistry::<DefaultItem>::default();
+        for definition in items {
+            registry.register(definition).unwrap();
+        }
+    }
 
     #[test]
     fn engine_properties_and_snapshot_come_from_the_voxel_type() {
