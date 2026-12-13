@@ -47,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `minetest` and `basic_world` no longer panic at startup in
+  `assemble_texture_array` in some runs ("Pixel data, size and format have to
+  match"): the grey placeholder of their texture array was a
+  `RenderAssetUsages::RENDER_WORLD` image, whose pixels Bevy takes at the
+  first extraction, before the examples read them. It now keeps them in the
+  main world too (#192).
 - The pause menu stops the built-in input adapters: with `PauseMenuPlugin`
   open, a click on a menu button no longer mines or places the voxel behind
   the menu, and the wheel and the number keys no longer change the hotbar
