@@ -170,7 +170,10 @@ pub fn hotbar_input_system(
 ///
 /// * Inserts [`HotbarState`] (default: 9 slots, slot 0 selected).
 /// * Registers the [`HotbarSelectionChanged`] message type.
-/// * Adds `hotbar_input_system` to the `Update` schedule.
+/// * Adds `hotbar_input_system` to the `Update` schedule, in
+///   [`GameplayInputSystems`](crate::world::GameplayInputSystems), which
+///   [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin) stops while a menu is
+///   open.
 ///
 /// This plugin is included automatically by [`crate::VoxelPlugin`], so game
 /// code using that plugin does **not** need to add it separately.  If you are
@@ -182,7 +185,10 @@ impl Plugin for HotbarPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<HotbarState>();
         app.add_message::<HotbarSelectionChanged>();
-        app.add_systems(Update, hotbar_input_system);
+        app.add_systems(
+            Update,
+            hotbar_input_system.in_set(crate::world::GameplayInputSystems),
+        );
     }
 }
 

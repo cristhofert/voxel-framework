@@ -1849,6 +1849,8 @@ App::new()
     .add_systems(Update, my_gameplay_system.run_if(in_state(PauseMenuState::Playing)));
 ```
 
+The built-in input adapters stop with the menu too. `MiningInputPlugin`, `PlacementInputPlugin` and `HotbarPlugin` run their systems in the `GameplayInputSystems` set, and `PauseMenuPlugin` runs that set only while the state is `Playing`: clicks, the wheel and the number keys used in a menu do not mine, place or change the hotbar. When the state returns to `Playing`, every mouse button is released, so the press on Resume does not keep mining. Put your own gameplay input systems in the same set (`.in_set(GameplayInputSystems)`) to get the same behavior. A game with its own pause screen and no `PauseMenuPlugin` can configure the set itself: `app.configure_sets(Update, GameplayInputSystems.run_if(my_condition))`.
+
 Cursor ownership with both plugins:
 
 | Event | Result |

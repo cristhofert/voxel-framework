@@ -62,7 +62,7 @@ use crate::settings::{
 };
 use crate::ui::UiFonts;
 use crate::ui::fonts::{FontWeightFromFile, register_font_file_weight};
-use crate::world::{ChunkManager, WorldConfig};
+use crate::world::{ChunkManager, GameplayInputSystems, WorldConfig};
 
 /// Asset path of the NotoSans font embedded into the framework binary.
 ///
@@ -615,6 +615,11 @@ pub struct PauseMenuConfig {
 /// [`PlayerPlugin`](crate::player::PlayerPlugin) registers and which defers
 /// Escape to this plugin when both are present.
 ///
+/// While a menu is open, [`GameplayInputSystems`] does not run: the built-in
+/// mining, placement and hotbar input ignore the clicks, wheel and number keys
+/// used in the menu. When the state returns to `Playing`, every mouse button
+/// is released, so the press on "Resume" does not keep mining.
+///
 /// # Simple usage
 ///
 /// ```rust,no_run
@@ -655,6 +660,26 @@ pub struct PauseMenuConfig {
 /// ```
 pub struct PauseMenuPlugin;
 
+/// Runs [`GameplayInputSystems`] only while the state is `Playing`, and
+/// releases every mouse button when it becomes `Playing` again: the "Resume"
+/// button acts on the press, so the button is still held for a few frames and
+/// must not mine once the menu is gone.
+fn configure_gameplay_input(app: &mut App) {
+    app.configure_sets(
+        Update,
+        GameplayInputSystems.run_if(in_state(PauseMenuState::Playing)),
+    );
+    app.add_systems(OnEnter(PauseMenuState::Playing), release_mouse_buttons);
+}
+
+/// A released button stays released until a new press arrives, so the
+/// physical release that follows changes nothing.
+fn release_mouse_buttons(buttons: Option<ResMut<ButtonInput<MouseButton>>>) {
+    if let Some(mut buttons) = buttons {
+        buttons.reset_all();
+    }
+}
+
 impl Plugin for PauseMenuPlugin {
     fn build(&self, app: &mut App) {
         // Embed the NotoSans TTF into the framework binary. The resulting asset
@@ -678,6 +703,8 @@ impl Plugin for PauseMenuPlugin {
         // which fires before any `OnEnter(Paused)` transition can spawn the
         // menu, so the handle is always ready by the time the menu is built.
         app.add_systems(Startup, load_default_font);
+
+        configure_gameplay_input(app);
 
         // Playing — toggle on Escape
         app.add_systems(
@@ -3048,5 +3075,217 @@ mod tests {
         let button = world.get::<CustomSettingButton>(custom).unwrap();
         assert_eq!(button.key, "scale");
         assert!(button.increase);
+    }
+}
+
+#[cfg(all(test, feature = "items"))]
+mod gameplay_input_tests {
+    use super::*;
+    use crate::chunk::Chunk;
+    use crate::items::{DefaultItem, HotbarPlugin, HotbarState};
+    use crate::voxel::DefaultTerrainVoxel as V;
+    use crate::world::{
+        ChunkModified, GameplayInputSystems, MiningConfig, MiningInputPlugin, MiningPlugin,
+        PlacementInputPlugin, PlacementPlugin,
+    };
+    use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
+    use bevy::state::app::StatesPlugin;
+
+    /// Headless app with the three input adapters and a wall of dirt at
+    /// `z = 4` in front of a camera looking down -Z. With `pause_menu`, the
+    /// pause state and the gameplay input wiring of [`PauseMenuPlugin`].
+    fn adapters_app(pause_menu: bool) -> (App, Entity) {
+        let mut app = App::new();
+        app.add_plugins(StatesPlugin)
+            .init_resource::<Time>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_message::<MouseWheel>()
+            .add_message::<ChunkModified>()
+            .insert_resource(ChunkManager::new(32.0, 48.0))
+            .add_plugins((MiningPlugin, PlacementPlugin, HotbarPlugin))
+            .add_plugins(MiningInputPlugin::<V, DefaultItem>::new())
+            .add_plugins(PlacementInputPlugin::<V>::new())
+            .insert_resource(MiningConfig { break_time: 1.0 });
+        if pause_menu {
+            app.init_state::<PauseMenuState>();
+            configure_gameplay_input(&mut app);
+        }
+        let mut chunk = Chunk::<V>::new();
+        for x in 0..16 {
+            for y in 0..16 {
+                chunk.set(x, y, 4, V::Dirt);
+            }
+        }
+        let entity = app.world_mut().spawn(chunk).id();
+        app.world_mut()
+            .resource_mut::<ChunkManager>()
+            .register(IVec3::ZERO, entity);
+        app.world_mut().spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(Vec3::new(8.5, 8.5, 9.0)),
+        ));
+        app.update();
+        (app, entity)
+    }
+
+    /// Runs one frame of 500 ms (a dirt voxel breaks in 500 ms), then clears
+    /// the just-pressed state, as Bevy's input systems do.
+    fn frame(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(500));
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear();
+    }
+
+    fn set_state(app: &mut App, state: PauseMenuState) {
+        app.world_mut()
+            .resource_mut::<NextState<PauseMenuState>>()
+            .set(state);
+        frame(app);
+    }
+
+    fn solid(app: &App, entity: Entity) -> usize {
+        let chunk = app.world().get::<Chunk<V>>(entity).unwrap();
+        let mut n = 0;
+        for x in 0..16 {
+            for y in 0..16 {
+                for z in 0..16 {
+                    if chunk.get(x, y, z) != V::Air {
+                        n += 1;
+                    }
+                }
+            }
+        }
+        n
+    }
+
+    fn selected(app: &App) -> usize {
+        app.world().resource::<HotbarState>().selected
+    }
+
+    fn tap_key(app: &mut App, key: KeyCode) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+        frame(app);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(key);
+    }
+
+    fn tap_button(app: &mut App, button: MouseButton) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(button);
+        frame(app);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(button);
+    }
+
+    fn scroll(app: &mut App) {
+        app.world_mut().write_message(MouseWheel {
+            unit: MouseScrollUnit::Line,
+            x: 0.0,
+            y: -1.0,
+            window: Entity::PLACEHOLDER,
+        });
+        frame(app);
+    }
+
+    fn hold_left(app: &mut App, frames: usize) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        for _ in 0..frames {
+            frame(app);
+        }
+    }
+
+    fn release_left(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Left);
+        frame(app);
+    }
+
+    #[test]
+    fn menu_open_ignores_keys_wheel_and_placement_until_playing_again() {
+        for menu in [PauseMenuState::Paused, PauseMenuState::Settings] {
+            let (mut app, chunk) = adapters_app(true);
+            let before = solid(&app, chunk);
+            set_state(&mut app, menu.clone());
+
+            tap_button(&mut app, MouseButton::Right);
+            scroll(&mut app);
+            tap_key(&mut app, KeyCode::Digit4);
+            hold_left(&mut app, 4);
+            release_left(&mut app);
+            assert_eq!(solid(&app, chunk), before, "{menu:?}: no voxel changes");
+            assert_eq!(selected(&app), 0, "{menu:?}: hotbar unchanged");
+
+            set_state(&mut app, PauseMenuState::Playing);
+            tap_key(&mut app, KeyCode::Digit4);
+            assert_eq!(selected(&app), 3, "{menu:?}: keys work again");
+            tap_button(&mut app, MouseButton::Right);
+            assert_eq!(
+                solid(&app, chunk),
+                before + 1,
+                "{menu:?}: placement works again"
+            );
+        }
+    }
+
+    #[test]
+    fn button_held_through_resume_breaks_nothing_until_pressed_again() {
+        let (mut app, chunk) = adapters_app(true);
+        let before = solid(&app, chunk);
+        set_state(&mut app, PauseMenuState::Paused);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        frame(&mut app);
+
+        set_state(&mut app, PauseMenuState::Playing);
+        for _ in 0..4 {
+            frame(&mut app);
+        }
+        assert_eq!(
+            solid(&app, chunk),
+            before,
+            "the held press is not gameplay input"
+        );
+
+        release_left(&mut app);
+        hold_left(&mut app, 4);
+        assert!(solid(&app, chunk) < before, "a new press mines");
+    }
+
+    #[test]
+    fn a_game_condition_on_the_set_stops_the_adapters() {
+        let (mut app, _) = adapters_app(false);
+        app.configure_sets(Update, GameplayInputSystems.run_if(|| false));
+        tap_key(&mut app, KeyCode::Digit4);
+        assert_eq!(selected(&app), 0);
+    }
+
+    #[test]
+    fn without_the_pause_menu_the_adapters_run() {
+        let (mut app, chunk) = adapters_app(false);
+        let before = solid(&app, chunk);
+        tap_key(&mut app, KeyCode::Digit4);
+        assert_eq!(selected(&app), 3);
+        tap_button(&mut app, MouseButton::Right);
+        assert_eq!(solid(&app, chunk), before + 1);
+        // Mine the placed voxel and more.
+        hold_left(&mut app, 4);
+        assert!(solid(&app, chunk) <= before);
     }
 }
