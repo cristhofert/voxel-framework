@@ -135,8 +135,9 @@ impl Default for MiningState {
 pub struct ToolStats {
     /// Minimum tool level required to mine a voxel.
     ///
-    /// Matched against [`crate::voxel::VoxelType::mining_level`]:
-    /// if `tool_level < voxel.mining_level()`, mining makes no progress.
+    /// Matched against the mining level of the block
+    /// ([`crate::content::BlockRegistry::mining_level_of`]): if `tool_level`
+    /// is lower, mining makes no progress.
     pub tool_level: u8,
     /// Mining speed multiplier for the active tool.
     ///
@@ -534,7 +535,8 @@ impl Plugin for MiningPlugin {
 ///    and updates [`ToolStats`] with the slot's tool level and speed each frame.
 /// 2. `mining_input_system` — raycasts from the active [`Camera3d`] (max
 ///    `6.0` world units). While the **left mouse button** is held and the ray
-///    hits a solid voxel whose [`crate::voxel::VoxelType::mining_level`] is
+///    hits a solid voxel whose mining level
+///    ([`crate::content::BlockRegistry::mining_level_of`]) is
 ///    satisfied by the current [`ToolStats::tool_level`], calls [`tick_mining`]
 ///    to accumulate break progress. When the button is released (or no voxel is
 ///    hit, or the tool level is too low), calls [`stop_mining`].
