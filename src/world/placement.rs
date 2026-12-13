@@ -339,6 +339,10 @@ impl Plugin for PlacementPlugin {
 ///    [`crate::items::HotbarState`] slot: `V::from_byte(selected + 1)`.
 ///    (Slot 0 → byte 1, slot 1 → byte 2, …)
 ///
+/// The system runs in [`GameplayInputSystems`](super::GameplayInputSystems),
+/// which [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin) stops while a menu is
+/// open.
+///
 /// # Prerequisites
 ///
 /// [`PlacementPlugin`] must be added **before** this plugin so that the
@@ -386,7 +390,10 @@ impl<V: VoxelType> Default for PlacementInputPlugin<V> {
 #[cfg(feature = "items")]
 impl<V: VoxelType> Plugin for PlacementInputPlugin<V> {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, placement_input_system::<V>);
+        app.add_systems(
+            Update,
+            placement_input_system::<V>.in_set(super::GameplayInputSystems),
+        );
     }
 }
 

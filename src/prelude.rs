@@ -77,8 +77,9 @@ pub use crate::mesh::MeshPlugin;
 // World streaming
 pub use crate::world::{
     ChunkLoadRequest, ChunkManager, ChunkModified, ChunkUnloadRequest, DEFAULT_LOAD_DISTANCE,
-    DEFAULT_UNLOAD_DISTANCE, DayCycleConfig, DayCyclePlugin, OcclusionPlugin, PersistenceConfig,
-    PersistencePlugin, SunLight, ViewerPosition, WorldConfig, WorldPlugin, is_chunk_occluded,
+    DEFAULT_UNLOAD_DISTANCE, DayCycleConfig, DayCyclePlugin, GameplayInputSystems, OcclusionPlugin,
+    PersistenceConfig, PersistencePlugin, SunLight, ViewerPosition, WorldConfig, WorldPlugin,
+    is_chunk_occluded,
 };
 
 // World interaction API

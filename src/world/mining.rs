@@ -527,6 +527,9 @@ impl Plugin for MiningPlugin {
 ///    to accumulate break progress. When the button is released (or no voxel is
 ///    hit, or the tool level is too low), calls [`stop_mining`].
 ///
+/// Both run in [`GameplayInputSystems`](super::GameplayInputSystems), which
+/// [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin) stops while a menu is open.
+///
 /// # Prerequisites
 ///
 /// [`MiningPlugin`] must be added **before** this plugin so that the required
@@ -580,7 +583,9 @@ impl<V: VoxelType, I: ItemType> Plugin for MiningInputPlugin<V, I> {
         app.init_resource::<ToolStats>();
         app.add_systems(
             Update,
-            (hotbar_to_tool_system::<I>, mining_input_system::<V>).chain(),
+            (hotbar_to_tool_system::<I>, mining_input_system::<V>)
+                .chain()
+                .in_set(super::GameplayInputSystems),
         );
     }
 }

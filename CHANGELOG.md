@@ -47,6 +47,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The pause menu stops the built-in input adapters: with `PauseMenuPlugin`
+  open, a click on a menu button no longer mines or places the voxel behind
+  the menu, and the wheel and the number keys no longer change the hotbar
+  selection. `MiningInputPlugin`, `PlacementInputPlugin` and `HotbarPlugin`
+  now run their systems in the new public `GameplayInputSystems` set, which
+  `PauseMenuPlugin` runs only while `PauseMenuState` is `Playing`; when the
+  state returns to `Playing`, every mouse button is released, so the press on
+  Resume does not keep mining. A game can put its own input systems in the
+  set, or configure it with a condition of its own when it has its own pause
+  screen. A game that wants mining or placement behind the open menu needs
+  systems of its own for that (#175).
 - `basic_world` declares the `crafting` feature it needs: with its declared
   `items` alone (`--no-default-features --features items`) it did not compile,
   because `WorldManifestPlugin` and `WorldConfig::from_world_dir` require
