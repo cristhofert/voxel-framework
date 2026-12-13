@@ -13,6 +13,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::audio::SfxConfig;
+use crate::content::{BlockRegistry, DEFAULT_HARDNESS, DEFAULT_MINING_LEVEL, ItemRegistry};
 use crate::crafting::CraftingRegistry;
 use crate::items::drops::DropTable;
 use crate::items::inventory::ItemType;
@@ -149,10 +150,14 @@ impl<V: VoxelType, I: ItemType> WorldManifestPlugin<V, I> {
 impl<V: VoxelType, I: ItemType> Plugin for WorldManifestPlugin<V, I> {
     fn build(&self, app: &mut App) {
         let voxel_type_name = self.voxel_type_name;
+        // PostStartup: after the game's own Startup systems have filled the
+        // block and item registries the palette is read from.
         app.add_systems(
-            Startup,
+            PostStartup,
             move |world_config: Res<WorldConfig>,
                   world_data_dir: Res<WorldDataDir>,
+                  blocks: Option<Res<BlockRegistry<V>>>,
+                  items: Option<Res<ItemRegistry<I>>>,
                   drop_table: Option<Res<DropTable<I>>>,
                   crafting_registry: Option<Res<CraftingRegistry<I>>>,
                   sfx_config: Option<Res<SfxConfig>>,
@@ -161,6 +166,8 @@ impl<V: VoxelType, I: ItemType> Plugin for WorldManifestPlugin<V, I> {
                     voxel_type_name,
                     &world_config,
                     &world_data_dir,
+                    blocks.as_deref(),
+                    items.as_deref(),
                     drop_table.as_deref(),
                     crafting_registry.as_deref(),
                     sfx_config.as_deref(),
@@ -177,6 +184,8 @@ fn write_manifest_system<V: VoxelType, I: ItemType>(
     voxel_type_name: &'static str,
     world_config: &WorldConfig,
     world_data_dir: &WorldDataDir,
+    blocks: Option<&BlockRegistry<V>>,
+    items_registry: Option<&ItemRegistry<I>>,
     drop_table: Option<&DropTable<I>>,
     crafting_registry: Option<&CraftingRegistry<I>>,
     sfx_config: Option<&SfxConfig>,
@@ -200,8 +209,8 @@ fn write_manifest_system<V: VoxelType, I: ItemType>(
             byte: 0,
             name: air.name().to_string(),
             color: air.color(),
-            hardness: air.hardness(),
-            mining_level: air.mining_level(),
+            hardness: blocks.map_or(DEFAULT_HARDNESS, |b| b.hardness_of(air)),
+            mining_level: blocks.map_or(DEFAULT_MINING_LEVEL, |b| b.mining_level_of(air)),
             alpha: air.alpha(),
             is_solid: air.is_solid(),
         });
@@ -214,8 +223,8 @@ fn write_manifest_system<V: VoxelType, I: ItemType>(
                 byte: b,
                 name: v.name().to_string(),
                 color: v.color(),
-                hardness: v.hardness(),
-                mining_level: v.mining_level(),
+                hardness: blocks.map_or(DEFAULT_HARDNESS, |b| b.hardness_of(v)),
+                mining_level: blocks.map_or(DEFAULT_MINING_LEVEL, |b| b.mining_level_of(v)),
                 alpha: v.alpha(),
                 is_solid: v.is_solid(),
             });
@@ -239,8 +248,8 @@ fn write_manifest_system<V: VoxelType, I: ItemType>(
                 byte: b,
                 name: item.name().to_string(),
                 color: item.color(),
-                tool_level: item.tool_level(),
-                tool_speed: item.tool_speed(),
+                tool_level: items_registry.map_or(0, |r| r.tool_of(item).0),
+                tool_speed: items_registry.map_or(1.0, |r| r.tool_of(item).1),
             });
         }
         out
@@ -338,7 +347,46 @@ mod tests {
             None,
             None,
             None,
+            None,
+            None,
         );
+    }
+
+    #[test]
+    fn palette_mining_data_comes_from_the_registries() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut blocks = BlockRegistry::<DefaultVoxel>::default();
+        for definition in DefaultVoxel::block_definitions() {
+            blocks.insert_or_replace(definition);
+        }
+        let mut items = ItemRegistry::<DefaultItem>::default();
+        for definition in DefaultItem::item_definitions() {
+            items.insert_or_replace(definition);
+        }
+        write_manifest_system::<DefaultVoxel, DefaultItem>(
+            "DefaultVoxel",
+            &WorldConfig::default(),
+            &WorldDataDir(dir.path().to_string_lossy().into_owned()),
+            Some(&blocks),
+            Some(&items),
+            None,
+            None,
+            None,
+            None,
+        );
+        let manifest = WorldManifest::read(dir.path()).unwrap();
+        let rock = manifest
+            .voxel_palette
+            .iter()
+            .find(|e| e.byte == DefaultVoxel::Rock.to_byte())
+            .unwrap();
+        assert_eq!((rock.hardness, rock.mining_level), (3.0, 1));
+        let pickaxe = manifest
+            .items
+            .iter()
+            .find(|e| e.byte == DefaultItem::IronPickaxe.to_byte())
+            .unwrap();
+        assert_eq!((pickaxe.tool_level, pickaxe.tool_speed), (2, 4.0));
     }
 
     #[test]

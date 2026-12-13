@@ -112,8 +112,10 @@ Decided by the owner on 2026-12-11 and 2026-12-13 (#179):
 - Player health is a stat and status effects are active effects; the
   framework ships no built-in regeneration or poison.
 
-**Pending (#179)** for the rest: the registries are not read by any engine
-system today, and `PlayerHealth` and `StatusEffect` (with built-in
+Mining level, hardness and tool data come from the registries. **Holds.**
+
+**Pending (#179)** for the rest: drops and placement do not read the
+registries yet, and `PlayerHealth` and `StatusEffect` (with built-in
 regeneration and poison) are a separate model.
 
 ## 8. Persistence

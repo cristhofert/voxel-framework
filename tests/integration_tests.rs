@@ -97,6 +97,7 @@ fn mine_origin_once(
         &config,
         &manager,
         &mut chunks,
+        &voxel_framework::content::BlockRegistry::default(),
         &mut broken,
         &mut progress,
         &mut modified,

@@ -1041,7 +1041,21 @@ App::new()
 
 ### Mining
 
-`tick_mining` is called every frame while the mine button is held. It accumulates elapsed time against `MiningConfig::break_time`, emits `MiningProgress` each frame, and emits `VoxelBroken` (plus `ChunkModified` to trigger remeshing) when the voxel breaks.
+`tick_mining` is called every frame while the mine button is held. It accumulates elapsed time against `MiningConfig::break_time` times the hardness of the voxel, emits `MiningProgress` each frame, and emits `VoxelBroken` (plus `ChunkModified` to trigger remeshing) when the voxel breaks.
+
+Hardness and mining level are game data in the block registry, and tool level and speed in the item registry (`VoxelContentPlugin<V>`, `ItemContentPlugin<I>`):
+
+```rust
+fn register_mining_data(
+    mut blocks: ResMut<BlockRegistry<MyVoxel>>,
+    mut items: ResMut<ItemRegistry<MyItem>>,
+) {
+    blocks.register(BlockDefinition::new("stone", MyVoxel::Stone).hardness(3.0).mining_level(1)).unwrap();
+    items.register(ItemDefinition::new("iron_pickaxe", MyItem::IronPickaxe).tool(2, 4.0)).unwrap();
+}
+```
+
+A voxel without a definition has hardness `1.0` (`0.0` is unbreakable) and mining level `0`; an item without one mines like a bare hand (level `0`, speed `1.0`). Without the registries, every solid voxel breaks in `break_time` with anything. The built-in palettes ship their numbers as definitions the game registers itself: `DefaultVoxel::block_definitions()`, `DefaultTerrainVoxel::block_definitions()`, `DefaultItem::item_definitions()`.
 
 ```rust
 fn my_mining_system(
@@ -1050,20 +1064,21 @@ fn my_mining_system(
     config: Res<MiningConfig>,
     manager: Res<ChunkManager>,
     mut chunks: Query<&mut Chunk<DefaultVoxel>>,
+    blocks: Res<BlockRegistry<DefaultVoxel>>,
     mut broken: MessageWriter<VoxelBroken>,
     mut progress: MessageWriter<MiningProgress>,
     mut modified: MessageWriter<ChunkModified>,
 ) {
     // Call when mine button held:
     tick_mining(target_chunk, target_local, time.delta_secs(),
-        &mut state, &config, &manager, &mut chunks,
+        &mut state, &config, &manager, &mut chunks, &blocks,
         &mut broken, &mut progress, &mut modified);
 }
 ```
 
 The input adapter mines a 2×2 patch on the struck face after the primary
 voxel breaks. Every neighboring voxel independently requires the active tool
-to meet its `mining_level()`. Protected neighbors remain intact and emit no
+to meet its mining level (`BlockRegistry::mining_level_of`). Protected neighbors remain intact and emit no
 `VoxelBroken` message, so they cannot produce drops through the drop plugin.
 The raycast reach remains six world units.
 
@@ -1499,7 +1514,8 @@ published. `CrosshairTargetPlugin<V>` is an opt-in adapter, not part of
 `UiPlugin` or of any bundle: each frame it raycasts along the forward
 direction of the single `Camera3d` and sets `Targeting` when the first solid
 voxel within `CrosshairReach::max_distance` can be mined with the current
-`ToolStats::tool_level` (level `0` without that resource). For any other rule,
+`ToolStats::tool_level` (level `0` without that resource), by the mining
+level of the block registry (`0` without one). For any other rule,
 leave it out and write the resource from a game system:
 
 ```rust

@@ -23,6 +23,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** hardness, mining level and tool data are game data in the
+  registries instead of trait methods. `BlockDefinition` gains
+  `hardness(..)` / `mining_level(..)` and `ItemDefinition` gains
+  `tool(level, speed)`; `BlockRegistry::hardness_of` / `mining_level_of` and
+  `ItemRegistry::tool_of` answer for any value (no definition: hardness
+  `1.0`, level `0`, a bare hand). `VoxelType::hardness`,
+  `VoxelType::mining_level`, `ItemType::tool_level` and `ItemType::tool_speed`
+  are removed. `tick_mining` takes the block registry after `chunks`; the
+  mining and crosshair adapters and `hotbar_to_tool_system` read the
+  registries and treat a missing one as empty. The built-in palettes ship
+  their numbers as `DefaultVoxel::block_definitions()`,
+  `DefaultTerrainVoxel::block_definitions()` and
+  `DefaultItem::item_definitions()`, which no plugin registers by itself.
+  `world.json` keeps its fields, filled from the registries, and is now
+  written in `PostStartup`. Migration: move each override into the block or
+  item definition, register the built-in definitions if the game used the
+  built-in palettes, add `VoxelContentPlugin` / `ItemContentPlugin`, and pass
+  the registry to `tick_mining` (#179, step 2).
 - **Breaking:** `BlockDefinition::engine()` always returns the engine
   properties of its voxel value (`BlockEngineProperties::from_voxel`), which
   is what meshing, collision and rendering read. The setter

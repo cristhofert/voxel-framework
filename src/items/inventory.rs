@@ -194,16 +194,6 @@ pub trait ItemType: Copy + Clone + Default + Send + Sync + PartialEq + Eq + Hash
         false
     }
 
-    /// Tool level provided when this item is the active hotbar selection.
-    ///
-    /// `0` = bare hands. Matched against [`crate::voxel::VoxelType::mining_level`]:
-    /// if `tool_level < voxel.mining_level()`, mining makes no progress.
-    ///
-    /// Default: `0`.
-    fn tool_level(&self) -> u8 {
-        0
-    }
-
     /// Largest number of this item one slot holds.
     ///
     /// [`Inventory::add`] fills a stack up to this number and opens another
@@ -215,14 +205,6 @@ pub trait ItemType: Copy + Clone + Default + Send + Sync + PartialEq + Eq + Hash
     /// higher limit) is left as it is and receives nothing more.
     fn max_stack(&self) -> u32 {
         u32::MAX
-    }
-
-    /// Mining speed multiplier when this item is the active tool.
-    ///
-    /// The effective break time is divided by this value (`2.0` = twice as fast).
-    /// Default: `1.0`.
-    fn tool_speed(&self) -> f32 {
-        1.0
     }
 }
 
@@ -778,24 +760,6 @@ impl ItemType for DefaultItem {
 
     fn is_empty(&self) -> bool {
         matches!(self, DefaultItem::Empty)
-    }
-
-    fn tool_level(&self) -> u8 {
-        match self {
-            DefaultItem::WoodenPickaxe => 1,
-            DefaultItem::StonePickaxe => 1,
-            DefaultItem::IronPickaxe => 2,
-            _ => 0,
-        }
-    }
-
-    fn tool_speed(&self) -> f32 {
-        match self {
-            DefaultItem::WoodenPickaxe => 1.0,
-            DefaultItem::StonePickaxe => 2.0,
-            DefaultItem::IronPickaxe => 4.0,
-            _ => 1.0,
-        }
     }
 }
 

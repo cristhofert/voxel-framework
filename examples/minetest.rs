@@ -187,9 +187,24 @@ fn hide_block_info_in_menus(
 }
 
 /// Raycasts from the camera every frame and updates `LookedAtBlock` + the HUD.
+/// Registers the shipped definitions of the terrain blocks and the items:
+/// their hardness, mining levels and tools.
+fn register_content(
+    mut blocks: ResMut<BlockRegistry<DefaultTerrainVoxel>>,
+    mut items: ResMut<ItemRegistry<DefaultItem>>,
+) {
+    for definition in DefaultTerrainVoxel::block_definitions() {
+        blocks.insert_or_replace(definition);
+    }
+    for definition in DefaultItem::item_definitions() {
+        items.insert_or_replace(definition);
+    }
+}
+
 fn update_block_info(
     camera_q: Query<&GlobalTransform, With<Camera3d>>,
     manager: Res<ChunkManager>,
+    blocks: Res<BlockRegistry<DefaultTerrainVoxel>>,
     chunks: Query<&Chunk<DefaultTerrainVoxel>>,
     mut looked_at: ResMut<LookedAtBlock>,
     mut text_q: Query<&mut Text, With<BlockInfoText>>,
@@ -221,8 +236,8 @@ fn update_block_info(
         Some((v, pos)) => Text::new(format!(
             "Looking at: {} (hardness: {:.1}, lvl: {})\nPos: ({}, {}, {})",
             v.name(),
-            v.hardness(),
-            v.mining_level(),
+            blocks.hardness_of(*v),
+            blocks.mining_level_of(*v),
             pos.x,
             pos.y,
             pos.z,
@@ -333,6 +348,9 @@ fn main() -> AppExit {
         ))
         // ── Saved settings: applied at startup, written on leaving Settings ──
         .add_plugins(SettingsPlugin::with_world(&world_config.world_name))
+        // ── Content: hardness, mining levels and tools come from these ───────
+        .add_plugins(VoxelContentPlugin::<DefaultTerrainVoxel>::new())
+        .add_plugins(ItemContentPlugin::<DefaultItem>::new())
         // ── Mining & placement input (batteries-included) ────────────────────
         .add_plugins(MiningInputPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
         .add_plugins(DropsPlugin::<DefaultItem>::new())
@@ -378,6 +396,7 @@ fn main() -> AppExit {
         .add_systems(
             Startup,
             (
+                register_content,
                 spawn_player_container,
                 setup_crafting,
                 setup_drops,

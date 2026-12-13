@@ -162,34 +162,6 @@ pub trait VoxelType:
     /// [`air()`]: VoxelType::air
     fn from_byte(byte: u8) -> Self;
 
-    /// Returns the hardness multiplier applied to the base mining break time.
-    ///
-    /// The effective break time is `config.break_time * voxel.hardness()`.
-    /// `0.0` prevents mining (the voxel is unbreakable).
-    ///
-    /// Default: `1.0` — inherits the global [`crate::world::mining::MiningConfig::break_time`]
-    /// unchanged.
-    fn hardness(&self) -> f32 {
-        1.0
-    }
-
-    /// Minimum tool level required to break this voxel.
-    ///
-    /// | Level | Example tool |
-    /// |-------|-------------|
-    /// | `0`   | Bare hands / any tool |
-    /// | `1`   | Stone pickaxe or better |
-    /// | `2`   | Iron pickaxe or better |
-    /// | `3`   | Diamond pickaxe |
-    ///
-    /// If the player's active tool level is below this value, mining makes
-    /// no progress (effective break time is treated as infinite).
-    ///
-    /// Default: `0` — breakable with bare hands.
-    fn mining_level(&self) -> u8 {
-        0
-    }
-
     /// Returns the texture array layer index for this voxel on the given face.
     ///
     /// Face index convention (matches `FACE_DIRS` in the greedy mesher):
@@ -419,28 +391,6 @@ impl VoxelType for DefaultVoxel {
         }
     }
 
-    #[inline]
-    fn hardness(&self) -> f32 {
-        match self {
-            DefaultVoxel::Air => 0.0,
-            DefaultVoxel::Rock => 3.0,
-            DefaultVoxel::IronOre => 4.0,
-            DefaultVoxel::SiliconCrystal => 2.5,
-            DefaultVoxel::RareMineral => 5.0,
-        }
-    }
-
-    #[inline]
-    fn mining_level(&self) -> u8 {
-        match self {
-            DefaultVoxel::Air => 0,
-            DefaultVoxel::Rock => 1,
-            DefaultVoxel::IronOre => 2,
-            DefaultVoxel::SiliconCrystal => 1,
-            DefaultVoxel::RareMineral => 2,
-        }
-    }
-
     /// Returns the texture array layer index for this voxel.
     ///
     /// Layers align with the loading order in `basic_world`:
@@ -652,42 +602,6 @@ impl VoxelType for DefaultTerrainVoxel {
     }
 
     #[inline]
-    fn hardness(&self) -> f32 {
-        match self {
-            DefaultTerrainVoxel::Air => 0.0, // unbreakable
-            DefaultTerrainVoxel::Grass => 0.5,
-            DefaultTerrainVoxel::Dirt => 0.5,
-            DefaultTerrainVoxel::Stone => 3.0,
-            DefaultTerrainVoxel::Sand => 0.5,
-            DefaultTerrainVoxel::Wood => 1.5,
-            DefaultTerrainVoxel::Leaves => 0.3,
-            DefaultTerrainVoxel::Gravel => 0.75,
-            DefaultTerrainVoxel::Snow => 0.3,
-            DefaultTerrainVoxel::Water => 0.0, // unbreakable
-            DefaultTerrainVoxel::CoalOre => 3.0,
-            DefaultTerrainVoxel::IronOre => 4.0,
-            DefaultTerrainVoxel::Cobblestone => 2.5,
-            DefaultTerrainVoxel::Sandstone => 1.5,
-            DefaultTerrainVoxel::Planks => 1.0,
-            DefaultTerrainVoxel::Brick => 2.0,
-        }
-    }
-
-    #[inline]
-    fn mining_level(&self) -> u8 {
-        match self {
-            DefaultTerrainVoxel::Stone => 1,
-            DefaultTerrainVoxel::Gravel => 1,
-            DefaultTerrainVoxel::CoalOre => 1,
-            DefaultTerrainVoxel::IronOre => 2,
-            DefaultTerrainVoxel::Cobblestone => 1,
-            DefaultTerrainVoxel::Sandstone => 1,
-            DefaultTerrainVoxel::Brick => 1,
-            _ => 0,
-        }
-    }
-
-    #[inline]
     fn texture_layer(&self, _face_index: usize) -> u32 {
         match self {
             DefaultTerrainVoxel::Air => 0,
@@ -800,70 +714,5 @@ impl<V: VoxelType> Default for VoxelPalette<V> {
         Self {
             colors: HashMap::new(),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn default_voxel_hardness_overrides() {
-        assert_eq!(DefaultVoxel::Air.hardness(), 0.0);
-        assert_eq!(DefaultVoxel::Rock.hardness(), 3.0);
-        assert_eq!(DefaultVoxel::IronOre.hardness(), 4.0);
-        assert_eq!(DefaultVoxel::SiliconCrystal.hardness(), 2.5);
-        assert_eq!(DefaultVoxel::RareMineral.hardness(), 5.0);
-    }
-
-    #[test]
-    fn default_voxel_mining_level_overrides() {
-        assert_eq!(DefaultVoxel::Air.mining_level(), 0);
-        assert_eq!(DefaultVoxel::Rock.mining_level(), 1);
-        assert_eq!(DefaultVoxel::IronOre.mining_level(), 2);
-        assert_eq!(DefaultVoxel::SiliconCrystal.mining_level(), 1);
-        assert_eq!(DefaultVoxel::RareMineral.mining_level(), 2);
-    }
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-    enum MinimalVoxel {
-        #[default]
-        Air,
-        Solid,
-    }
-
-    impl VoxelType for MinimalVoxel {
-        fn name(&self) -> &'static str {
-            match self {
-                MinimalVoxel::Air => "Air",
-                MinimalVoxel::Solid => "Solid",
-            }
-        }
-        fn is_solid(&self) -> bool {
-            matches!(self, MinimalVoxel::Solid)
-        }
-        fn color(&self) -> [f32; 4] {
-            [0.0, 0.0, 0.0, 1.0]
-        }
-        fn to_byte(&self) -> u8 {
-            match self {
-                MinimalVoxel::Air => 0,
-                MinimalVoxel::Solid => 1,
-            }
-        }
-        fn from_byte(byte: u8) -> Self {
-            match byte {
-                1 => MinimalVoxel::Solid,
-                _ => MinimalVoxel::Air,
-            }
-        }
-    }
-
-    #[test]
-    fn voxel_type_trait_defaults() {
-        assert_eq!(MinimalVoxel::Solid.hardness(), 1.0);
-        assert_eq!(MinimalVoxel::Solid.mining_level(), 0);
-        assert_eq!(MinimalVoxel::Air.hardness(), 1.0);
-        assert_eq!(MinimalVoxel::Air.mining_level(), 0);
     }
 }
