@@ -8,7 +8,7 @@
 - Greedy meshing with LOD support and neighbor-aware face culling
 - Seam-free borders via neighbor-aware meshing (default in the live system)
 - Pluggable `ChunkGenerator` trait — bring your own world generation
-- Built-in `AsteroidGenerator` with FBM noise and mineral distribution
+- Built-in `TerrainGenerator` (heightmap terrain) and, behind the `asteroid` feature, an `AsteroidGenerator` with FBM noise and mineral distribution
 - World streaming — automatic chunk load/unload based on viewer position
 - Save-on-unload — edited chunks written to disk when streaming out
 - PBR rendering via Bevy's `StandardMaterial` with vertex colors
@@ -217,7 +217,7 @@ bevy = "0.18"
 
 | I want to... | Start with | Notes |
 |---|---|---|
-| See a working voxel world fast | `cargo run --example basic_world` | Best first smoke test after cloning the repo |
+| See a working voxel world fast | `cargo run --example basic_world --features asteroid` | Best first smoke test after cloning the repo |
 | Build a prototype with defaults | `VoxelPlugin<V>` + `GeneratorPlugin<V>` | Includes core runtime, UI/visual helpers, and SFX request generation; audio playback remains opt-in |
 | Build my own game UI/audio | `VoxelCorePlugin<V>` + `GeneratorPlugin<V>` | Keeps rendering, streaming, meshing, mining and placement primitives |
 | Add procedural generation | `GeneratorPlugin<V>` + `GeneratorResource<V>` | Your generator implements `ChunkGenerator<V>` |
@@ -227,7 +227,7 @@ bevy = "0.18"
 | Publish an author-defined retained HUD | `VoxelHudPlugin` | Explicit, non-generic, domain-neutral, and not included in `UiPlugin` or convenience bundles |
 | Use included item/hotbar UX | default features or `--features items` | Enables inventory, hotbar, drops, and related UI |
 
-Minimal `main.rs` that spawns an asteroid world with config and persistence:
+Minimal `main.rs` that spawns a terrain world with config and persistence:
 
 ```rust
 use std::sync::Arc;
@@ -245,7 +245,7 @@ fn main() {
         .add_plugins(PersistencePlugin::<DefaultVoxel>::new())
         // Supply the generator implementation.
         .insert_resource(GeneratorResource::<DefaultVoxel> {
-            generator: Arc::new(AsteroidGenerator::new(AsteroidConfig::default())),
+            generator: Arc::new(TerrainGenerator::new(TerrainConfig::default())),
         })
         .add_systems(Startup, setup)
         .run();
@@ -283,7 +283,7 @@ fn sync_viewer(
 Run the bundled example:
 
 ```sh
-cargo run --example basic_world
+cargo run --example basic_world --features asteroid
 ```
 
 ### Bundled examples
@@ -296,8 +296,8 @@ cargo run --example basic_world
 | `hud` | Headless (`MinimalPlugins`); feature-independent | Neutral text, bar, icon, and segment definitions with same-frame publication and retained updates |
 | `terrain_materials` | Graphical; display required; feature-independent | A custom palette where one voxel type is drawn with a game-registered material |
 | `ui_styling` | Graphical; display required; feature-independent | The loading screen layout and the text shadow of a retained HUD element over bright terrain |
-| `visual_check` | Graphical; display required; requires `items` | One flag per optional presentation feature of the 0.13 line, for automated visual checks |
-| `basic_world` | Graphical; display required; requires `items` and `crafting` (enabled by default) | Small playable asteroid world; see [`examples/basic_world.md`](examples/basic_world.md) |
+| `visual_check` | Graphical; display required; requires `items` and `asteroid` | One flag per optional presentation feature of the 0.13 line, for automated visual checks |
+| `basic_world` | Graphical; display required; requires `items`, `crafting` (enabled by default) and `asteroid` | Small playable asteroid world; see [`examples/basic_world.md`](examples/basic_world.md) |
 | `survival_terrain` | Graphical; display required; requires `items`, `crafting`, and `mobs` (enabled by default) | Larger integration example, including day/night mob spawn rules |
 | `drops` | Graphical; display required; requires `items` | Visible drops, collection and expiry; see [the drop guide](docs/drops.md) |
 | `hotbar_icons` | Graphical; display required; requires `items` | Inventory-backed hotbar icons and layout checks; see [the hotbar guide](docs/hotbar.md) |
@@ -311,7 +311,7 @@ framework features.
 
 | Module | Description |
 |---|---|
-| `voxel` | `VoxelType` trait, `DefaultVoxel` enum, and `VoxelPalette` resource |
+| `voxel` | `VoxelType` trait, the neutral `DefaultVoxel` palette, and `VoxelPalette` resource |
 | `content` | Author-defined `BlockDefinition`, `BlockRegistry`, and `VoxelContentPlugin` |
 | `stats` | Author-defined `StatDefinition`, `StatRegistry`, `StatSet`, and `VoxelStatsPlugin` |
 | `effects` | Author-defined `EffectDefinition`, `EffectRegistry`, `ActiveEffectSet`, and `VoxelEffectsPlugin` |
@@ -320,7 +320,7 @@ framework features.
 | `noise` | Seed-based value noise, FBM, and `hash3` — no external noise crates |
 | `particles` | `AmbientParticlesPlugin`: sparse unlit particles kept around the viewer |
 | `generator` | `ChunkGenerator<V>` trait, `GeneratorPlugin`, and `GeneratorResource` |
-| `generator::asteroid` | `AsteroidGenerator` with FBM surface deformation and mineral veins |
+| `generator::asteroid` | Feature `asteroid`: `AsteroidGenerator` with FBM surface deformation and mineral veins, its palette `AsteroidVoxel` and `AsteroidConfigToml` |
 | `mesh` | Greedy meshing (`generate_chunk_mesh`, `generate_chunk_mesh_with_neighbors`), `MeshPlugin`, LOD computation |
 | `world` | `ChunkManager`, `ViewerPosition`, lifecycle events, streaming system, `WorldPlugin`, `WorldConfig`, `PersistencePlugin` |
 | `world/occlusion` | `OcclusionPlugin`, `is_chunk_occluded` — hides chunks fully enclosed by solid neighbors |
@@ -332,7 +332,7 @@ framework features.
 | `pause` | `PauseState` (`Playing` / `Paused`) and `PausePlugin`: the pause every gameplay system reads |
 | `world/loading` | `LoadingPlugin`, `LoadingProgress`, `WorldReady`, `WorldLoadingState` |
 | `render` | `RenderPlugin`: a shared `StandardMaterial` for vertex-colored chunks, or the texture-array `ChunkMaterial` when `ChunkTextureArray` is inserted; `TerrainMaterials` for per-voxel materials |
-| `player` | 6DOF jetpack player (`PlayerPlugin`, `PlayerConfig`, capsule collision) |
+| `player` | First-person player, grounded by default with opt-in free flight (`PlayerPlugin`, `PlayerConfig`, capsule collision) |
 | `lighting` | Optional `DayCyclePlugin` (sun following `WorldClock`), `SceneLightingPlugin` (fixed sun, fill light, ambient), `HeadlampPlugin` and `PlacedLightsPlugin` |
 | `ui/pause_menu` | Optional `PauseMenuPlugin` with the screen sub-state `PauseMenuState`, `PauseMenuConfig` and `PauseMenuTheme` |
 | `settings` | `PersistedSettings`, `SaveSettingsRequest` and the optional `SettingsPlugin`, which loads and saves the pause menu settings of a world |
@@ -378,10 +378,10 @@ The framework only separates two concerns:
 use bevy::prelude::*;
 use voxel_framework::prelude::*;
 
-fn register_blocks(mut blocks: ResMut<BlockRegistry<DefaultTerrainVoxel>>) {
+fn register_blocks(mut blocks: ResMut<BlockRegistry<DefaultVoxel>>) {
     blocks
         .register(
-            BlockDefinition::new("moon_regolith", DefaultTerrainVoxel::Sand)
+            BlockDefinition::new("moon_regolith", DefaultVoxel::Sand)
                 .named("Moon Regolith")
                 .tag("terrain")
                 .attribute("hardness", 0.8)
@@ -393,7 +393,7 @@ fn register_blocks(mut blocks: ResMut<BlockRegistry<DefaultTerrainVoxel>>) {
 
 App::new()
     .add_plugins(MinimalPlugins)
-    .add_plugins(VoxelContentPlugin::<DefaultTerrainVoxel>::new())
+    .add_plugins(VoxelContentPlugin::<DefaultVoxel>::new())
     .add_systems(Startup, register_blocks);
 ```
 
@@ -427,17 +427,17 @@ fn register_items_and_drops(
 
 App::new()
     .add_plugins(MinimalPlugins)
-    .add_plugins(VoxelContentPlugin::<DefaultTerrainVoxel>::new())
+    .add_plugins(VoxelContentPlugin::<DefaultVoxel>::new())
     .add_plugins(ItemContentPlugin::<DefaultItem>::new())
     .add_plugins(BlockDropContentPlugin::<DefaultItem>::new())
     // Breaking a voxel spawns the drops of its block.
-    .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
+    .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new())
     .add_systems(Startup, register_items_and_drops);
 ```
 
 The terrain palette ships the drops it had before 0.15 (each block with an
 item of the same kind drops one of it) as `DefaultItem::terrain_block_drops()`,
-for the block ids of `DefaultTerrainVoxel::block_definitions()`; no plugin
+for the block ids of `DefaultVoxel::block_definitions()`; no plugin
 registers them:
 
 ```rust
@@ -445,10 +445,10 @@ use bevy::prelude::*;
 use voxel_framework::prelude::*;
 
 fn register_terrain(
-    mut blocks: ResMut<BlockRegistry<DefaultTerrainVoxel>>,
+    mut blocks: ResMut<BlockRegistry<DefaultVoxel>>,
     mut drops: ResMut<BlockDropRegistry<DefaultItem>>,
 ) {
-    for definition in DefaultTerrainVoxel::block_definitions() {
+    for definition in DefaultVoxel::block_definitions() {
         blocks.insert_or_replace(definition);
     }
     for (block_id, drop) in DefaultItem::terrain_block_drops() {
@@ -824,19 +824,16 @@ seed = 42
 spawn_position = [0.0, 0.0, 0.0]
 load_distance = 150.0
 unload_distance = 200.0
-
-[asteroids]
-seed = 42
-count = 20
-min_radius = 15.0
-max_radius = 40.0
 ```
 
 Every key is optional; the values above are the defaults. `WorldConfigPlugin`
 itself applies only `load_distance` and `unload_distance` (to `ChunkManager`).
 The other keys are data for the game: `world_name` is recorded in the world
-manifest and is usually passed to `WorldStorage` to name the world's folder, `build_asteroid_generator()` reads `[asteroids]` (its own `seed`, not the top-level one),
-and `seed` and `spawn_position` are read by the game's own systems.
+manifest and is usually passed to `WorldStorage` to name the world's folder,
+and `seed` and `spawn_position` are read by the game's own systems. A
+generator with settings of its own reads its own section of the same file:
+the asteroid generator reads `[asteroids]` (see below); `WorldConfig` ignores
+it.
 
 Lighting and the sky are not configured here: insert `SceneLightingConfig`
 (see [Lighting](#lighting)) and `SkyboxConfig`. A `world.toml` written for
@@ -849,11 +846,11 @@ are ignored.
 `WorldStorage` on the first start of a world, from `WorldConfig`, and never
 overwrites it. `WorldConfig::from_storage(&storage)` reads it back. The file is a read
 contract: it holds exactly `schema_version` (2), `world_name`, `seed`,
-`spawn_position`, `load_distance`, `unload_distance` and `asteroids`, and
+`spawn_position`, `load_distance` and `unload_distance`, and
 `from_storage` restores all of them, so a reopened world gets the
 configuration it was created with. Game data (the voxel palette, items,
-drops, recipes) is not saved there; it lives in the registries. A
-version-1 file still reads, with the asteroid settings at their defaults.
+drops, recipes) and generator settings are not saved there; the game
+supplies them at startup. A version-1 file still reads.
 
 ```rust
 App::new()
@@ -869,17 +866,30 @@ fn my_system(config: Res<WorldConfig>) {
 }
 ```
 
-### Building a generator from config
+### Building the asteroid generator from config
 
-`WorldConfig::build_asteroid_generator()` constructs an `AsteroidGenerator` directly from the TOML asteroid settings:
+With the `asteroid` feature, `AsteroidConfigToml` reads the `[asteroids]`
+section of a TOML file (every key optional; its own `seed`, not the top-level
+one) and builds an `AsteroidGenerator`:
+
+```toml
+[asteroids]
+seed = 42
+count = 20
+min_radius = 15.0
+max_radius = 40.0
+```
 
 ```rust
-fn setup(config: Res<WorldConfig>, mut commands: Commands) {
-    use std::sync::Arc;
-    use voxel_framework::prelude::*;
+use std::sync::Arc;
+use voxel_framework::generator::asteroid::{AsteroidConfigToml, AsteroidVoxel};
+use voxel_framework::prelude::*;
 
-    let generator = config.build_asteroid_generator();
-    commands.insert_resource(GeneratorResource::<DefaultVoxel> {
+fn setup(mut commands: Commands) {
+    let generator = AsteroidConfigToml::from_file("world.toml")
+        .unwrap_or_default()
+        .build_generator();
+    commands.insert_resource(GeneratorResource::<AsteroidVoxel> {
         generator: Arc::new(generator),
     });
 }
@@ -1337,7 +1347,7 @@ fn register_mining_data(
 }
 ```
 
-A voxel without a definition has hardness `1.0` (`0.0` is unbreakable) and mining level `0`; an item without one mines like a bare hand (level `0`, speed `1.0`). Without the registries, every solid voxel breaks in `break_time` with anything. The built-in palettes ship their numbers as definitions the game registers itself: `DefaultVoxel::block_definitions()`, `DefaultTerrainVoxel::block_definitions()`, `DefaultItem::item_definitions()`.
+A voxel without a definition has hardness `1.0` (`0.0` is unbreakable) and mining level `0`; an item without one mines like a bare hand (level `0`, speed `1.0`). Without the registries, every solid voxel breaks in `break_time` with anything. The built-in palettes ship their numbers as definitions the game registers itself: `DefaultVoxel::block_definitions()`, `AsteroidVoxel::block_definitions()` (feature `asteroid`), `DefaultItem::item_definitions()`.
 
 ```rust
 fn my_mining_system(
@@ -1441,7 +1451,7 @@ fn my_placement_system(
     tick_placement(time.delta_secs(), &mut state, &config);
 
     // Call once on button press:
-    try_place_voxel(target_chunk, target_local, DefaultVoxel::Rock, face_normal,
+    try_place_voxel(target_chunk, target_local, DefaultVoxel::Stone, face_normal,
         &mut state, &config, &manager, &mut chunks,
         &mut placed, &mut modified);
 }
@@ -1468,7 +1478,7 @@ fn register_placeable(mut items: ResMut<ItemRegistry<MyItem>>) {
 
 `ItemRegistry::voxel_for::<V>(item)` reads it back. An empty slot, an item
 without a voxel, a missing registry, or the cooldown place nothing and consume
-nothing. The built-in block items place the `DefaultTerrainVoxel` of the same
+nothing. The built-in block items place the `DefaultVoxel` of the same
 kind (`DefaultItem::item_definitions()`). For infinite placement or another
 button, leave the adapter out and call `try_place_voxel` from your own system.
 
@@ -1576,7 +1586,7 @@ fn check_ready(state: Res<WorldLoadingState>) {
 
 ## Player
 
-`PlayerPlugin<V>` adds a first-person player with capsule collision, mouse look, WASD movement, and selectable movement/look modes. The default is zero-g 6DOF flight; anchored free flight and grounded gravity movement are also available through `PlayerConfig::mode`.
+`PlayerPlugin<V>` adds a first-person player with capsule collision, mouse look, WASD movement, and selectable movement/look modes. The default is grounded movement with gravity and jump (`PlayerMode::Grounded { gravity: 20.0, jump_speed: 8.0 }`); six-degrees-of-freedom flight (`FreeFlightSixDof`) and anchored free flight (`FreeFlightAnchored`) are opt-in through `PlayerConfig::mode`.
 
 ```rust
 use voxel_framework::player::PlayerPlugin;
@@ -1904,7 +1914,7 @@ menu is next opened or closed. Without `PauseMenuPlugin` it never touches it.
 `SkyboxMode::Static` describes a sky with no day cycle: a background color and
 any number of layers of unlit figures. The framework decides nothing about the
 look; every color, shape, size, count and timing is a value in
-`StaticSkyConfig`. The default mode is still the starfield.
+`StaticSkyConfig`. The default mode is a plain `SkyboxMode::Color(DEFAULT_SKY_COLOR)`, a light daytime blue; the starfield is opt-in.
 
 ```rust
 use bevy::prelude::*;
@@ -2227,7 +2237,7 @@ With the `automation` cargo feature, `AutomationPlugin` lets a script or a remot
 It is off by default twice over: nothing is compiled without the feature, and with the feature the plugin still does nothing unless the game adds `AutomationPlugin::enabled(config)`, typically behind a command-line flag of its own. The framework never enables it by itself, and the remote endpoint only ever listens on `127.0.0.1`.
 
 ```sh
-cargo run --example basic_world --features automation -- \
+cargo run --example basic_world --features asteroid,automation -- \
     --automation examples/automation/pause_menu.json
 ```
 
@@ -2584,10 +2594,14 @@ All functions use Euclidean division so negative coordinates map to the correct 
 
 ## Asteroid Materials and Classes
 
-`AsteroidGenerator` is generic over the voxel palette. `AsteroidGenerator::new(config)` builds the built-in `DefaultVoxel` field (rock with rare mineral, silicon crystal and iron ore veins) and its output for a given configuration does not change. `AsteroidGenerator::with_materials(config, materials)` takes your own material set for any `V: VoxelType`:
+The asteroid generator is behind the Cargo feature `asteroid` (off by default) and is not in the prelude: import it from `voxel_framework::generator::asteroid`. `AsteroidGenerator` is generic over the voxel palette. `AsteroidGenerator::new(config)` builds the field of its own `AsteroidVoxel` palette (rock with rare mineral, silicon crystal and iron ore veins) and its output for a given configuration does not change. `AsteroidGenerator::with_materials(config, materials)` takes your own material set for any `V: VoxelType`:
 
 ```rust
 use std::sync::Arc;
+use voxel_framework::generator::asteroid::{
+    AsteroidClass, AsteroidConfig, AsteroidGenerator, AsteroidMaterials, AsteroidMineral,
+    MineralPlacement,
+};
 use voxel_framework::prelude::*;
 
 let materials = AsteroidMaterials::new(vec![
@@ -2618,7 +2632,7 @@ app.add_plugins(GeneratorPlugin::<MyVoxel>::new())
 - **`MineralPlacement`** limits a rule by depth: `Anywhere`, or `RadialBand { min, max }` in fractions of the asteroid radius (`0.0` center, `1.0` nominal surface).
 - **`AsteroidMaterials::origin_class`** forces the class of the asteroid at the world origin, for a spawn asteroid of a known kind. `AsteroidGenerator::asteroid_class(index)` reports the class assigned to each asteroid.
 
-Asteroid positions depend only on `AsteroidConfig`; a class's `radius_range` changes sizes, not positions. `WorldConfig::asteroid_config()` gives the `AsteroidConfig` built from `world.toml` for use with `with_materials`. The material set is owned data inside the generator, so it follows the generator rule: nothing is read from the Bevy `World` on the worker threads.
+Asteroid positions depend only on `AsteroidConfig`; a class's `radius_range` changes sizes, not positions. `AsteroidConfigToml::from_file("world.toml")?.to_config()` gives the `AsteroidConfig` built from the `[asteroids]` section for use with `with_materials`. The material set is owned data inside the generator, so it follows the generator rule: nothing is read from the Bevy `World` on the worker threads.
 
 Chunks that were never modified are generated again on load, so changing the materials of an existing world changes those chunks. Keep a world's materials stable, or start a new world.
 
@@ -2842,7 +2856,7 @@ impl ChunkGenerator<MyVoxel> for MyGenerator {
 }
 ```
 
-Register it the same way as `AsteroidGenerator`:
+Register it like any other generator:
 
 ```rust
 use std::sync::Arc;
@@ -2856,17 +2870,31 @@ app.add_plugins(GeneratorPlugin::<MyVoxel>::new())
 
 ## Voxel Palette (DefaultVoxel)
 
-| Variant | Byte | RGBA color |
-|---|---|---|
-| `Air` | 0 | `(0.00, 0.00, 0.00, 0.0)` — transparent |
-| `Rock` | 1 | `(0.35, 0.30, 0.28, 1.0)` — warm grey-brown |
-| `IronOre` | 2 | `(0.55, 0.35, 0.20, 1.0)` — rusty orange |
-| `SiliconCrystal` | 3 | `(0.40, 0.50, 0.80, 1.0)` — blue-violet |
-| `RareMineral` | 4 | `(0.20, 0.85, 0.60, 1.0)` — vivid teal-green |
+`DefaultVoxel` is the neutral palette of a block world and the default `V` of
+`VoxelCorePlugin` and `VoxelPlugin`:
+
+| Variant | Byte | Variant | Byte |
+|---|---|---|---|
+| `Air` | 0 | `Snow` | 8 |
+| `Grass` | 1 | `Water` | 9 |
+| `Dirt` | 2 | `CoalOre` | 10 |
+| `Stone` | 3 | `IronOre` | 11 |
+| `Sand` | 4 | `Cobblestone` | 12 |
+| `Wood` | 5 | `Sandstone` | 13 |
+| `Leaves` | 6 | `Planks` | 14 |
+| `Gravel` | 7 | `Brick` | 15 |
+
+Before 0.15 this palette was named `DefaultTerrainVoxel` (still a deprecated
+alias), and `DefaultVoxel` was the five-material asteroid palette (Air 0,
+Rock 1, IronOre 2, SiliconCrystal 3, RareMineral 4), now `AsteroidVoxel`
+behind the `asteroid` feature with the same bytes. A chunk stores voxel
+bytes: a world saved with the old `DefaultVoxel` must be loaded with
+`AsteroidVoxel`.
 
 ### Chunk opacity
 
-All four solid default voxels are opaque. Air emits no geometry at either LOD.
+Every solid default voxel is opaque. Air emits no geometry at either LOD.
+`Water` is not solid but has a color (alpha 0.7), so its faces are drawn.
 Without a texture array, chunks use an opaque shared `StandardMaterial` so
 foreground terrain writes depth and occludes surfaces behind it.
 

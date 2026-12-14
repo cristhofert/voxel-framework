@@ -32,7 +32,7 @@ use super::{DroppedItem, ItemType};
 /// use voxel_framework::prelude::*;
 /// App::new()
 ///     .add_plugins(DefaultPlugins)
-///     .add_plugins((MiningPlugin, DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new(), DropVisualPlugin::<DefaultItem>::new()));
+///     .add_plugins((MiningPlugin, DropsPlugin::<DefaultVoxel, DefaultItem>::new(), DropVisualPlugin::<DefaultItem>::new()));
 /// ```
 pub struct DropVisualPlugin<I: ItemType> {
     _marker: PhantomData<I>,
@@ -69,7 +69,7 @@ impl<I: ItemType> Default for DropVisualPlugin<I> {
 /// use voxel_framework::prelude::*;
 /// App::new()
 ///     .add_plugins(DefaultPlugins)
-///     .add_plugins((DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new(), DropVisualPlugin::<DefaultItem>::new()))
+///     .add_plugins((DropsPlugin::<DefaultVoxel, DefaultItem>::new(), DropVisualPlugin::<DefaultItem>::new()))
 ///     .insert_resource(DropVisualConfig {
 ///         spin_rad_per_sec: 1.5,
 ///         bob_amplitude: 0.05,
@@ -258,7 +258,7 @@ mod tests {
     use super::*;
     use crate::interaction::VoxelBroken;
     use crate::items::{DefaultItem, DropsPlugin, ItemCollector, ItemPickedUp, PlayerInventory};
-    use crate::voxel::DefaultTerrainVoxel;
+    use crate::voxel::DefaultVoxel;
     use bevy::camera::visibility::VisibilityPlugin;
     use bevy::transform::TransformPlugin;
 
@@ -271,7 +271,7 @@ mod tests {
             .add_plugins((
                 TransformPlugin,
                 VisibilityPlugin,
-                DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new(),
+                DropsPlugin::<DefaultVoxel, DefaultItem>::new(),
             ));
         if visuals {
             app.add_plugins(DropVisualPlugin::<DefaultItem>::new());
@@ -350,7 +350,7 @@ mod tests {
     #[test]
     fn default_config_keeps_the_visual_on_the_drop_itself() {
         let mut app = app(true);
-        let drop = spawn(&mut app, DefaultItem::RockFragment, 1);
+        let drop = spawn(&mut app, DefaultItem::Cobblestone, 1);
         app.update();
         advance(&mut app, 0.5);
 
@@ -374,7 +374,7 @@ mod tests {
     fn idle_motion_animates_a_child_and_never_the_drop() {
         let mut app = app(true);
         app.insert_resource(animated());
-        let drop = spawn(&mut app, DefaultItem::RockFragment, 1);
+        let drop = spawn(&mut app, DefaultItem::Cobblestone, 1);
         let start = *app.world().get::<Transform>(drop).unwrap();
         app.update();
         app.update();
@@ -416,9 +416,9 @@ mod tests {
     fn idle_motion_shares_assets_and_respects_custom_presentation() {
         let mut app = app(true);
         app.insert_resource(animated());
-        let first = spawn(&mut app, DefaultItem::RockFragment, 1);
-        let second = spawn(&mut app, DefaultItem::RockFragment, 1);
-        let custom = spawn(&mut app, DefaultItem::Crystal, 1);
+        let first = spawn(&mut app, DefaultItem::Cobblestone, 1);
+        let second = spawn(&mut app, DefaultItem::Cobblestone, 1);
+        let custom = spawn(&mut app, DefaultItem::Coal, 1);
         let mesh = app
             .world_mut()
             .resource_mut::<Assets<Mesh>>()
@@ -459,7 +459,7 @@ mod tests {
     fn animated_visual_disappears_with_its_drop() {
         let mut app = app(true);
         app.insert_resource(animated());
-        let drop = spawn(&mut app, DefaultItem::RockFragment, 1);
+        let drop = spawn(&mut app, DefaultItem::Cobblestone, 1);
         app.update();
         app.update();
         assert_eq!(visual_children(&mut app, drop).len(), 1);
@@ -478,7 +478,7 @@ mod tests {
     fn disabling_motion_returns_existing_children_to_rest() {
         let mut app = app(true);
         app.insert_resource(animated());
-        let drop = spawn(&mut app, DefaultItem::RockFragment, 1);
+        let drop = spawn(&mut app, DefaultItem::Cobblestone, 1);
         // Long-lived so it survives the time steps below.
         app.world_mut()
             .get_mut::<DroppedItem<DefaultItem>>(drop)
@@ -505,7 +505,7 @@ mod tests {
     #[test]
     fn mapped_drop_gets_visible_shared_assets_in_spawn_frame() {
         let mut app = app(true);
-        crate::items::drops::tests::drop_rule(&mut app, 1, DefaultItem::RockFragment, 1, 1);
+        crate::items::drops::tests::drop_rule(&mut app, 1, DefaultItem::Cobblestone, 1, 1);
         let position = Vec3::new(2.5, 3.5, 4.5);
         app.world_mut().write_message(VoxelBroken {
             chunk_coord: IVec3::ZERO,
@@ -539,11 +539,11 @@ mod tests {
         let assets = world.resource::<Assets<StandardMaterial>>();
         let mat = assets.get(&material).unwrap();
         assert!(mat.unlit);
-        let [r, g, b, a] = DefaultItem::RockFragment.color();
+        let [r, g, b, a] = DefaultItem::Cobblestone.color();
         assert_eq!(mat.base_color, Color::srgba(r, g, b, a));
         assert!(world.resource::<Assets<Mesh>>().get(&mesh).is_some());
-        let second = spawn(&mut app, DefaultItem::RockFragment, 4);
-        let other = spawn(&mut app, DefaultItem::Crystal, 1);
+        let second = spawn(&mut app, DefaultItem::Cobblestone, 4);
+        let other = spawn(&mut app, DefaultItem::Coal, 1);
         app.update();
         assert_eq!(app.world().get::<Mesh3d>(second).unwrap().0, mesh);
         assert_eq!(
@@ -568,11 +568,11 @@ mod tests {
     #[test]
     fn visuals_are_opt_in_and_preserve_custom_components_and_late_transforms() {
         let mut app = app(false);
-        let ordinary = spawn(&mut app, DefaultItem::RockFragment, 1);
+        let ordinary = spawn(&mut app, DefaultItem::Cobblestone, 1);
         app.update();
         assert!(app.world().get::<Mesh3d>(ordinary).is_none());
         app.add_plugins(DropVisualPlugin::<DefaultItem>::new());
-        let custom = spawn(&mut app, DefaultItem::Crystal, 1);
+        let custom = spawn(&mut app, DefaultItem::Coal, 1);
         let mesh = app
             .world_mut()
             .resource_mut::<Assets<Mesh>>()
@@ -580,7 +580,7 @@ mod tests {
         app.world_mut()
             .entity_mut(custom)
             .insert(Mesh3d(mesh.clone()));
-        let custom_material = spawn(&mut app, DefaultItem::Crystal, 1);
+        let custom_material = spawn(&mut app, DefaultItem::Coal, 1);
         let material = app
             .world_mut()
             .resource_mut::<Assets<StandardMaterial>>()
@@ -591,7 +591,7 @@ mod tests {
         let late = app
             .world_mut()
             .spawn(DroppedItem {
-                item: DefaultItem::Crystal,
+                item: DefaultItem::Coal,
                 count: 1,
                 velocity: Vec3::ZERO,
                 lifetime: 1.0,
@@ -624,7 +624,7 @@ mod tests {
     #[test]
     fn moving_drop_propagates_position_and_keeps_runtime_visual_replacement() {
         let mut app = app(true);
-        let entity = spawn(&mut app, DefaultItem::RockFragment, 1);
+        let entity = spawn(&mut app, DefaultItem::Cobblestone, 1);
         app.world_mut()
             .spawn((ItemCollector, Transform::from_xyz(50.0, 0.0, 0.0)));
         app.world_mut()
@@ -698,7 +698,7 @@ mod tests {
     #[test]
     fn visible_remainder_survives_partial_pickup_and_cleans_up_on_collection_or_expiry() {
         let mut app = app(true);
-        let item = DefaultItem::RockFragment;
+        let item = DefaultItem::Cobblestone;
         let entity = spawn(&mut app, item, 3);
         app.update();
         let mesh = app.world().get::<Mesh3d>(entity).unwrap().0.clone();

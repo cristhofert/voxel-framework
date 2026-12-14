@@ -498,13 +498,13 @@ impl Plugin for MiningPlugin {
 /// use bevy::prelude::*;
 /// use voxel_framework::{VoxelPlugin, generator::{GeneratorPlugin, GeneratorResource}};
 /// use voxel_framework::interaction::mining::MiningInputPlugin;
-/// use voxel_framework::voxel::DefaultTerrainVoxel;
+/// use voxel_framework::voxel::DefaultVoxel;
 /// use voxel_framework::items::DefaultItem;
 ///
 /// App::new()
 ///     .add_plugins(DefaultPlugins)
-///     .add_plugins(VoxelPlugin::<DefaultTerrainVoxel>::new())
-///     .add_plugins(MiningInputPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
+///     .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
+///     .add_plugins(MiningInputPlugin::<DefaultVoxel, DefaultItem>::new())
 ///     .run();
 /// ```
 #[cfg(feature = "items")]
@@ -985,11 +985,11 @@ mod tests {
                     .resource_mut::<BlockDropRegistry<DefaultItem>>();
                 drops.register_drop(
                     "soft",
-                    BlockDropDefinition::fixed(DefaultItem::RockFragment, 1),
+                    BlockDropDefinition::fixed(DefaultItem::Cobblestone, 1),
                 );
                 drops.register_drop(
                     "ore",
-                    BlockDropDefinition::fixed(DefaultItem::RareMineral, 1),
+                    BlockDropDefinition::fixed(DefaultItem::IronIngot, 1),
                 );
             }
             let mut chunk = Chunk::<PatchVoxel>::new();
@@ -1053,7 +1053,7 @@ mod tests {
                 assert_eq!(
                     drops
                         .iter()
-                        .filter(|d| d.item == DefaultItem::RareMineral)
+                        .filter(|d| d.item == DefaultItem::IronIngot)
                         .count(),
                     usize::from(tool_level == 2)
                 );

@@ -15,7 +15,7 @@
   Arc<dyn Trait> so it can be shared across threads (the generator runs in the background).
   - Extent3d, TextureDimension, TextureFormat — render-pipeline types for building images from code.
   - RenderAssetUsages — tells Bevy whether the image lives in RAM, on the GPU, or both.
-  - The framework's prelude::* exposes the game-facing API: VoxelPlugin, DefaultVoxel, ChunkManager, PlayerConfig, etc.
+  - The framework's prelude::* exposes the game-facing API: VoxelPlugin, DefaultVoxel, ChunkManager, PlayerConfig, etc. The asteroid types (AsteroidVoxel, AsteroidConfigToml) come from voxel_framework::generator::asteroid, behind the `asteroid` feature.
 
   ---
   2. PendingTextures Resource (lines 23–27)
@@ -61,30 +61,30 @@
 
   App::new()
       .add_plugins(DefaultPlugins)                              // ← (1)
-      .add_plugins(VoxelPlugin::<DefaultVoxel>::new())          // ← (2)
-      .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())      // ← (3)
-      .add_plugins(PersistencePlugin::<DefaultVoxel>::new())    // ← (4)
+      .add_plugins(VoxelPlugin::<AsteroidVoxel>::new())          // ← (2)
+      .add_plugins(GeneratorPlugin::<AsteroidVoxel>::new())      // ← (3)
+      .add_plugins(PersistencePlugin::<AsteroidVoxel>::new())    // ← (4)
       .add_plugins(PauseMenuPlugin)                             // ← (5)
-      .add_plugins(PlayerPlugin::<DefaultVoxel>::new())         // ← (6)
+      .add_plugins(PlayerPlugin::<AsteroidVoxel>::new())         // ← (6)
       .insert_resource(WorldStorage::new("worlds", name))       // ← (7)
 
   (1) DefaultPlugins — Bevy's full bundle: window, input, renderer, assets, audio, etc.
 
-  (2) VoxelPlugin::<DefaultVoxel> — the framework's batteries-included plugin. Internally it uses
-  VoxelCorePlugin and adds skybox, fragments, audio, hotbar, and UI. The generic parameter <DefaultVoxel>
+  (2) VoxelPlugin::<AsteroidVoxel> — the framework's batteries-included plugin. Internally it uses
+  VoxelCorePlugin and adds skybox, fragments, audio, hotbar, and UI. The generic parameter <AsteroidVoxel>
   tells it which voxel type to use.
 
-  (3) GeneratorPlugin::<DefaultVoxel> — wires the chunk generator (on background threads) to the
+  (3) GeneratorPlugin::<AsteroidVoxel> — wires the chunk generator (on background threads) to the
   ChunkManager. Without this plugin, chunks would come up empty.
 
-  (4) PersistencePlugin::<DefaultVoxel> — saves modified chunks to disk and restores them. Terrain you never edit is not saved.
+  (4) PersistencePlugin::<AsteroidVoxel> — saves modified chunks to disk and restores them. Terrain you never edit is not saved.
   The chunks go to the chunks/ folder of the world chosen by (7).
 
   (5) PauseMenuPlugin — the pause menu (Escape). It adds PausePlugin, whose PauseState pauses
   the player and the gameplay input. Together with PlayerPlugin, Escape opens the menu, a click in the
   focused window captures the cursor, and losing focus releases it.
 
-  (6) PlayerPlugin::<DefaultVoxel> — the full player: camera, movement, collision, cursor capture,
+  (6) PlayerPlugin::<AsteroidVoxel> — the full player: camera, movement, collision, cursor capture,
   sprint/crouch, footsteps.
 
   (7) WorldStorage — the one place where the world's files are stored: worlds/basic_world/ holds
@@ -107,11 +107,12 @@
 
   GeneratorResource (lines 78–80)
 
-  .insert_resource(GeneratorResource::<DefaultVoxel> {
+  .insert_resource(GeneratorResource::<AsteroidVoxel> {
       generator: Arc::new(generator),
   })
 
-  generator was created on line 45: world_config.build_asteroid_generator(). We wrap it in Arc because
+  generator was built from the [asteroids] section of examples/basic_world.toml with
+  AsteroidConfigToml::from_file(..).build_generator(). We wrap it in Arc because
   the generator runs on separate threads and Bevy needs it to be Send + Sync.
 
   ---

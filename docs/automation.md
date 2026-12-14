@@ -72,7 +72,7 @@ automation = ["voxel-framework/automation"]
 ## Trying it with the bundled example
 
 ```sh
-cargo run --example basic_world --features automation -- \
+cargo run --example basic_world --features asteroid,automation -- \
     --automation examples/automation/pause_menu.json
 ```
 
@@ -280,7 +280,7 @@ on hover and red when pressed. It checks the border color in every
 screenshot:
 
 ```sh
-cargo run --example basic_world --features automation -- \
+cargo run --example basic_world --features asteroid,automation -- \
     --outlines --automation-remote 15702
 python3 examples/automation/button_outlines.py
 ```

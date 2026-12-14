@@ -1,6 +1,6 @@
 //! Hotbar icons next to the terrain of the same voxels.
 //!
-//! A flat wall with one column per `DefaultVoxel` faces the camera, and the
+//! A flat wall with four columns of `DefaultVoxel` faces the camera, and the
 //! hotbar below it holds one item per voxel, each registered with
 //! `ItemIconPalette::register_voxel`. Icon and terrain read the same
 //! `VoxelType::color`, so they can be compared side by side.
@@ -32,10 +32,10 @@ use voxel_framework::prelude::*;
 
 /// The wall's columns, left to right, with the item whose icon samples each.
 const COLUMNS: [(DefaultVoxel, DefaultItem); 4] = [
-    (DefaultVoxel::Rock, DefaultItem::RockFragment),
+    (DefaultVoxel::Cobblestone, DefaultItem::Cobblestone),
     (DefaultVoxel::IronOre, DefaultItem::IronOre),
-    (DefaultVoxel::SiliconCrystal, DefaultItem::Crystal),
-    (DefaultVoxel::RareMineral, DefaultItem::RareMineral),
+    (DefaultVoxel::CoalOre, DefaultItem::CoalOre),
+    (DefaultVoxel::Sand, DefaultItem::Sand),
 ];
 
 /// Width of each column, in voxels. Four columns fill one chunk.

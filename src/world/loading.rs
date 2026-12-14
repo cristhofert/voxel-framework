@@ -523,7 +523,7 @@ mod tests {
         let coords = [IVec3::ZERO, IVec3::new(5, 0, 0)];
         for coord in coords {
             let mut chunk = Chunk::<DefaultVoxel>::new();
-            chunk.set(8, 8, 8, DefaultVoxel::Rock);
+            chunk.set(8, 8, 8, DefaultVoxel::Stone);
             let entity = app.world_mut().spawn(chunk).id();
             manager.register(coord, entity);
         }

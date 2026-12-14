@@ -56,11 +56,11 @@
 //!     mut commands: Commands,
 //! ) {
 //!     // Register which items each block drops when broken.
-//!     blocks.register(BlockDefinition::new("rock", DefaultVoxel::Rock)).unwrap();
+//!     blocks.register(BlockDefinition::new("rock", DefaultVoxel::Stone)).unwrap();
 //!     blocks.register(BlockDefinition::new("iron_ore", DefaultVoxel::IronOre)).unwrap();
 //!     drops.register_drop(
 //!         "rock",
-//!         BlockDropDefinition::new(DefaultItem::RockFragment, DropCount::range(1, 3)),
+//!         BlockDropDefinition::new(DefaultItem::Cobblestone, DropCount::range(1, 3)),
 //!     );
 //!     drops.register_drop(
 //!         "iron_ore",

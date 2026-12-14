@@ -121,7 +121,7 @@ mod tests {
     use bevy::ecs::message::Messages;
     use bevy::ecs::system::SystemState;
 
-    const ROCK: DefaultVoxel = DefaultVoxel::Rock;
+    const ROCK: DefaultVoxel = DefaultVoxel::Stone;
     const AIR: DefaultVoxel = DefaultVoxel::Air;
 
     /// Face bits by direction, as documented on `Chunk::exposed_faces`.

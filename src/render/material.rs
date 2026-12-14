@@ -408,10 +408,10 @@ mod tests {
                 0
             );
             for voxel in [
-                DefaultVoxel::Rock,
+                DefaultVoxel::Stone,
                 DefaultVoxel::IronOre,
-                DefaultVoxel::SiliconCrystal,
-                DefaultVoxel::RareMineral,
+                DefaultVoxel::CoalOre,
+                DefaultVoxel::Sand,
             ] {
                 assert_eq!(voxel.color()[3], 1.0);
                 let mut chunk = Chunk::new();

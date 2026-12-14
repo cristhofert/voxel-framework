@@ -25,14 +25,14 @@ table. A rule written anywhere else is not read, so it is not followed.
 ```sh
 # Check for compile errors (use this instead of build)
 cargo check
-cargo check --example basic_world
+cargo check --example basic_world --features asteroid
 
 # Run tests (no display required — tests use pure logic)
 cargo test
 cargo test <test_name>         # run a single test
 
 # Run the bundled example (requires a display)
-cargo run --example basic_world
+cargo run --example basic_world --features asteroid
 ```
 
 **Never run `cargo build` after changes** — `cargo check` is sufficient and much faster.
@@ -142,7 +142,7 @@ The core data structures (`Chunk<V>`, `GeneratorPlugin<V>`, `MeshPlugin<V>`, etc
 - **Generators run on background threads** — `ChunkGenerator::generate` must not access the Bevy `World`.
 - **Mining/Placement are pure functions** — `tick_mining`, `stop_mining`, `try_place_voxel`, `tick_placement` are called from the game's own systems; the plugins only initialize resources and message types.
 - **TOML config** is loaded from `world.toml` in the working directory at startup. Missing file falls back to defaults.
-- **`examples/` and `assets/` are tracked** — example sources and their demo assets live in the repo so `cargo run --example basic_world` works after a clean clone. The `assets/` entry in `.gitignore` only prevents new additions; existing files remain tracked.
+- **`examples/` and `assets/` are tracked** — example sources and their demo assets live in the repo so `cargo run --example basic_world --features asteroid` works after a clean clone. The `assets/` entry in `.gitignore` only prevents new additions; existing files remain tracked.
 
 ### Bevy features used
 
@@ -150,7 +150,7 @@ The library depends on bevy with `default-features = false` and only enables: `b
 
 ### Example features
 
-Examples gate on features through `required-features` in `Cargo.toml`: for example `visual_check` requires `items`, `basic_world` requires `items,crafting` and `survival_terrain` requires `items,crafting,mobs`. `scripts/check-examples.sh` checks each example with exactly those features, as CI does.
+Examples gate on features through `required-features` in `Cargo.toml`: for example `visual_check` requires `items,asteroid`, `basic_world` requires `items,crafting,asteroid` and `survival_terrain` requires `items,crafting,mobs`. `scripts/check-examples.sh` checks each example with exactly those features, as CI does.
 
 ## Verifying visual changes yourself
 
@@ -159,7 +159,7 @@ not only tested. You can do that without asking a person to watch the screen:
 the `automation` feature runs an example from a script and saves screenshots.
 
 ```sh
-cargo run --example basic_world --features automation -- \
+cargo run --example basic_world --features asteroid,automation -- \
     --automation examples/automation/pause_menu.json
 ```
 

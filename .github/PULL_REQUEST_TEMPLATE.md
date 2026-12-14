@@ -11,7 +11,7 @@
 
 ## Verification
 
-- [ ] `cargo check` passes (and `cargo check --example basic_world` if examples touched)
+- [ ] `cargo check` passes (and `scripts/check-examples.sh` if examples touched)
 - [ ] `cargo test` passes
 - [ ] If public API or behavior changed, `README.md` and `CHANGELOG.md` are in sync with the accepted spec
 - [ ] If the change touches a documented invariant, `docs/multiplayer-readiness.md` (or relevant audit doc) is reviewed

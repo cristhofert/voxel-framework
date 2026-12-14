@@ -466,7 +466,7 @@ mod tests {
     // Minimal World with one chunk at (0,0,0): all Rock if `fill_solid`, else empty.
     fn build_world(fill_solid: bool) -> bevy::ecs::world::World {
         let chunk = if fill_solid {
-            filled_chunk(DefaultVoxel::Rock)
+            filled_chunk(DefaultVoxel::Stone)
         } else {
             Chunk::<DefaultVoxel>::new()
         };
@@ -512,7 +512,7 @@ mod tests {
         // Use a single solid voxel at the chunk origin (local 0,0,0 → world 0..1).
         let mut world = bevy::ecs::world::World::new();
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(0, 0, 0, DefaultVoxel::Rock);
+        chunk.set(0, 0, 0, DefaultVoxel::Stone);
         let entity = world.spawn(chunk).id();
         let mut manager = ChunkManager::default();
         manager.register(IVec3::ZERO, entity);
@@ -578,7 +578,7 @@ mod tests {
         // Single solid voxel at world [0,1]^3.
         let mut world = bevy::ecs::world::World::new();
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(0, 0, 0, DefaultVoxel::Rock);
+        chunk.set(0, 0, 0, DefaultVoxel::Stone);
         let entity = world.spawn(chunk).id();
         let mut manager = ChunkManager::default();
         manager.register(IVec3::ZERO, entity);
@@ -641,7 +641,7 @@ mod tests {
         let mut floor = Chunk::<DefaultVoxel>::new();
         for x in 0..crate::chunk::CHUNK_SIZE {
             for z in 0..crate::chunk::CHUNK_SIZE {
-                floor.set(x, 0, z, DefaultVoxel::Rock);
+                floor.set(x, 0, z, DefaultVoxel::Stone);
             }
         }
         world_with_chunks([(IVec3::ZERO, floor.clone()), (IVec3::new(1, 0, 0), floor)])
@@ -678,7 +678,7 @@ mod tests {
     #[test]
     fn overlap_detects_solid_voxel_in_negative_neighbor_chunk() {
         let mut lower = Chunk::<DefaultVoxel>::new();
-        lower.set(15, 0, 0, DefaultVoxel::Rock); // world voxel [-1, 0) on x
+        lower.set(15, 0, 0, DefaultVoxel::Stone); // world voxel [-1, 0) on x
         let mut world =
             world_with_chunks([(IVec3::new(-1, 0, 0), lower), (IVec3::ZERO, Chunk::new())]);
         let mut state: SystemState<(Res<ChunkManager>, Query<&Chunk<DefaultVoxel>>)> =
@@ -699,7 +699,7 @@ mod tests {
         let mut wall = Chunk::<DefaultVoxel>::new();
         for y in 0..4 {
             for z in 0..4 {
-                wall.set(0, y, z, DefaultVoxel::Rock); // world x in [16, 17)
+                wall.set(0, y, z, DefaultVoxel::Stone); // world x in [16, 17)
             }
         }
         let mut world =
@@ -781,12 +781,12 @@ mod tests {
         let mut chunk = Chunk::<DefaultVoxel>::new();
         for x in 0..4 {
             for z in 0..4 {
-                chunk.set(x, 0, z, DefaultVoxel::Rock);
+                chunk.set(x, 0, z, DefaultVoxel::Stone);
             }
         }
         for y in 0..4 {
             for z in 0..4 {
-                chunk.set(3, y, z, DefaultVoxel::Rock);
+                chunk.set(3, y, z, DefaultVoxel::Stone);
             }
         }
         let mut world = world_with_chunks([(IVec3::ZERO, chunk)]);

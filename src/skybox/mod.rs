@@ -4,11 +4,12 @@
 //!
 //! Three display modes are available through [`SkyboxMode`]:
 //!
-//! * **`Starfield`** (default) — spawns a procedural field of unlit cube-shaped
+//! * **`Color`** (default) — sets the Bevy [`ClearColor`] to a solid color and
+//!   spawns no geometry. The default is [`DEFAULT_SKY_COLOR`], a light daytime
+//!   blue.
+//! * **`Starfield`** — spawns a procedural field of unlit cube-shaped
 //!   stars distributed on a large sphere using a golden-angle sunflower spiral.
 //!   The background clear color is set to black automatically.
-//! * **`Color`** — sets the Bevy [`ClearColor`] to a solid color and spawns no
-//!   geometry.  Use this for day-sky tints or minimalist environments.
 //! * **`Static`** — an author-defined sky: a background color plus layers of
 //!   unlit figures, each layer with its own shape, count, size range, weighted
 //!   colors, placement and optional brightness variation.  See
@@ -103,6 +104,11 @@ impl Default for StarfieldConfig {
 
 // ─── SkyboxMode ───────────────────────────────────────────────────────────────
 
+/// The color of the default sky: a light daytime blue (sRGB `0.53, 0.75,
+/// 0.95`), used by [`SkyboxMode::default`] and by a `world.toml` `"color"`
+/// sky without `background_color`.
+pub const DEFAULT_SKY_COLOR: Color = Color::srgb(0.53, 0.75, 0.95);
+
 /// Selects how the sky background is rendered.
 ///
 /// Set this inside [`SkyboxConfig`] before adding [`SkyboxPlugin`].  Changing
@@ -137,7 +143,7 @@ pub enum SkyboxMode {
 
 impl Default for SkyboxMode {
     fn default() -> Self {
-        SkyboxMode::Starfield(StarfieldConfig::default())
+        SkyboxMode::Color(DEFAULT_SKY_COLOR)
     }
 }
 
@@ -146,8 +152,7 @@ impl Default for SkyboxMode {
 /// Top-level configuration resource for the skybox system.
 ///
 /// Insert a customized instance before adding [`SkyboxPlugin`] to override the
-/// default starfield, or rely on [`Default`] to get an 800-star white
-/// starfield.
+/// default, or rely on [`Default`] to get a plain [`DEFAULT_SKY_COLOR`] sky.
 ///
 /// # Examples
 ///
@@ -161,7 +166,7 @@ impl Default for SkyboxMode {
 #[derive(Resource, Debug, Clone, Default)]
 pub struct SkyboxConfig {
     /// The rendering mode to use.  Defaults to
-    /// `SkyboxMode::Starfield(StarfieldConfig::default())`.
+    /// `SkyboxMode::Color(DEFAULT_SKY_COLOR)`.
     pub mode: SkyboxMode,
 }
 
@@ -251,8 +256,8 @@ fn spawn_starfield(
 ///
 /// # What it registers
 ///
-/// * [`SkyboxConfig`] — initialized as a default resource (starfield with 800
-///   white stars).  Insert a pre-populated instance before adding this plugin
+/// * [`SkyboxConfig`] — initialized as a default resource (a plain
+///   [`DEFAULT_SKY_COLOR`] sky).  Insert a pre-populated instance before adding this plugin
 ///   to override the defaults.
 /// * A `Startup` system that reads [`SkyboxConfig`] and either spawns the
 ///   procedural starfield geometry, sets [`ClearColor`], or spawns the
@@ -301,12 +306,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_skybox_default_is_starfield() {
-        let config = SkyboxConfig::default();
-        assert!(
-            matches!(config.mode, SkyboxMode::Starfield(_)),
-            "default SkyboxMode should be Starfield"
-        );
+    fn the_default_sky_is_a_plain_color() {
+        assert!(matches!(
+            SkyboxMode::default(),
+            SkyboxMode::Color(color) if color == DEFAULT_SKY_COLOR
+        ));
+        assert!(matches!(
+            SkyboxConfig::default().mode,
+            SkyboxMode::Color(color) if color == DEFAULT_SKY_COLOR
+        ));
+    }
+
+    #[test]
+    fn the_default_sky_spawns_nothing_and_paints_the_background() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<StandardMaterial>>()
+            .add_plugins(SkyboxPlugin);
+        app.update();
+
+        assert_eq!(app.world().resource::<ClearColor>().0, DEFAULT_SKY_COLOR);
+        let roots = app
+            .world_mut()
+            .query_filtered::<(), With<SkyboxRoot>>()
+            .iter(app.world())
+            .count();
+        assert_eq!(roots, 0);
     }
 
     #[test]

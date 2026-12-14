@@ -17,20 +17,22 @@
 //! | `spawn_position` | [`WorldConfig::spawn_position`] |
 //! | `load_distance` | [`WorldConfig::load_distance`] |
 //! | `unload_distance` | [`WorldConfig::unload_distance`] |
-//! | `asteroids` | [`WorldConfig::asteroids`] |
 //!
 //! Game data (the voxel palette, items, drops, recipes) is not saved here:
 //! it lives in the registries, which the game fills at startup.
 //!
 //! A version-1 file, written before 0.15, still reads: its extra fields are
-//! ignored and the missing `asteroids` takes its defaults.
+//! ignored. So does an `asteroids` field written by an earlier 0.15
+//! development build: generator settings are not part of the manifest, a
+//! generator reads its own (the asteroid generator its `[asteroids]` section
+//! through `AsteroidConfigToml`).
 
 use std::path::Path;
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::world::config::{AsteroidConfigToml, WorldConfig};
+use crate::world::config::WorldConfig;
 use crate::world::storage::WorldStorage;
 
 // ─── WorldManifest ────────────────────────────────────────────────────────────
@@ -55,10 +57,6 @@ pub struct WorldManifest {
     pub load_distance: f32,
     /// [`WorldConfig::unload_distance`].
     pub unload_distance: f32,
-    /// [`WorldConfig::asteroids`]. Missing in version-1 files, where it
-    /// takes [`AsteroidConfigToml::default`].
-    #[serde(default)]
-    pub asteroids: AsteroidConfigToml,
 }
 
 impl WorldManifest {
@@ -76,7 +74,6 @@ impl WorldManifest {
             spawn_position: config.spawn_position,
             load_distance: config.load_distance,
             unload_distance: config.unload_distance,
-            asteroids: config.asteroids.clone(),
         }
     }
 
@@ -88,7 +85,6 @@ impl WorldManifest {
             spawn_position: self.spawn_position,
             load_distance: self.load_distance,
             unload_distance: self.unload_distance,
-            asteroids: self.asteroids,
         }
     }
 
@@ -180,7 +176,6 @@ mod tests {
         assert_eq!(manifest.schema_version, WorldManifest::schema_version());
         assert_eq!(manifest.seed, config.seed);
         assert_eq!(manifest.world_name, config.world_name);
-        assert_eq!(manifest.asteroids, config.asteroids);
     }
 
     fn custom_config() -> WorldConfig {
@@ -190,12 +185,6 @@ mod tests {
             spawn_position: [1.0, 2.0, 3.0],
             load_distance: 96.0,
             unload_distance: 128.0,
-            asteroids: crate::world::config::AsteroidConfigToml {
-                seed: 9,
-                count: 3,
-                min_radius: 40.0,
-                max_radius: 100.0,
-            },
         }
     }
 
@@ -214,7 +203,6 @@ mod tests {
         assert_eq!(restored.spawn_position, config.spawn_position);
         assert_eq!(restored.load_distance, config.load_distance);
         assert_eq!(restored.unload_distance, config.unload_distance);
-        assert_eq!(restored.asteroids, config.asteroids);
     }
 
     #[test]
@@ -235,7 +223,6 @@ mod tests {
         assert_eq!(
             keys,
             vec![
-                "asteroids",
                 "load_distance",
                 "schema_version",
                 "seed",
@@ -277,7 +264,28 @@ mod tests {
         assert_eq!(config.world_name, "old");
         assert_eq!(config.seed, 7);
         assert_eq!(config.spawn_position, [0.0, 10.0, 0.0]);
-        assert_eq!(config.asteroids, WorldConfig::default().asteroids);
+    }
+
+    #[test]
+    fn an_asteroids_field_of_an_earlier_development_build_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let json = r#"{
+  "schema_version": 2,
+  "world_name": "dev",
+  "seed": 3,
+  "spawn_position": [0.0, 0.0, 0.0],
+  "load_distance": 150.0,
+  "unload_distance": 200.0,
+  "asteroids": {"seed": 9, "count": 3, "min_radius": 40.0, "max_radius": 100.0}
+}"#;
+        std::fs::write(dir.path().join("world.json"), json).unwrap();
+
+        let config = WorldManifest::read(dir.path())
+            .expect("an extra asteroids field must not fail reading")
+            .into_config();
+
+        assert_eq!(config.world_name, "dev");
+        assert_eq!(config.seed, 3);
     }
 
     #[test]

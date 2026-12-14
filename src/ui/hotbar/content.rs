@@ -155,7 +155,7 @@ impl HotbarPickupPulse {
 ///     .add_plugins(HotbarLayoutPlugin::new(14))
 ///     .add_plugins((HotbarPlugin, HotbarUiPlugin, HotbarContentPlugin::<DefaultItem>::new()))
 ///     .add_systems(Startup, |mut icons: ResMut<ItemIconPalette<DefaultItem>>| {
-///         icons.register_voxel(DefaultItem::RockFragment, DefaultVoxel::Rock);
+///         icons.register_voxel(DefaultItem::Cobblestone, DefaultVoxel::Stone);
 ///     });
 /// ```
 pub struct HotbarContentPlugin<I: ItemType>(PhantomData<I>);
@@ -476,7 +476,7 @@ mod tests {
             ));
         app.world_mut()
             .resource_mut::<ItemIconPalette<DefaultItem>>()
-            .register_voxel(DefaultItem::RockFragment, DefaultVoxel::Rock);
+            .register_voxel(DefaultItem::Cobblestone, DefaultVoxel::Stone);
         app
     }
 
@@ -551,7 +551,7 @@ mod tests {
             .set_hotbar_slot(
                 0,
                 Some(InventorySlot {
-                    item: DefaultItem::RockFragment,
+                    item: DefaultItem::Cobblestone,
                     count: 1,
                 }),
             )
@@ -560,7 +560,7 @@ mod tests {
             .set_hotbar_slot(
                 2,
                 Some(InventorySlot {
-                    item: DefaultItem::Crystal,
+                    item: DefaultItem::Coal,
                     count: 7,
                 }),
             )
@@ -674,7 +674,7 @@ mod tests {
             .set_hotbar_slot(
                 3,
                 Some(InventorySlot {
-                    item: DefaultItem::RockFragment,
+                    item: DefaultItem::Cobblestone,
                     count: 5,
                 }),
             )
@@ -769,7 +769,7 @@ mod tests {
         let (mut app, entity) = pulse_app(PULSE);
         assert_eq!(pulsing(&mut app), Vec::<usize>::new());
         // `add` stacks onto the first rock stack (slot 0), not the one in slot 3.
-        pick_up(&mut app, entity, DefaultItem::RockFragment, 2);
+        pick_up(&mut app, entity, DefaultItem::Cobblestone, 2);
         advance(&mut app, 0.0);
         assert_eq!(count(&mut app, 0), "3");
         assert_eq!(pulsing(&mut app), vec![0]);
@@ -795,10 +795,10 @@ mod tests {
     #[test]
     fn a_new_pickup_restarts_a_running_pulse() {
         let (mut app, entity) = pulse_app(PULSE);
-        pick_up(&mut app, entity, DefaultItem::RockFragment, 1);
+        pick_up(&mut app, entity, DefaultItem::Cobblestone, 1);
         advance(&mut app, 0.0);
         advance(&mut app, 0.3);
-        pick_up(&mut app, entity, DefaultItem::RockFragment, 1);
+        pick_up(&mut app, entity, DefaultItem::Cobblestone, 1);
         advance(&mut app, 0.3);
         assert_eq!(scale(&mut app, 0), Vec2::ONE);
         // 0.3 s after the restart the pulse is still running.
@@ -817,7 +817,7 @@ mod tests {
                 .set_hotbar_slot(
                     index,
                     Some(InventorySlot {
-                        item: DefaultItem::Crystal,
+                        item: DefaultItem::Coal,
                         count: 1,
                     }),
                 )
@@ -827,7 +827,7 @@ mod tests {
         app.update();
         // A message alone, with no slot that grew, starts nothing either.
         app.world_mut().write_message(ItemPickedUp {
-            item: DefaultItem::Crystal,
+            item: DefaultItem::Coal,
             count: 1,
         });
         advance(&mut app, 0.0);
@@ -902,7 +902,7 @@ mod tests {
         for pulse in invalid {
             assert!(!pulse.is_enabled(), "{pulse:?}");
             app.insert_resource(pulse);
-            pick_up(&mut app, entity, DefaultItem::RockFragment, 1);
+            pick_up(&mut app, entity, DefaultItem::Cobblestone, 1);
             advance(&mut app, 0.0);
             advance(&mut app, 0.1);
             assert_eq!(pulsing(&mut app), Vec::<usize>::new(), "{pulse:?}");
@@ -910,7 +910,7 @@ mod tests {
         }
         // The resource is optional: removing it disables the reaction.
         app.world_mut().remove_resource::<HotbarPickupPulse>();
-        pick_up(&mut app, entity, DefaultItem::RockFragment, 1);
+        pick_up(&mut app, entity, DefaultItem::Cobblestone, 1);
         advance(&mut app, 0.0);
         advance(&mut app, 0.1);
         assert_eq!(pulsing(&mut app), Vec::<usize>::new());
@@ -920,7 +920,7 @@ mod tests {
     #[test]
     fn disabling_the_pulse_returns_a_pulsing_slot_to_rest() {
         let (mut app, entity) = pulse_app(PULSE);
-        pick_up(&mut app, entity, DefaultItem::RockFragment, 1);
+        pick_up(&mut app, entity, DefaultItem::Cobblestone, 1);
         advance(&mut app, 0.0);
         advance(&mut app, 0.2);
         assert_ne!(scale(&mut app, 0), Vec2::ONE);
@@ -950,7 +950,7 @@ mod tests {
         app.insert_resource(PULSE);
         let entity = container(&mut app);
         app.update();
-        pick_up(&mut app, entity, DefaultItem::RockFragment, 1);
+        pick_up(&mut app, entity, DefaultItem::Cobblestone, 1);
         app.update();
         app.update();
         assert_eq!(scale(&mut app, 0), Vec2::ONE);
@@ -960,20 +960,20 @@ mod tests {
     fn explicit_voxel_mapping_does_not_use_item_byte_or_default_item_color() {
         let mut palette = ItemIconPalette::new();
         assert_ne!(
-            DefaultItem::RockFragment.to_byte(),
+            DefaultItem::Cobblestone.to_byte(),
             DefaultVoxel::IronOre.to_byte()
         );
-        palette.register_voxel(DefaultItem::RockFragment, DefaultVoxel::IronOre);
+        palette.register_voxel(DefaultItem::Cobblestone, DefaultVoxel::IronOre);
         assert_eq!(
-            palette.color(DefaultItem::RockFragment),
+            palette.color(DefaultItem::Cobblestone),
             Some(DefaultVoxel::IronOre.color())
         );
-        assert_eq!(palette.color(DefaultItem::Crystal), None);
-        let replacement = DefaultVoxel::SiliconCrystal.color();
-        palette.register(DefaultItem::RockFragment, replacement);
-        assert_eq!(palette.color(DefaultItem::RockFragment), Some(replacement));
-        assert_eq!(palette.remove(DefaultItem::RockFragment), Some(replacement));
-        assert_eq!(palette.color(DefaultItem::RockFragment), None);
+        assert_eq!(palette.color(DefaultItem::Coal), None);
+        let replacement = DefaultVoxel::CoalOre.color();
+        palette.register(DefaultItem::Cobblestone, replacement);
+        assert_eq!(palette.color(DefaultItem::Cobblestone), Some(replacement));
+        assert_eq!(palette.remove(DefaultItem::Cobblestone), Some(replacement));
+        assert_eq!(palette.color(DefaultItem::Cobblestone), None);
     }
 
     #[test]
@@ -1005,7 +1005,7 @@ mod tests {
         // Hotbar icon registered from the same voxel.
         let mut app = App::new();
         let mut palette = ItemIconPalette::new();
-        palette.register_voxel(DefaultItem::RockFragment, voxel);
+        palette.register_voxel(DefaultItem::Cobblestone, voxel);
         app.insert_resource(palette)
             .add_plugins(crate::items::HotbarLayoutPlugin::new(14))
             .add_plugins((HotbarContentPlugin::<DefaultItem>::new(), HotbarUiPlugin));
@@ -1026,7 +1026,7 @@ mod tests {
         let mut app = app();
         let entity = container(&mut app);
         app.update();
-        let [r, g, b, a] = DefaultVoxel::Rock.color();
+        let [r, g, b, a] = DefaultVoxel::Stone.color();
         assert_eq!(icon(&mut app, 0), (Display::Flex, Color::srgba(r, g, b, a)));
         assert_eq!(symbol(&mut app, 0), "");
         assert_eq!(count(&mut app, 0), "1");
@@ -1034,11 +1034,11 @@ mod tests {
         assert_eq!(count(&mut app, 2), "7");
         assert_eq!(symbol(&mut app, 2), "?");
         assert_eq!(icon(&mut app, 2).0, Display::None);
-        assert_eq!(name(&mut app), "Rock Fragment");
+        assert_eq!(name(&mut app), "Cobblestone");
         app.world_mut()
             .get_mut::<crate::items::PlayerInventory<DefaultItem>>(entity)
             .unwrap()
-            .add(DefaultItem::RockFragment, 4);
+            .add(DefaultItem::Cobblestone, 4);
         app.update();
         assert_eq!(count(&mut app, 0), "5");
         app.world_mut()
@@ -1047,18 +1047,18 @@ mod tests {
             .set_hotbar_slot(
                 0,
                 Some(InventorySlot {
-                    item: DefaultItem::Crystal,
+                    item: DefaultItem::Coal,
                     count: 1,
                 }),
             )
             .unwrap();
         app.update();
         assert_eq!(count(&mut app, 0), "1");
-        assert_eq!(name(&mut app), "Crystal");
+        assert_eq!(name(&mut app), "Coal");
         assert_eq!(symbol(&mut app, 0), "?");
         app.world_mut()
             .resource_mut::<ItemIconPalette<DefaultItem>>()
-            .register_voxel(DefaultItem::Crystal, DefaultVoxel::SiliconCrystal);
+            .register_voxel(DefaultItem::Coal, DefaultVoxel::CoalOre);
         app.update();
         assert_eq!(symbol(&mut app, 0), "");
         assert_eq!(icon(&mut app, 0).0, Display::Flex);
@@ -1087,7 +1087,7 @@ mod tests {
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::Digit3);
         app.update();
-        assert_eq!(name(&mut app), "Crystal");
+        assert_eq!(name(&mut app), "Coal");
         let config = app.world().resource::<HotbarUiConfig>().clone();
         let [r, g, b, a] = config.selected_color;
         let world = app.world_mut();
@@ -1111,8 +1111,8 @@ mod tests {
             assert_eq!(
                 name(&mut app),
                 match expected {
-                    0 => "Rock Fragment",
-                    2 => "Crystal",
+                    0 => "Cobblestone",
+                    2 => "Coal",
                     _ => "Empty hands",
                 }
             );
@@ -1174,7 +1174,7 @@ mod tests {
         assert_eq!(name(&mut app), "Empty hands");
         app.world_mut().despawn(entity);
         app.update();
-        assert_eq!(name(&mut app), "Rock Fragment");
+        assert_eq!(name(&mut app), "Cobblestone");
         app.world_mut().despawn(other);
         app.update();
         assert_eq!(name(&mut app), "Empty hands");
@@ -1204,7 +1204,7 @@ mod tests {
     fn preconfigured_palette_and_reverse_ui_plugin_order_are_supported() {
         let mut app = App::new();
         let mut palette = ItemIconPalette::new();
-        palette.register_voxel(DefaultItem::RockFragment, DefaultVoxel::IronOre);
+        palette.register_voxel(DefaultItem::Cobblestone, DefaultVoxel::IronOre);
         app.insert_resource(palette)
             .add_plugins(crate::items::HotbarLayoutPlugin::new(14))
             .add_plugins((HotbarContentPlugin::<DefaultItem>::new(), HotbarUiPlugin));
@@ -1223,7 +1223,7 @@ mod tests {
             .set_hotbar_slot(
                 0,
                 Some(InventorySlot {
-                    item: DefaultItem::RockFragment,
+                    item: DefaultItem::Cobblestone,
                     count: u32::MAX,
                 }),
             )
@@ -1311,7 +1311,7 @@ mod tests {
             .set_hotbar_slot(
                 0,
                 Some(InventorySlot {
-                    item: DefaultItem::RockFragment,
+                    item: DefaultItem::Cobblestone,
                     count: u32::MAX,
                 }),
             )

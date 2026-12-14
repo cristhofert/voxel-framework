@@ -23,10 +23,10 @@ fn setup(
     mut blocks: ResMut<BlockRegistry<DefaultVoxel>>,
     mut drops: ResMut<BlockDropRegistry<DefaultItem>>,
 ) {
-    blocks.register(BlockDefinition::new("rock", DefaultVoxel::Rock)).unwrap();
+    blocks.register(BlockDefinition::new("stone", DefaultVoxel::Stone)).unwrap();
     drops.register_drop(
-        "rock",
-        BlockDropDefinition::new(DefaultItem::RockFragment, DropCount::range(1, 3)),
+        "stone",
+        BlockDropDefinition::new(DefaultItem::Cobblestone, DropCount::range(1, 3)),
     );
     // In a game, attach these components to the actual moving player instead.
     commands.spawn((

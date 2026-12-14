@@ -35,8 +35,8 @@ struct SnowField {
     delay: Duration,
 }
 
-impl ChunkGenerator<DefaultTerrainVoxel> for SnowField {
-    fn generate(&self, coord: IVec3, chunk: &mut Chunk<DefaultTerrainVoxel>) {
+impl ChunkGenerator<DefaultVoxel> for SnowField {
+    fn generate(&self, coord: IVec3, chunk: &mut Chunk<DefaultVoxel>) {
         if !self.delay.is_zero() {
             std::thread::sleep(self.delay);
         }
@@ -46,7 +46,7 @@ impl ChunkGenerator<DefaultTerrainVoxel> for SnowField {
         for x in 0..CHUNK_SIZE {
             for y in 0..CHUNK_SIZE {
                 for z in 0..CHUNK_SIZE {
-                    chunk.set(x, y, z, DefaultTerrainVoxel::Snow);
+                    chunk.set(x, y, z, DefaultVoxel::Snow);
                 }
             }
         }
@@ -79,9 +79,9 @@ fn main() -> AppExit {
 
     let mut app = App::new();
     app.add_plugins(DefaultPlugins)
-        .add_plugins(VoxelCorePlugin::<DefaultTerrainVoxel>::new())
-        .add_plugins(GeneratorPlugin::<DefaultTerrainVoxel>::new())
-        .insert_resource(GeneratorResource::<DefaultTerrainVoxel> {
+        .add_plugins(VoxelCorePlugin::<DefaultVoxel>::new())
+        .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
+        .insert_resource(GeneratorResource::<DefaultVoxel> {
             generator: Arc::new(SnowField {
                 delay: Duration::from_millis(delay_ms),
             }),

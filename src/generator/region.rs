@@ -33,7 +33,7 @@
 //! impl RegionGenerator<DefaultVoxel> for OriginMoon {
 //!     fn applies_to(&self, c: IVec3) -> bool { c.length_squared() < 16 }
 //!     fn generate(&self, _c: IVec3, chunk: &mut Chunk<DefaultVoxel>) {
-//!         chunk.set(0, 0, 0, DefaultVoxel::Rock);
+//!         chunk.set(0, 0, 0, DefaultVoxel::Stone);
 //!     }
 //! }
 //!
@@ -199,7 +199,7 @@ impl<V: VoxelType> ChunkGenerator<V> for MultiGenerator<V> {
 /// impl RegionGenerator<DefaultVoxel> for MoonGen {
 ///     fn applies_to(&self, c: IVec3) -> bool { c.length_squared() < 4 }
 ///     fn generate(&self, _c: IVec3, chunk: &mut Chunk<DefaultVoxel>) {
-///         chunk.set(0, 0, 0, DefaultVoxel::Rock);
+///         chunk.set(0, 0, 0, DefaultVoxel::Stone);
 ///     }
 /// }
 ///
@@ -289,7 +289,7 @@ mod tests {
             chunk_pos.x >= 0
         }
         fn generate(&self, _chunk_pos: IVec3, chunk: &mut Chunk<DefaultVoxel>) {
-            chunk.set(0, 0, 0, DefaultVoxel::Rock);
+            chunk.set(0, 0, 0, DefaultVoxel::Stone);
         }
     }
 
@@ -306,12 +306,12 @@ mod tests {
     }
 
     /// Universal fallback that leaves every voxel as air.  Used as the
-    /// "should never be called" sentinel — sets `(1, 1, 1)` to `RareMineral`
+    /// "should never be called" sentinel — sets `(1, 1, 1)` to `Sand`
     /// so the test can detect when fallback ran unexpectedly.
     struct VoidFallback;
     impl ChunkGenerator<DefaultVoxel> for VoidFallback {
         fn generate(&self, _coord: IVec3, chunk: &mut Chunk<DefaultVoxel>) {
-            chunk.set(1, 1, 1, DefaultVoxel::RareMineral);
+            chunk.set(1, 1, 1, DefaultVoxel::Sand);
         }
     }
 
@@ -324,7 +324,7 @@ mod tests {
         let mut chunk = Chunk::<DefaultVoxel>::new();
         ChunkGenerator::generate(&multi, IVec3::new(5, 0, 0), &mut chunk);
 
-        assert_eq!(chunk.get(0, 0, 0), DefaultVoxel::Rock);
+        assert_eq!(chunk.get(0, 0, 0), DefaultVoxel::Stone);
         // Fallback must not have run.
         assert_eq!(chunk.get(1, 1, 1), DefaultVoxel::Air);
     }
@@ -351,7 +351,7 @@ mod tests {
                 false
             }
             fn generate(&self, _: IVec3, chunk: &mut Chunk<DefaultVoxel>) {
-                chunk.set(0, 0, 0, DefaultVoxel::Rock);
+                chunk.set(0, 0, 0, DefaultVoxel::Stone);
             }
         }
 
@@ -362,7 +362,7 @@ mod tests {
         ChunkGenerator::generate(&multi, IVec3::new(0, 0, 0), &mut chunk);
 
         // Fallback ran.
-        assert_eq!(chunk.get(1, 1, 1), DefaultVoxel::RareMineral);
+        assert_eq!(chunk.get(1, 1, 1), DefaultVoxel::Sand);
         // Region did NOT run.
         assert_eq!(chunk.get(0, 0, 0), DefaultVoxel::Air);
     }
@@ -376,7 +376,7 @@ mod tests {
                 true
             }
             fn generate(&self, _: IVec3, chunk: &mut Chunk<DefaultVoxel>) {
-                chunk.set(0, 0, 0, DefaultVoxel::Rock);
+                chunk.set(0, 0, 0, DefaultVoxel::Stone);
             }
         }
         struct AllIron;
@@ -396,7 +396,7 @@ mod tests {
         let mut chunk = Chunk::<DefaultVoxel>::new();
         ChunkGenerator::generate(&multi, IVec3::ZERO, &mut chunk);
 
-        assert_eq!(chunk.get(0, 0, 0), DefaultVoxel::Rock);
+        assert_eq!(chunk.get(0, 0, 0), DefaultVoxel::Stone);
     }
 
     #[test]
@@ -410,7 +410,7 @@ mod tests {
         ChunkGenerator::generate(&multi, IVec3::new(7, 7, 7), &mut chunk);
 
         // First region (the universal VoidFallback) ran, not the fallback.
-        // VoidFallback marks (1,1,1) with RareMineral either way, so we can't
+        // VoidFallback marks (1,1,1) with Sand either way, so we can't
         // distinguish here — instead, assert the chunk volume is otherwise
         // untouched, confirming the dispatcher ran exactly one generator.
         let mut nonair = 0;

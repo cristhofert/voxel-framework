@@ -20,12 +20,12 @@
 //! use voxel_framework::content::{
 //!     BlockDefinition, BlockRegistry, ContentValue, VoxelContentPlugin,
 //! };
-//! use voxel_framework::voxel::DefaultTerrainVoxel;
+//! use voxel_framework::voxel::DefaultVoxel;
 //!
-//! fn register_blocks(mut blocks: ResMut<BlockRegistry<DefaultTerrainVoxel>>) {
+//! fn register_blocks(mut blocks: ResMut<BlockRegistry<DefaultVoxel>>) {
 //!     blocks
 //!         .register(
-//!             BlockDefinition::new("moon_regolith", DefaultTerrainVoxel::Sand)
+//!             BlockDefinition::new("moon_regolith", DefaultVoxel::Sand)
 //!                 .named("Moon Regolith")
 //!                 .tag("terrain")
 //!                 .attribute("hardness", 0.8)
@@ -37,7 +37,7 @@
 //!
 //! App::new()
 //!     .add_plugins(MinimalPlugins)
-//!     .add_plugins(VoxelContentPlugin::<DefaultTerrainVoxel>::new())
+//!     .add_plugins(VoxelContentPlugin::<DefaultVoxel>::new())
 //!     .add_systems(Startup, register_blocks);
 //! ```
 
@@ -1537,7 +1537,8 @@ fn ordered_tags(tags: &HashSet<String>) -> Vec<String> {
 // ─── Definitions of the built-in palettes ────────────────────────────────────
 
 impl DefaultVoxel {
-    /// Block definitions of the asteroid palette with its mining data.
+    /// Block definitions of the default palette with its mining data. Water
+    /// is unbreakable (hardness `0.0`).
     ///
     /// Nothing registers them for you; a game that uses [`DefaultVoxel`] and
     /// wants this hardness and these mining levels registers them at startup:
@@ -1553,29 +1554,6 @@ impl DefaultVoxel {
     ///     }
     /// }
     /// ```
-    pub fn block_definitions() -> Vec<BlockDefinition<Self>> {
-        [
-            ("rock", Self::Rock, 3.0, 1),
-            ("iron_ore", Self::IronOre, 4.0, 2),
-            ("silicon_crystal", Self::SiliconCrystal, 2.5, 1),
-            ("rare_mineral", Self::RareMineral, 5.0, 2),
-        ]
-        .into_iter()
-        .map(|(id, voxel, hardness, level)| {
-            BlockDefinition::new(id, voxel)
-                .hardness(hardness)
-                .mining_level(level)
-        })
-        .collect()
-    }
-}
-
-impl crate::voxel::DefaultTerrainVoxel {
-    /// Block definitions of the terrain palette with its mining data. Water
-    /// is unbreakable (hardness `0.0`).
-    ///
-    /// Nothing registers them for you; see
-    /// [`DefaultVoxel::block_definitions`] for how a game registers them.
     pub fn block_definitions() -> Vec<BlockDefinition<Self>> {
         [
             ("grass", Self::Grass, 0.5, 0),
@@ -1607,14 +1585,14 @@ impl crate::voxel::DefaultTerrainVoxel {
 #[cfg(feature = "items")]
 impl DefaultItem {
     /// Item definitions of the built-in items. The block items place the
-    /// [`crate::voxel::DefaultTerrainVoxel`] of the same kind; the three
+    /// [`crate::voxel::DefaultVoxel`] of the same kind; the three
     /// pickaxes are tools.
     ///
     /// Nothing registers them for you; a game registers them at startup into
     /// [`ItemRegistry<DefaultItem>`], as with
     /// [`DefaultVoxel::block_definitions`].
     pub fn item_definitions() -> Vec<ItemDefinition<Self>> {
-        use crate::voxel::DefaultTerrainVoxel as T;
+        use crate::voxel::DefaultVoxel as T;
         let blocks = [
             ("dirt", Self::Dirt, T::Dirt),
             ("sand", Self::Sand, T::Sand),
@@ -1631,14 +1609,10 @@ impl DefaultItem {
         .into_iter()
         .map(|(id, item, voxel)| ItemDefinition::new(id, item).places(voxel));
         let plain = [
-            ("iron_ore_item", Self::IronOreItem),
             ("coal", Self::Coal),
             ("iron_ingot", Self::IronIngot),
             ("log", Self::Log),
             ("snowball", Self::Snowball),
-            ("rock_fragment", Self::RockFragment),
-            ("crystal", Self::Crystal),
-            ("rare_mineral", Self::RareMineral),
         ]
         .into_iter()
         .map(|(id, item)| ItemDefinition::new(id, item));
@@ -1653,7 +1627,7 @@ impl DefaultItem {
     }
 
     /// Drops of the terrain blocks of
-    /// [`crate::voxel::DefaultTerrainVoxel::block_definitions`]: each block
+    /// [`crate::voxel::DefaultVoxel::block_definitions`]: each block
     /// with an item of the same kind drops one of it. Grass, stone, leaves
     /// and water drop nothing.
     ///
@@ -1697,26 +1671,26 @@ mod tests {
     use super::*;
     #[cfg(feature = "items")]
     use crate::items::DefaultItem;
-    use crate::voxel::DefaultTerrainVoxel;
+    use crate::voxel::DefaultVoxel;
 
     #[test]
     fn block_mining_data_has_defaults_and_is_looked_up_by_voxel() {
-        let mut blocks = BlockRegistry::<DefaultTerrainVoxel>::default();
+        let mut blocks = BlockRegistry::<DefaultVoxel>::default();
         blocks
             .register(
-                BlockDefinition::new("stone", DefaultTerrainVoxel::Stone)
+                BlockDefinition::new("stone", DefaultVoxel::Stone)
                     .hardness(3.0)
                     .mining_level(1),
             )
             .unwrap();
         blocks
-            .register(BlockDefinition::new("dirt", DefaultTerrainVoxel::Dirt))
+            .register(BlockDefinition::new("dirt", DefaultVoxel::Dirt))
             .unwrap();
 
-        assert_eq!(blocks.hardness_of(DefaultTerrainVoxel::Stone), 3.0);
-        assert_eq!(blocks.mining_level_of(DefaultTerrainVoxel::Stone), 1);
+        assert_eq!(blocks.hardness_of(DefaultVoxel::Stone), 3.0);
+        assert_eq!(blocks.mining_level_of(DefaultVoxel::Stone), 1);
         // A definition without mining data, and no definition at all.
-        for voxel in [DefaultTerrainVoxel::Dirt, DefaultTerrainVoxel::Sand] {
+        for voxel in [DefaultVoxel::Dirt, DefaultVoxel::Sand] {
             assert_eq!(blocks.hardness_of(voxel), DEFAULT_HARDNESS);
             assert_eq!(blocks.mining_level_of(voxel), DEFAULT_MINING_LEVEL);
         }
@@ -1729,7 +1703,7 @@ mod tests {
 
     #[test]
     fn hardness_is_never_negative_or_not_finite() {
-        let voxel = DefaultTerrainVoxel::Stone;
+        let voxel = DefaultVoxel::Stone;
         assert_eq!(
             BlockDefinition::new("a", voxel)
                 .hardness(-2.0)
@@ -1752,11 +1726,10 @@ mod tests {
 
     #[test]
     fn built_in_block_definitions_keep_the_palette_numbers() {
-        use crate::voxel::DefaultVoxel;
-        let terrain = DefaultTerrainVoxel::block_definitions();
+        let terrain = DefaultVoxel::block_definitions();
         let stone = terrain
             .iter()
-            .find(|d| d.voxel() == DefaultTerrainVoxel::Stone)
+            .find(|d| d.voxel() == DefaultVoxel::Stone)
             .unwrap();
         assert_eq!(
             (
@@ -1768,12 +1741,12 @@ mod tests {
         );
         let water = terrain
             .iter()
-            .find(|d| d.voxel() == DefaultTerrainVoxel::Water)
+            .find(|d| d.voxel() == DefaultVoxel::Water)
             .unwrap();
         assert_eq!(water.hardness_value(), 0.0, "water stays unbreakable");
         let coal = terrain
             .iter()
-            .find(|d| d.voxel() == DefaultTerrainVoxel::CoalOre)
+            .find(|d| d.voxel() == DefaultVoxel::CoalOre)
             .unwrap();
         assert_eq!(
             (
@@ -1783,23 +1756,11 @@ mod tests {
             ),
             ("coal_ore", 3.0, 1)
         );
-        assert!(
-            terrain
-                .iter()
-                .all(|d| d.voxel() != DefaultTerrainVoxel::Air)
-        );
+        assert!(terrain.iter().all(|d| d.voxel() != DefaultVoxel::Air));
         assert_eq!(terrain.len(), 15);
 
-        let asteroid = DefaultVoxel::block_definitions();
-        let rare = asteroid
-            .iter()
-            .find(|d| d.voxel() == DefaultVoxel::RareMineral)
-            .unwrap();
-        assert_eq!((rare.hardness_value(), rare.mining_level_value()), (5.0, 2));
-        assert_eq!(asteroid.len(), 4);
-
         // Every built-in definition registers without an id or voxel clash.
-        let mut registry = BlockRegistry::<DefaultTerrainVoxel>::default();
+        let mut registry = BlockRegistry::<DefaultVoxel>::default();
         for definition in terrain {
             registry.register(definition).unwrap();
         }
@@ -1844,7 +1805,7 @@ mod tests {
 
     #[test]
     fn engine_properties_and_snapshot_come_from_the_voxel_type() {
-        for voxel in [DefaultTerrainVoxel::Water, DefaultTerrainVoxel::Stone] {
+        for voxel in [DefaultVoxel::Water, DefaultVoxel::Stone] {
             let definition = BlockDefinition::new("block", voxel)
                 .named("Block")
                 .tag("terrain")
@@ -1857,7 +1818,7 @@ mod tests {
 
     #[test]
     fn block_definition_keeps_author_defined_attributes_and_tags() {
-        let definition = BlockDefinition::new("regolith", DefaultTerrainVoxel::Sand)
+        let definition = BlockDefinition::new("regolith", DefaultVoxel::Sand)
             .named("Regolith")
             .tag("terrain")
             .attribute("hardness", 0.8)
@@ -1865,7 +1826,7 @@ mod tests {
             .attribute("drops", ContentValue::strings(["regolith"]));
 
         assert_eq!(definition.id().as_str(), "regolith");
-        assert_eq!(definition.voxel(), DefaultTerrainVoxel::Sand);
+        assert_eq!(definition.voxel(), DefaultVoxel::Sand);
         assert_eq!(definition.display_name(), "Regolith");
         assert!(definition.has_tag("terrain"));
         assert_eq!(definition.number_attribute("hardness"), Some(0.8));
@@ -1885,22 +1846,19 @@ mod tests {
 
     #[test]
     fn registry_rejects_duplicate_ids_and_duplicate_voxels() {
-        let mut registry = BlockRegistry::<DefaultTerrainVoxel>::default();
+        let mut registry = BlockRegistry::<DefaultVoxel>::default();
         registry
-            .register(BlockDefinition::new("stone", DefaultTerrainVoxel::Stone))
+            .register(BlockDefinition::new("stone", DefaultVoxel::Stone))
             .expect("first block should register");
 
-        let duplicate_id =
-            registry.register(BlockDefinition::new("stone", DefaultTerrainVoxel::Dirt));
+        let duplicate_id = registry.register(BlockDefinition::new("stone", DefaultVoxel::Dirt));
         assert!(matches!(
             duplicate_id,
             Err(ContentRegistryError::DuplicateId { .. })
         ));
 
-        let duplicate_voxel = registry.register(BlockDefinition::new(
-            "another_stone",
-            DefaultTerrainVoxel::Stone,
-        ));
+        let duplicate_voxel =
+            registry.register(BlockDefinition::new("another_stone", DefaultVoxel::Stone));
         assert!(matches!(
             duplicate_voxel,
             Err(ContentRegistryError::DuplicateVoxel { .. })
@@ -1909,16 +1867,16 @@ mod tests {
 
     #[test]
     fn registry_can_lookup_by_id_and_voxel() {
-        let mut registry = BlockRegistry::<DefaultTerrainVoxel>::default();
+        let mut registry = BlockRegistry::<DefaultVoxel>::default();
         registry
-            .register(BlockDefinition::new("wood", DefaultTerrainVoxel::Wood).tag("organic"))
+            .register(BlockDefinition::new("wood", DefaultVoxel::Wood).tag("organic"))
             .expect("block should register");
 
         assert_eq!(registry.len(), 1);
         assert!(registry.contains_id("wood"));
         assert_eq!(
             registry.require("wood").expect("wood should exist").voxel(),
-            DefaultTerrainVoxel::Wood
+            DefaultVoxel::Wood
         );
         assert!(matches!(
             registry.require("missing"),
@@ -1926,7 +1884,7 @@ mod tests {
         ));
         assert!(
             registry
-                .get_by_voxel(DefaultTerrainVoxel::Wood)
+                .get_by_voxel(DefaultVoxel::Wood)
                 .expect("wood voxel should resolve")
                 .has_tag("organic")
         );
@@ -1934,10 +1892,10 @@ mod tests {
 
     #[test]
     fn block_registry_snapshot_is_serializable_and_deterministic() {
-        let mut registry = BlockRegistry::<DefaultTerrainVoxel>::default();
+        let mut registry = BlockRegistry::<DefaultVoxel>::default();
         registry
             .register(
-                BlockDefinition::new("wood", DefaultTerrainVoxel::Wood)
+                BlockDefinition::new("wood", DefaultVoxel::Wood)
                     .tag("organic")
                     .tag("solid")
                     .attribute("hardness", 1.5)
@@ -1948,7 +1906,7 @@ mod tests {
         let snapshot = registry.snapshot();
         assert_eq!(snapshot.len(), 1);
         assert_eq!(snapshot[0].id.as_str(), "wood");
-        assert_eq!(snapshot[0].voxel_byte, DefaultTerrainVoxel::Wood.to_byte());
+        assert_eq!(snapshot[0].voxel_byte, DefaultVoxel::Wood.to_byte());
         assert_eq!(
             snapshot[0].tags,
             vec!["organic".to_owned(), "solid".to_owned()]
@@ -1970,11 +1928,11 @@ mod tests {
     fn content_plugin_initializes_empty_registry_without_defaults() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins);
-        app.add_plugins(VoxelContentPlugin::<DefaultTerrainVoxel>::new());
+        app.add_plugins(VoxelContentPlugin::<DefaultVoxel>::new());
 
         assert!(
             app.world()
-                .resource::<BlockRegistry<DefaultTerrainVoxel>>()
+                .resource::<BlockRegistry<DefaultVoxel>>()
                 .is_empty(),
             "content plugin must not register game-specific default blocks"
         );
@@ -1983,14 +1941,14 @@ mod tests {
     #[cfg(feature = "items")]
     #[test]
     fn item_definition_keeps_author_defined_attributes_and_tags() {
-        let definition = ItemDefinition::new("dream_glass_shard", DefaultItem::Crystal)
+        let definition = ItemDefinition::new("dream_glass_shard", DefaultItem::Snowball)
             .named("Dream Glass Shard")
             .color_override([0.45, 0.75, 1.0, 1.0])
             .tag("ritual_material")
             .attribute("mana_conductivity", 12.0);
 
         assert_eq!(definition.id().as_str(), "dream_glass_shard");
-        assert_eq!(definition.item(), DefaultItem::Crystal);
+        assert_eq!(definition.item(), DefaultItem::Snowball);
         assert_eq!(definition.display_name(), "Dream Glass Shard");
         assert_eq!(definition.color(), [0.45, 0.75, 1.0, 1.0]);
         assert!(definition.has_tag("ritual_material"));
@@ -2006,7 +1964,7 @@ mod tests {
             .expect("first item should register");
 
         let duplicate_id =
-            registry.register(ItemDefinition::new("sand_item", DefaultItem::Crystal));
+            registry.register(ItemDefinition::new("sand_item", DefaultItem::Snowball));
         assert!(matches!(
             duplicate_id,
             Err(ItemRegistryError::DuplicateId { .. })
@@ -2032,7 +1990,7 @@ mod tests {
         let mut registry = ItemRegistry::<DefaultItem>::default();
         registry
             .register(
-                ItemDefinition::new("dream_glass_shard", DefaultItem::Crystal)
+                ItemDefinition::new("dream_glass_shard", DefaultItem::Snowball)
                     .tag("ritual_material")
                     .attribute("mana_conductivity", 12.0),
             )
@@ -2041,7 +1999,7 @@ mod tests {
         let snapshot = registry.snapshot();
         assert_eq!(snapshot.len(), 1);
         assert_eq!(snapshot[0].id.as_str(), "dream_glass_shard");
-        assert_eq!(snapshot[0].item_byte, DefaultItem::Crystal.to_byte());
+        assert_eq!(snapshot[0].item_byte, DefaultItem::Snowball.to_byte());
         assert_eq!(snapshot[0].tags, vec!["ritual_material".to_owned()]);
 
         let json = serde_json::to_string(&snapshot).expect("snapshot should serialize");
@@ -2051,12 +2009,9 @@ mod tests {
     #[cfg(feature = "items")]
     #[test]
     fn block_drop_registry_resolves_drops_by_block_id_and_voxel() {
-        let mut blocks = BlockRegistry::<DefaultTerrainVoxel>::default();
+        let mut blocks = BlockRegistry::<DefaultVoxel>::default();
         blocks
-            .register(BlockDefinition::new(
-                "moon_regolith",
-                DefaultTerrainVoxel::Sand,
-            ))
+            .register(BlockDefinition::new("moon_regolith", DefaultVoxel::Sand))
             .expect("block should register");
 
         let mut drops = BlockDropRegistry::<DefaultItem>::default();
@@ -2073,25 +2028,18 @@ mod tests {
         assert!(drops.contains_block_id("moon_regolith"));
         assert_eq!(drops.len_for("moon_regolith"), 1);
 
-        let by_voxel = drops.get_for_voxel(DefaultTerrainVoxel::Sand, &blocks);
+        let by_voxel = drops.get_for_voxel(DefaultVoxel::Sand, &blocks);
         assert_eq!(by_voxel.len(), 1);
         assert_eq!(by_voxel[0].item(), DefaultItem::Sand);
-        assert!(
-            drops
-                .get_for_voxel(DefaultTerrainVoxel::Stone, &blocks)
-                .is_empty()
-        );
+        assert!(drops.get_for_voxel(DefaultVoxel::Stone, &blocks).is_empty());
     }
 
     #[cfg(feature = "items")]
     #[test]
     fn block_drop_registry_validates_block_and_item_references() {
-        let mut blocks = BlockRegistry::<DefaultTerrainVoxel>::default();
+        let mut blocks = BlockRegistry::<DefaultVoxel>::default();
         blocks
-            .register(BlockDefinition::new(
-                "moon_regolith",
-                DefaultTerrainVoxel::Sand,
-            ))
+            .register(BlockDefinition::new("moon_regolith", DefaultVoxel::Sand))
             .expect("block should register");
 
         let mut items = ItemRegistry::<DefaultItem>::default();
@@ -2119,7 +2067,7 @@ mod tests {
 
         drops.register_drop(
             "moon_regolith",
-            BlockDropDefinition::fixed(DefaultItem::Crystal, 1),
+            BlockDropDefinition::fixed(DefaultItem::Snowball, 1),
         );
         assert!(matches!(
             drops.validate_items(&items),
@@ -2132,44 +2080,28 @@ mod tests {
     fn an_item_places_the_voxel_its_definition_names() {
         let mut items = ItemRegistry::<DefaultItem>::default();
         items
-            .register(
-                ItemDefinition::new("dirt", DefaultItem::Dirt).places(DefaultTerrainVoxel::Dirt),
-            )
+            .register(ItemDefinition::new("dirt", DefaultItem::Dirt).places(DefaultVoxel::Dirt))
             .unwrap();
         items
             .register(ItemDefinition::new("coal", DefaultItem::Coal))
             .unwrap();
         items
-            .register(
-                ItemDefinition::new("air", DefaultItem::Sand).places(DefaultTerrainVoxel::Air),
-            )
+            .register(ItemDefinition::new("air", DefaultItem::Sand).places(DefaultVoxel::Air))
             .unwrap();
 
         assert_eq!(
-            items.voxel_for::<DefaultTerrainVoxel>(DefaultItem::Dirt),
-            Some(DefaultTerrainVoxel::Dirt)
+            items.voxel_for::<DefaultVoxel>(DefaultItem::Dirt),
+            Some(DefaultVoxel::Dirt)
         );
-        assert_eq!(
-            items.voxel_for::<DefaultTerrainVoxel>(DefaultItem::Coal),
-            None
-        );
-        assert_eq!(
-            items.voxel_for::<DefaultTerrainVoxel>(DefaultItem::Sand),
-            None
-        );
-        assert_eq!(
-            items.voxel_for::<DefaultTerrainVoxel>(DefaultItem::Brick),
-            None
-        );
+        assert_eq!(items.voxel_for::<DefaultVoxel>(DefaultItem::Coal), None);
+        assert_eq!(items.voxel_for::<DefaultVoxel>(DefaultItem::Sand), None);
+        assert_eq!(items.voxel_for::<DefaultVoxel>(DefaultItem::Brick), None);
         let dirt = items
             .snapshot()
             .into_iter()
             .find(|s| s.id.as_str() == "dirt")
             .unwrap();
-        assert_eq!(
-            dirt.places_voxel_byte,
-            Some(DefaultTerrainVoxel::Dirt.to_byte())
-        );
+        assert_eq!(dirt.places_voxel_byte, Some(DefaultVoxel::Dirt.to_byte()));
     }
 
     #[cfg(feature = "items")]
@@ -2180,20 +2112,20 @@ mod tests {
             items.insert_or_replace(definition);
         }
         for (item, voxel) in [
-            (DefaultItem::Dirt, DefaultTerrainVoxel::Dirt),
-            (DefaultItem::Sand, DefaultTerrainVoxel::Sand),
-            (DefaultItem::Wood, DefaultTerrainVoxel::Wood),
-            (DefaultItem::Gravel, DefaultTerrainVoxel::Gravel),
-            (DefaultItem::Snow, DefaultTerrainVoxel::Snow),
-            (DefaultItem::CoalOre, DefaultTerrainVoxel::CoalOre),
-            (DefaultItem::IronOre, DefaultTerrainVoxel::IronOre),
-            (DefaultItem::Cobblestone, DefaultTerrainVoxel::Cobblestone),
-            (DefaultItem::Sandstone, DefaultTerrainVoxel::Sandstone),
-            (DefaultItem::Planks, DefaultTerrainVoxel::Planks),
-            (DefaultItem::Brick, DefaultTerrainVoxel::Brick),
+            (DefaultItem::Dirt, DefaultVoxel::Dirt),
+            (DefaultItem::Sand, DefaultVoxel::Sand),
+            (DefaultItem::Wood, DefaultVoxel::Wood),
+            (DefaultItem::Gravel, DefaultVoxel::Gravel),
+            (DefaultItem::Snow, DefaultVoxel::Snow),
+            (DefaultItem::CoalOre, DefaultVoxel::CoalOre),
+            (DefaultItem::IronOre, DefaultVoxel::IronOre),
+            (DefaultItem::Cobblestone, DefaultVoxel::Cobblestone),
+            (DefaultItem::Sandstone, DefaultVoxel::Sandstone),
+            (DefaultItem::Planks, DefaultVoxel::Planks),
+            (DefaultItem::Brick, DefaultVoxel::Brick),
         ] {
             assert_eq!(
-                items.voxel_for::<DefaultTerrainVoxel>(item),
+                items.voxel_for::<DefaultVoxel>(item),
                 Some(voxel),
                 "{item:?}"
             );
@@ -2203,22 +2135,15 @@ mod tests {
             DefaultItem::Log,
             DefaultItem::IronPickaxe,
         ] {
-            assert_eq!(
-                items.voxel_for::<DefaultTerrainVoxel>(item),
-                None,
-                "{item:?}"
-            );
+            assert_eq!(items.voxel_for::<DefaultVoxel>(item), None, "{item:?}");
         }
     }
 
     #[cfg(feature = "items")]
-    fn moon_regolith() -> BlockRegistry<DefaultTerrainVoxel> {
-        let mut blocks = BlockRegistry::<DefaultTerrainVoxel>::default();
+    fn moon_regolith() -> BlockRegistry<DefaultVoxel> {
+        let mut blocks = BlockRegistry::<DefaultVoxel>::default();
         blocks
-            .register(BlockDefinition::new(
-                "moon_regolith",
-                DefaultTerrainVoxel::Sand,
-            ))
+            .register(BlockDefinition::new("moon_regolith", DefaultVoxel::Sand))
             .expect("block should register");
         blocks
     }
@@ -2234,18 +2159,18 @@ mod tests {
         );
         drops.register_drop(
             "moon_regolith",
-            BlockDropDefinition::fixed(DefaultItem::Crystal, 1).with_chance(1.0),
+            BlockDropDefinition::fixed(DefaultItem::Snowball, 1).with_chance(1.0),
         );
 
         for seed in [0, 42, 12345] {
-            let rolled = drops.drops_for_voxel(DefaultTerrainVoxel::Sand, &blocks, seed);
+            let rolled = drops.drops_for_voxel(DefaultVoxel::Sand, &blocks, seed);
             assert_eq!(rolled.len(), 2);
             assert_eq!(rolled[0].0, DefaultItem::Sand);
             assert!((1..=3).contains(&rolled[0].1));
-            assert_eq!(rolled[1], (DefaultItem::Crystal, 1));
+            assert_eq!(rolled[1], (DefaultItem::Snowball, 1));
             assert_eq!(
                 rolled,
-                drops.drops_for_voxel(DefaultTerrainVoxel::Sand, &blocks, seed),
+                drops.drops_for_voxel(DefaultVoxel::Sand, &blocks, seed),
                 "the same seed rolls the same drops"
             );
         }
@@ -2259,13 +2184,13 @@ mod tests {
         // Dirt has no block definition; its byte is also an item byte.
         assert!(
             drops
-                .drops_for_voxel(DefaultTerrainVoxel::Dirt, &blocks, 0)
+                .drops_for_voxel(DefaultVoxel::Dirt, &blocks, 0)
                 .is_empty()
         );
         // Sand is a block, without drops.
         assert!(
             drops
-                .drops_for_voxel(DefaultTerrainVoxel::Sand, &blocks, 0)
+                .drops_for_voxel(DefaultVoxel::Sand, &blocks, 0)
                 .is_empty()
         );
     }
@@ -2285,7 +2210,7 @@ mod tests {
         );
         for seed in 0..64 {
             assert_eq!(
-                drops.drops_for_voxel(DefaultTerrainVoxel::Sand, &blocks, seed),
+                drops.drops_for_voxel(DefaultVoxel::Sand, &blocks, seed),
                 vec![(DefaultItem::Cobblestone, 1)]
             );
         }
@@ -2299,19 +2224,19 @@ mod tests {
             drops.register_drop(block_id, drop);
         }
         drops.replace_drops("wood", [BlockDropDefinition::fixed(DefaultItem::Log, 1)]);
-        let mut blocks = BlockRegistry::<DefaultTerrainVoxel>::default();
-        for definition in DefaultTerrainVoxel::block_definitions() {
+        let mut blocks = BlockRegistry::<DefaultVoxel>::default();
+        for definition in DefaultVoxel::block_definitions() {
             blocks.insert_or_replace(definition);
         }
         assert_eq!(
-            drops.drops_for_voxel(DefaultTerrainVoxel::Wood, &blocks, 0),
+            drops.drops_for_voxel(DefaultVoxel::Wood, &blocks, 0),
             vec![(DefaultItem::Log, 1)]
         );
 
         drops.replace_drops("wood", []);
         assert!(
             drops
-                .drops_for_voxel(DefaultTerrainVoxel::Wood, &blocks, 0)
+                .drops_for_voxel(DefaultVoxel::Wood, &blocks, 0)
                 .is_empty()
         );
         assert!(!drops.contains_block_id("wood"));
@@ -2320,8 +2245,8 @@ mod tests {
     #[cfg(feature = "items")]
     #[test]
     fn built_in_terrain_drops_are_the_old_byte_identity() {
-        let mut blocks = BlockRegistry::<DefaultTerrainVoxel>::default();
-        for definition in DefaultTerrainVoxel::block_definitions() {
+        let mut blocks = BlockRegistry::<DefaultVoxel>::default();
+        for definition in DefaultVoxel::block_definitions() {
             blocks.insert_or_replace(definition);
         }
         let mut drops = BlockDropRegistry::<DefaultItem>::default();
@@ -2333,8 +2258,8 @@ mod tests {
             .expect("every built-in drop names a built-in block");
 
         for byte in 1..=255u8 {
-            let voxel = DefaultTerrainVoxel::from_byte(byte);
-            if voxel == DefaultTerrainVoxel::Air {
+            let voxel = DefaultVoxel::from_byte(byte);
+            if voxel == DefaultVoxel::Air {
                 continue;
             }
             let identity = DefaultItem::from_byte(byte);

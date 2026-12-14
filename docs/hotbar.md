@@ -38,12 +38,12 @@ App::new()
     .add_systems(Startup, setup);
 
 fn setup(mut commands: Commands, mut icons: ResMut<ItemIconPalette<DefaultItem>>) {
-    icons.register_voxel(DefaultItem::RockFragment, DefaultVoxel::Rock);
-    icons.register_voxel(DefaultItem::Crystal, DefaultVoxel::SiliconCrystal);
+    icons.register_voxel(DefaultItem::Cobblestone, DefaultVoxel::Cobblestone);
+    icons.register_voxel(DefaultItem::Coal, DefaultVoxel::CoalOre);
 
     let mut inventory = PlayerInventory::<DefaultItem>::new();
-    inventory.add(DefaultItem::RockFragment, 1);
-    inventory.add(DefaultItem::Crystal, 12);
+    inventory.add(DefaultItem::Cobblestone, 1);
+    inventory.add(DefaultItem::Coal, 12);
     commands.spawn(inventory);
 }
 ```
@@ -61,8 +61,8 @@ convenience bundles keep their existing slot/selection-only behavior.
 ItemIconPalette<I> is keyed by full item equality, not item or voxel byte ids.
 register(item, rgba) installs/replaces an sRGB RGBA color, the same space as VoxelType::color. register_voxel(item,
 voxel) samples VoxelType::color() without any type/id correspondence requirement.
-For example, DefaultItem::RockFragment (byte 20) can use DefaultVoxel::Rock
-(byte 1). No duplicated material constants or automatic mappings are necessary.
+For example, DefaultItem::Coal (byte 16) can use DefaultVoxel::CoalOre
+(byte 10). No duplicated material constants or automatic mappings are necessary.
 
 color(item) returns Option<[f32; 4]>; remove(item) clears an association. Runtime
 palette changes update the UI. Unregistered occupied items show a generic '?'

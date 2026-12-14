@@ -698,7 +698,7 @@ fn mob_window_despawn_system(
 /// use voxel_framework::mobs::{
 ///     MobConfig, MobPlugin, MobRegistry, MobSpawnRules, MobSpawnerPlugin, SpawnRule, TimeWindow,
 /// };
-/// use voxel_framework::voxel::DefaultTerrainVoxel;
+/// use voxel_framework::voxel::DefaultVoxel;
 /// use voxel_framework::world::WorldClockPlugin;
 ///
 /// let mut registry = MobRegistry::default();
@@ -719,10 +719,10 @@ fn mob_window_despawn_system(
 ///
 /// App::new()
 ///     .add_plugins(DefaultPlugins)
-///     .add_plugins(VoxelPlugin::<DefaultTerrainVoxel>::new())
+///     .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
 ///     .add_plugins(WorldClockPlugin)
-///     .add_plugins(MobPlugin::<DefaultTerrainVoxel>::new())
-///     .add_plugins(MobSpawnerPlugin::<DefaultTerrainVoxel>::new())
+///     .add_plugins(MobPlugin::<DefaultVoxel>::new())
+///     .add_plugins(MobSpawnerPlugin::<DefaultVoxel>::new())
 ///     .insert_resource(registry)
 ///     .insert_resource(rules)
 ///     .run();
@@ -1170,7 +1170,7 @@ mod tests {
     /// spawner system needs. One evaluation per [`evaluate`] call.
     fn spawner_world(rules: MobSpawnRules) -> World {
         let mut world = world_with_chunks([
-            (IVec3::ZERO, filled_chunk(DefaultVoxel::Rock)),
+            (IVec3::ZERO, filled_chunk(DefaultVoxel::Stone)),
             (IVec3::Y, Chunk::<DefaultVoxel>::new()),
         ]);
         world.insert_resource(Time::<()>::default());
