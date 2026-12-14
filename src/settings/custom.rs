@@ -26,7 +26,7 @@
 //!
 //! App::new()
 //!     .add_plugins(PauseMenuPlugin)
-//!     .add_plugins(SettingsPlugin::with_world("my_world"))
+//!     .add_plugins(SettingsPlugin)
 //!     .register_setting(SettingDef::toggle("edge_chamfer", "Edge chamfer", true))
 //!     .register_setting(SettingDef::stepper("ui_scale", "UI scale", 0.5, 2.0, 0.25, 1.0))
 //!     .add_systems(Update, apply_chamfer);

@@ -26,7 +26,7 @@ use voxel_framework::noise::fbm;
 use voxel_framework::voxel::{DefaultVoxel, VoxelType};
 use voxel_framework::world::{
     ChunkLoadRequest, ChunkManager, ChunkModified, MiningConfig, MiningPlugin, MiningProgress,
-    MiningState, PersistenceConfig, ViewerPosition, VoxelBroken, WorldPlugin, tick_mining,
+    MiningState, ViewerPosition, VoxelBroken, WorldPlugin, WorldStorage, tick_mining,
 };
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -490,7 +490,7 @@ fn count_modified(mut reader: MessageReader<ChunkModified>, mut seen: ResMut<Mod
 fn generator_plugin_restores_persisted_chunk_instead_of_generating() {
     let coord = IVec3::new(7, -2, 3);
     let temp = tempfile::tempdir().expect("create temp chunk dir");
-    let save_dir = temp.path();
+    let save_dir = chunks_of(temp.path());
 
     let mut saved_chunk = Chunk::<DefaultVoxel>::new();
     saved_chunk.set(0, 0, 0, DefaultVoxel::RareMineral);
@@ -504,7 +504,7 @@ fn generator_plugin_restores_persisted_chunk_instead_of_generating() {
     std::fs::write(&file, &legacy).expect("write legacy chunk");
 
     let generator_calls = Arc::new(AtomicUsize::new(0));
-    let mut app = lifecycle_app(save_dir, generator_calls.clone());
+    let mut app = lifecycle_app(temp.path(), generator_calls.clone());
     app.init_resource::<ModifiedSeen>();
     app.add_systems(Update, count_modified);
 
@@ -555,8 +555,11 @@ fn generator_plugin_restores_persisted_chunk_instead_of_generating() {
 fn unreadable_persisted_chunk_falls_back_to_the_generator() {
     let coord = IVec3::new(-1, 0, 4);
     let temp = tempfile::tempdir().expect("create temp chunk dir");
-    std::fs::write(temp.path().join(chunk_filename(coord)), b"truncated")
-        .expect("write damaged chunk");
+    std::fs::write(
+        chunks_of(temp.path()).join(chunk_filename(coord)),
+        b"truncated",
+    )
+    .expect("write damaged chunk");
 
     let generator_calls = Arc::new(AtomicUsize::new(0));
     let mut app = lifecycle_app(temp.path(), generator_calls.clone());
@@ -602,8 +605,16 @@ fn neighbor_mesh_culls_border_face_against_solid_adjacent_chunk() {
 
 // ── 7. Full chunk lifecycle ──────────────────────────────────────────────────
 
-/// Headless app with streaming, generation and autosave pointed at `save_dir`.
-fn lifecycle_app(save_dir: &std::path::Path, calls: Arc<AtomicUsize>) -> App {
+/// The chunk directory of the world `w` stored under `root`.
+fn chunks_of(root: &std::path::Path) -> std::path::PathBuf {
+    let dir = root.join("w").join("chunks");
+    std::fs::create_dir_all(&dir).expect("create chunk dir");
+    dir
+}
+
+/// Headless app with streaming, generation and autosave, with the world `w`
+/// stored under `root`.
+fn lifecycle_app(root: &std::path::Path, calls: Arc<AtomicUsize>) -> App {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins);
     // Small radius so streaming around the origin stays cheap.
@@ -616,11 +627,8 @@ fn lifecycle_app(save_dir: &std::path::Path, calls: Arc<AtomicUsize>) -> App {
     );
     app.add_plugins(GeneratorPlugin::<DefaultVoxel>::new());
     app.add_plugins(voxel_framework::world::PersistencePlugin::<DefaultVoxel>::new());
-    // Override the plugin's default `./worlds/...` path.
-    app.insert_resource(PersistenceConfig {
-        save_dir: save_dir.to_string_lossy().into_owned(),
-        auto_save: true,
-    });
+    // Keep the test out of the default `worlds/` directory.
+    app.insert_resource(WorldStorage::new(root, "w"));
     app
 }
 
@@ -667,7 +675,7 @@ fn chunk_lifecycle_generate_modify_autosave_and_reload_from_disk() {
     );
 
     // Generated terrain is not saved: it can be generated again.
-    let file = temp.path().join(chunk_filename(coord));
+    let file = chunks_of(temp.path()).join(chunk_filename(coord));
     app.update();
     app.update();
     assert!(

@@ -8,7 +8,8 @@
 //! - Clones the [`super::GeneratorResource`]'s `Arc`, spawns a new bare
 //!   entity, and offloads the load to [`AsyncComputeTaskPool`].  The returned
 //!   [`bevy::tasks::Task`] is stored as a [`ChunkTask<V>`] component.
-//! - Inside the task, a chunk saved under [`PersistenceConfig::save_dir`] is
+//! - Inside the task, a chunk saved under
+//!   [`WorldStorage::chunks_dir`](crate::world::WorldStorage::chunks_dir) is
 //!   restored with [`try_load_chunk`]; otherwise
 //!   [`super::ChunkGenerator::generate`] runs. Neither blocks the main thread.
 //! - Without a generator, a saved chunk is restored on the calling thread
@@ -35,10 +36,11 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use crate::chunk::{Chunk, ChunkCoord, ChunkCoordComp, chunk_origin};
 use crate::voxel::VoxelType;
 use crate::world::{
-    ChunkLoadRequest, ChunkManager, ChunkModified, PersistenceConfig, try_load_chunk,
+    ChunkLoadRequest, ChunkManager, ChunkModified, PersistenceConfig, WorldStorage, try_load_chunk,
 };
 
 use super::GeneratorResource;
+use crate::world::persistence::chunk_dir;
 
 // ─── ChunkTask ────────────────────────────────────────────────────────────────
 
@@ -87,6 +89,7 @@ pub fn chunk_request_system<V: VoxelType>(
     mut load_reader: MessageReader<ChunkLoadRequest>,
     generator_res: Option<Res<GeneratorResource<V>>>,
     persistence_config: Option<Res<PersistenceConfig>>,
+    storage: Option<Res<WorldStorage>>,
     mut manager: ResMut<ChunkManager>,
     mut modified_writer: MessageWriter<ChunkModified>,
 ) {
@@ -94,7 +97,7 @@ pub fn chunk_request_system<V: VoxelType>(
     let pool = AsyncComputeTaskPool::get();
 
     for &ChunkLoadRequest(coord) in load_reader.read() {
-        let save_dir = persistence_config.as_ref().map(|cfg| cfg.save_dir.clone());
+        let save_dir = chunk_dir(persistence_config.as_deref(), storage.as_deref());
 
         let Some(ref generator_res) = generator_res else {
             // No generator registered (framework-only mode): a task could not
@@ -200,17 +203,24 @@ mod tests {
         }
     }
 
-    fn request_world(save_dir: Option<&std::path::Path>) -> World {
+    /// The chunk directory of the world `w` stored under `root`, created.
+    fn chunks_of(root: &std::path::Path) -> std::path::PathBuf {
+        let dir = root.join("w").join("chunks");
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// World for the request system; with `root`, chunk persistence is on
+    /// and the world `w` is stored under it.
+    fn request_world(root: Option<&std::path::Path>) -> World {
         AsyncComputeTaskPool::get_or_init(TaskPool::new);
         let mut world = World::new();
         world.init_resource::<Messages<ChunkLoadRequest>>();
         world.init_resource::<Messages<ChunkModified>>();
         world.insert_resource(ChunkManager::default());
-        if let Some(dir) = save_dir {
-            world.insert_resource(PersistenceConfig {
-                save_dir: dir.to_string_lossy().into_owned(),
-                auto_save: true,
-            });
+        if let Some(root) = root {
+            world.insert_resource(PersistenceConfig { auto_save: true });
+            world.insert_resource(WorldStorage::new(root, "w"));
         }
         world
     }
@@ -223,10 +233,10 @@ mod tests {
         calls
     }
 
-    fn save_marker(dir: &std::path::Path, coord: IVec3) {
+    fn save_marker(root: &std::path::Path, coord: IVec3) {
         let mut chunk = Chunk::<V>::new();
         chunk.set(1, 2, 3, DefaultVoxel::RareMineral);
-        save_chunk(&chunk, dir.join(chunk_filename(coord))).unwrap();
+        save_chunk(&chunk, chunks_of(root).join(chunk_filename(coord))).unwrap();
     }
 
     fn request(world: &mut World, coord: IVec3) {
@@ -325,7 +335,7 @@ mod tests {
     fn unreadable_saved_chunk_falls_back_to_the_generator() {
         let dir = tempfile::tempdir().unwrap();
         let coord = IVec3::ZERO;
-        std::fs::write(dir.path().join(chunk_filename(coord)), b"short").unwrap();
+        std::fs::write(chunks_of(dir.path()).join(chunk_filename(coord)), b"short").unwrap();
         let mut world = request_world(Some(dir.path()));
         let calls = with_generator(&mut world);
 

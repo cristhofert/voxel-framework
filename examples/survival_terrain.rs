@@ -276,9 +276,12 @@ fn load_world_config(default_name: &str) -> WorldConfig {
         .unwrap_or_else(|| default_name.to_string());
 
     // Try the persisted world manifest first.
-    let manifest_path = format!("worlds/{}/world.json", name);
-    if std::path::Path::new(&manifest_path).exists() {
-        return WorldConfig::from_world_dir(&name);
+    let storage = WorldStorage::new("worlds", name.as_str());
+    if storage
+        .world_dir()
+        .is_some_and(|dir| dir.join("world.json").exists())
+    {
+        return WorldConfig::from_storage(&storage);
     }
 
     // Fall back to the TOML template for the first run.
@@ -353,15 +356,16 @@ fn main() -> AppExit {
         // ── Engine (terrain voxel type) ──────────────────────────────────────
         .add_plugins(VoxelPlugin::<DefaultTerrainVoxel>::new())
         .add_plugins(GeneratorPlugin::<DefaultTerrainVoxel>::new())
-        .add_plugins(PersistencePlugin::<DefaultTerrainVoxel>::with_world(
-            &world_config.world_name,
+        .add_plugins(PersistencePlugin::<DefaultTerrainVoxel>::new())
+        // ── Storage: every saved file goes to `worlds/<name>/` ───────────────
+        .insert_resource(WorldStorage::new(
+            "worlds",
+            world_config.world_name.as_str(),
         ))
         // ── Player (grounded with gravity) ───────────────────────────────────
-        .add_plugins(PlayerPlugin::<DefaultTerrainVoxel>::with_world(
-            &world_config.world_name,
-        ))
+        .add_plugins(PlayerPlugin::<DefaultTerrainVoxel>::new())
         // ── Saved settings: applied at startup, written on leaving Settings ──
-        .add_plugins(SettingsPlugin::with_world(&world_config.world_name))
+        .add_plugins(SettingsPlugin)
         // ── Content: hardness, mining levels and tools come from these ───────
         .add_plugins(VoxelContentPlugin::<DefaultTerrainVoxel>::new())
         .add_plugins(ItemContentPlugin::<DefaultItem>::new())

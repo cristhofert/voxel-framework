@@ -221,7 +221,7 @@ bevy = "0.18"
 | Build a prototype with defaults | `VoxelPlugin<V>` + `GeneratorPlugin<V>` | Includes core runtime, UI/visual helpers, and SFX request generation; audio playback remains opt-in |
 | Build my own game UI/audio | `VoxelCorePlugin<V>` + `GeneratorPlugin<V>` | Keeps rendering, streaming, meshing, mining and placement primitives |
 | Add procedural generation | `GeneratorPlugin<V>` + `GeneratorResource<V>` | Your generator implements `ChunkGenerator<V>` |
-| Save modified chunks | `PersistencePlugin<V>::with_world("world")` | Writes under `./worlds/{world}/chunks` |
+| Save modified chunks | `PersistencePlugin<V>` | Writes under `worlds/world/chunks`; choose the world with `WorldStorage` |
 | Drive loading screens | `LoadingPlugin` / `WorldReady` / `LoadingProgress` | Bundled by the convenience plugins |
 | Mine or place blocks manually | `MiningPlugin` / `PlacementPlugin` | Call `tick_mining`, `stop_mining`, `try_place_voxel`, and `tick_placement` from your systems |
 | Publish an author-defined retained HUD | `VoxelHudPlugin` | Explicit, non-generic, domain-neutral, and not included in `UiPlugin` or convenience bundles |
@@ -241,8 +241,8 @@ fn main() {
         .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
         // Registers the async generation system.
         .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
-        // Enables auto-save on chunk modification under ./worlds/{world_name}/chunks.
-        .add_plugins(PersistencePlugin::<DefaultVoxel>::with_world("world"))
+        // Enables auto-save on chunk modification under worlds/world/chunks.
+        .add_plugins(PersistencePlugin::<DefaultVoxel>::new())
         // Supply the generator implementation.
         .insert_resource(GeneratorResource::<DefaultVoxel> {
             generator: Arc::new(AsteroidGenerator::new(AsteroidConfig::default())),
@@ -767,8 +767,8 @@ max_radius = 40.0
 
 Every key is optional; the values above are the defaults. `WorldConfigPlugin`
 itself applies only `load_distance` and `unload_distance` (to `ChunkManager`).
-The other keys are data for the game: `world_name` names the folder under
-`./worlds/`, `build_asteroid_generator()` reads `[asteroids]` (its own `seed`, not the top-level one),
+The other keys are data for the game: `world_name` is recorded in the world
+manifest and is usually passed to `WorldStorage` to name the world's folder, `build_asteroid_generator()` reads `[asteroids]` (its own `seed`, not the top-level one),
 and `seed` and `spawn_position` are read by the game's own systems.
 
 Lighting and the sky are not configured here: insert `SceneLightingConfig`
@@ -778,12 +778,12 @@ are ignored.
 
 ### world.json
 
-`WorldManifestPlugin` writes `worlds/<name>/world.json` on the first start
-of a world, from `WorldConfig`, and never overwrites it.
-`WorldConfig::from_world_dir(name)` reads it back. The file is a read
+`WorldManifestPlugin` writes `world.json` in the world directory chosen by
+`WorldStorage` on the first start of a world, from `WorldConfig`, and never
+overwrites it. `WorldConfig::from_storage(&storage)` reads it back. The file is a read
 contract: it holds exactly `schema_version` (2), `world_name`, `seed`,
 `spawn_position`, `load_distance`, `unload_distance` and `asteroids`, and
-`from_world_dir` restores all of them, so a reopened world gets the
+`from_storage` restores all of them, so a reopened world gets the
 configuration it was created with. Game data (the voxel palette, items,
 drops, recipes) is not saved there; it lives in the registries. A
 version-1 file still reads, with the asteroid settings at their defaults.
@@ -791,7 +791,7 @@ version-1 file still reads, with the asteroid settings at their defaults.
 ```rust
 App::new()
     .add_plugins(WorldManifestPlugin)
-    .insert_resource(WorldConfig::from_world_dir("survival"));
+    .insert_resource(WorldConfig::from_storage(&WorldStorage::new("worlds", "survival")));
 ```
 
 `WorldConfig` is inserted as a Bevy resource after loading and can be read in any system:
@@ -1024,25 +1024,46 @@ App::new()
     .add_plugins(PersistencePlugin::<MyVoxel>::new());
 ```
 
+### Where a world is stored
+
+`WorldStorage` is the one place where a game chooses where its world is stored. Every plugin that reads or writes world files uses it:
+
+| File | Written by |
+|---|---|
+| `{root}/{world}/chunks/chunk_X_Y_Z.bin` | `PersistencePlugin<V>` |
+| `{root}/{world}/player_data.json` | `PlayerPlugin<V>` |
+| `{root}/{world}/settings.json` | `SettingsPlugin` |
+| `{root}/{world}/world.json` | `WorldManifestPlugin<V, I>` |
+
+The default is the root `worlds` and the world `world`, relative to the working directory. Insert the resource once while building the app, before or after the plugins; they initialize the default only when none is present:
+
+```rust
+App::new()
+    .add_plugins(PersistencePlugin::<DefaultVoxel>::new())
+    .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
+    // Chunks, player data and settings of "survival" go to /data/my_game/survival/.
+    .insert_resource(WorldStorage::new("/data/my_game", "survival"));
+```
+
+A launcher can point the root anywhere, and a test can use a temporary directory: `WorldStorage::new(temp_dir.path(), "test")`. `WorldStorage::disabled()` stores nothing: chunks are generated and never restored or saved, the player spawns at `PlayerConfig::spawn_position`, settings keep their configured values and no manifest is written.
+
+The plugins read the resource at startup. A `WorldStorage` inserted later by a game system is not seen by the startup loads.
+
 ### Overriding PersistenceConfig
 
-`PersistenceConfig` controls the save directory and whether auto-save is active. `PersistencePlugin` installs its defaults when it is added, so insert your override after the plugin:
+`PersistenceConfig` turns chunk persistence on and controls whether auto-save is active. `PersistencePlugin` installs its defaults when it is added, so insert your override after the plugin:
 
 ```rust
 use voxel_framework::world::PersistenceConfig;
 
 App::new()
     .add_plugins(PersistencePlugin::<DefaultVoxel>::new())
-    .insert_resource(PersistenceConfig {
-        save_dir: "./saves/chunks".to_string(),
-        auto_save: true,
-    });
+    .insert_resource(PersistenceConfig { auto_save: false });
 ```
 
 | Field | Default | Description |
 |---|---|---|
-| `save_dir` | `"./worlds/world/chunks"` | Directory for chunk binary files (created automatically) |
-| `auto_save` | `true` | Save chunks with unsaved changes, on `ChunkModified` and on unload |
+| `auto_save` | `true` | Save chunks with unsaved changes, on `ChunkModified` and on unload, to `WorldStorage::chunks_dir()` |
 
 On load, the generator pipeline's background task calls `try_load_chunk` first. If a saved file exists for a given coordinate it is restored and generation is skipped; no chunk file is read on the main thread. A restored chunk is not written back until it is edited again.
 
@@ -2016,7 +2037,7 @@ The group adds Bevy's task pools (terrain generation runs on the async compute p
 
 `HeadlessPlugins::without_generation()` adds `GenerationOffPlugin`, which keeps `GeneratorSystems` from running: requested chunks are neither generated nor restored from disk, and chunks the test spawns and registers in `ChunkManager` stay as they are. The generator plugins stay in the app, so the composition is the same.
 
-The group does not move saved data: `PlayerPlugin`, `PersistencePlugin` and `SettingsPlugin` still write under `worlds/<name>/`. In tests, insert `WorldDataDir` (after `PlayerPlugin`) and `PersistenceConfig` pointing at a temporary directory. The framework's `tests/headless.rs` runs a composition close to the `survival_terrain` example this way.
+The group does not move saved data: `PlayerPlugin`, `PersistencePlugin` and `SettingsPlugin` still write in the directory chosen by `WorldStorage` (`worlds/world/` by default). In tests, insert `WorldStorage::new(temp_dir.path(), "test")`, or `WorldStorage::disabled()` to write nothing. The framework's `tests/headless.rs` runs a composition close to the `survival_terrain` example this way.
 
 ## Test Automation
 
@@ -2076,17 +2097,18 @@ The Settings submenu edits four values: field of view (the camera's `Projection`
 ```rust
 App::new()
     .add_plugins(PauseMenuPlugin)
-    .add_plugins(SettingsPlugin::with_world("my_world"));
+    .add_plugins(SettingsPlugin)
+    .insert_resource(WorldStorage::new("worlds", "my_world"));
 ```
 
-- **At startup** it reads `worlds/my_world/settings.json` and writes the values to `PlayerConfig`, `WorldConfig`, `ChunkManager` and `SfxConfig`, each only if the resource exists. It runs in `SettingsSystems::Load`, after `world.toml` is loaded and before `spawn_player`, so the player spawns with the saved field of view and sensitivity.
+- **At startup** it reads `worlds/my_world/settings.json` (`WorldStorage::settings_file()`) and writes the values to `PlayerConfig`, `WorldConfig`, `ChunkManager` and `SfxConfig`, each only if the resource exists. It runs in `SettingsSystems::Load`, after `world.toml` is loaded and before `spawn_player`, so the player spawns with the saved field of view and sensitivity.
 - **On `SaveSettingsRequest`** it writes the current values to the file. Any system may write that message.
 - A missing or unreadable file changes nothing. Values outside the menu ranges are limited to them (50–120°, 0–1, 4–32 chunks, 10–100 %).
 - The render distance is the load distance rounded to whole chunks. The settings screen shows that value and the file stores the same one, odd counts included: the default 150 world units are 9 chunks. The arrows move to the next even count up or down (9 → 10 or 8, then by two). Nothing is snapped while the player does not press them.
 - A saved render distance equal to the configured load distance, in whole chunks, leaves both distances as they are: a `world.toml` with 150 world units and a saved `9` keep 150 and your unload distance. A different one sets the load distance to that many chunks and the unload distance to the load distance plus `RENDER_DISTANCE_UNLOAD_MARGIN` (32 world units), which is what the menu does.
-- Replace the `SettingsFile` resource to keep the file somewhere else.
+- The file follows `WorldStorage` (see "Where a world is stored"). With `WorldStorage::disabled()` nothing is read or written.
 
-For different rules, skip the plugin and use `PersistedSettings::load`, `apply`, `capture` and `save` from your own systems.
+For different rules, skip the plugin and use `PersistedSettings::load_from`, `apply`, `capture` and `save_to` from your own systems.
 
 ### Options defined by the game
 
@@ -2106,7 +2128,7 @@ fn apply_chamfer(
 
 App::new()
     .add_plugins(PauseMenuPlugin)
-    .add_plugins(SettingsPlugin::with_world("my_world"))
+    .add_plugins(SettingsPlugin)
     .register_setting(SettingDef::toggle("edge_chamfer", "Edge chamfer", true))
     .register_setting(SettingDef::stepper("ui_scale", "UI scale", 0.5, 2.0, 0.25, 1.0))
     .add_systems(Update, apply_chamfer);

@@ -3,8 +3,9 @@
 //! This module wires the low-level [`chunk::persistence`](crate::chunk::persistence) I/O into the Bevy
 //! game loop via two pieces:
 //!
-//! - [`PersistenceConfig`] — a [`Resource`] that controls where chunk files
-//!   live on disk and whether auto-save is enabled.
+//! - [`PersistenceConfig`] — a [`Resource`] that turns chunk persistence on
+//!   and controls whether auto-save is enabled. Chunk files live in
+//!   [`WorldStorage::chunks_dir`].
 //! - [`chunk_autosave_system`] — listens for [`ChunkModified`] messages and
 //!   saves the affected chunk to disk when [`PersistenceConfig::auto_save`] is
 //!   `true` and the chunk has unsaved changes.
@@ -20,56 +21,24 @@
 //! A chunk that is still dirty when it streams out is saved on unload by
 //! [`chunk_despawn_system`](crate::mesh::chunk_despawn_system).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 
 use crate::chunk::{Chunk, ChunkCoord, persistence as chunk_persistence};
 use crate::voxel::VoxelType;
-use crate::world::{ChunkManager, ChunkModified};
-
-// ─── WorldDataDir ─────────────────────────────────────────────────────────────
-
-/// Resource that holds the base data directory for the active world.
-///
-/// Set automatically by [`PersistencePlugin::with_world`] and
-/// [`PlayerPlugin::with_world`](crate::player::PlayerPlugin::with_world).  All world-specific files (chunks,
-/// `player_data.json`) are stored under this path:
-///
-/// ```text
-/// ./worlds/{world_name}/
-///   ├── chunks/
-///   │   └── chunk_X_Y_Z.bin
-///   └── player_data.json
-/// ```
-///
-/// The default value (`"./worlds/world"`) matches the default world name.
-#[derive(Resource, Clone, Debug)]
-pub struct WorldDataDir(pub String);
-
-impl Default for WorldDataDir {
-    fn default() -> Self {
-        Self("./worlds/world".to_string())
-    }
-}
-
-impl WorldDataDir {
-    /// Creates a `WorldDataDir` for the given world name.
-    pub fn for_world(world_name: &str) -> Self {
-        Self(format!("./worlds/{}", world_name))
-    }
-    /// Returns the directory path as a string slice.
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
+use crate::world::{ChunkManager, ChunkModified, WorldStorage};
 
 // ─── PersistenceConfig ────────────────────────────────────────────────────────
 
 /// Configuration resource that controls chunk persistence behaviour.
 ///
-/// Insert this resource before or after adding [`PersistencePlugin`] to
-/// override the defaults.
+/// While it is present, saved chunks are restored from
+/// [`WorldStorage::chunks_dir`] before the generator runs. Chunks are read
+/// and written there; with [`WorldStorage::disabled`] none is. The directory
+/// is created (with its parents) the first time a chunk is saved.
+///
+/// Insert it after adding [`PersistencePlugin`] to override the defaults.
 ///
 /// # Example
 ///
@@ -77,22 +46,10 @@ impl WorldDataDir {
 /// use bevy::prelude::*;
 /// use voxel_framework::world::PersistenceConfig;
 ///
-/// App::new()
-///     .insert_resource(PersistenceConfig {
-///         save_dir: "./saves/chunks".to_string(),
-///         auto_save: true,
-///     });
+/// App::new().insert_resource(PersistenceConfig { auto_save: false });
 /// ```
 #[derive(Resource, Debug, Clone)]
 pub struct PersistenceConfig {
-    /// Directory where chunk binary files are stored.
-    ///
-    /// The directory is created automatically (including all parent
-    /// directories) the first time a chunk is saved.
-    ///
-    /// Default: `"./worlds/world/chunks"`.
-    pub save_dir: String,
-
     /// When `true`, chunks with unsaved changes are written to disk: on the
     /// [`ChunkModified`] message that follows an edit, and when the chunk is
     /// unloaded. Unmodified chunks are never written.
@@ -103,10 +60,7 @@ pub struct PersistenceConfig {
 
 impl Default for PersistenceConfig {
     fn default() -> Self {
-        Self {
-            save_dir: "./worlds/world/chunks".to_string(),
-            auto_save: true,
-        }
+        Self { auto_save: true }
     }
 }
 
@@ -114,7 +68,8 @@ impl Default for PersistenceConfig {
 
 /// Attempts to load a chunk from disk.
 ///
-/// Constructs the expected file path from `save_dir` and `coord`, then tries
+/// Constructs the expected file path from `save_dir` (usually
+/// [`WorldStorage::chunks_dir`]) and `coord`, then tries
 /// to read and deserialise it via [`load_chunk`](crate::chunk::persistence::load_chunk).
 ///
 /// Returns `Some(chunk)` on success, `None` if the file does not exist or
@@ -123,15 +78,33 @@ impl Default for PersistenceConfig {
 ///
 /// Does blocking file I/O. The generator pipeline calls it from a background
 /// task.
-pub fn try_load_chunk<V: VoxelType>(coord: ChunkCoord, save_dir: &str) -> Option<Chunk<V>> {
-    let mut chunk = chunk_persistence::load_chunk::<V>(chunk_path(coord, save_dir)).ok()?;
+pub fn try_load_chunk<V: VoxelType>(
+    coord: ChunkCoord,
+    save_dir: impl AsRef<Path>,
+) -> Option<Chunk<V>> {
+    let mut chunk =
+        chunk_persistence::load_chunk::<V>(chunk_path(coord, save_dir.as_ref())).ok()?;
     chunk.mark_clean();
     Some(chunk)
 }
 
-fn chunk_path(coord: ChunkCoord, save_dir: &str) -> PathBuf {
-    let filename = chunk_persistence::chunk_filename(coord);
-    [save_dir, &filename].iter().collect()
+fn chunk_path(coord: ChunkCoord, save_dir: &Path) -> PathBuf {
+    save_dir.join(chunk_persistence::chunk_filename(coord))
+}
+
+/// The directory chunks are restored from and saved to, or `None` when chunk
+/// persistence is off: no [`PersistenceConfig`], or a disabled
+/// [`WorldStorage`]. Without a `WorldStorage` resource the default storage is
+/// used.
+pub(crate) fn chunk_dir(
+    config: Option<&PersistenceConfig>,
+    storage: Option<&WorldStorage>,
+) -> Option<PathBuf> {
+    config?;
+    match storage {
+        Some(storage) => storage.chunks_dir(),
+        None => WorldStorage::default().chunks_dir(),
+    }
 }
 
 /// Writes `chunk` to its file under `save_dir`, creating the directory first.
@@ -141,7 +114,7 @@ fn chunk_path(coord: ChunkCoord, save_dir: &str) -> PathBuf {
 pub(crate) fn save_chunk_to_dir<V: VoxelType>(
     chunk: &Chunk<V>,
     coord: ChunkCoord,
-    save_dir: &str,
+    save_dir: &Path,
     context: &str,
 ) -> bool {
     let path = chunk_path(coord, save_dir);
@@ -172,6 +145,9 @@ pub(crate) fn save_chunk_to_dir<V: VoxelType>(
 
 /// Saves modified chunks to disk when [`PersistenceConfig::auto_save`] is enabled.
 ///
+/// Chunks are written to [`WorldStorage::chunks_dir`]. With a disabled
+/// storage nothing is written and modified chunks stay dirty.
+///
 /// For each [`ChunkModified`] message this system:
 /// 1. Resolves the chunk entity from [`ChunkManager`].
 /// 2. Skips the chunk unless it has unsaved changes ([`Chunk::is_dirty`]).
@@ -187,12 +163,16 @@ pub(crate) fn save_chunk_to_dir<V: VoxelType>(
 pub fn chunk_autosave_system<V: VoxelType>(
     mut modified_reader: MessageReader<ChunkModified>,
     config: Res<PersistenceConfig>,
+    storage: Option<Res<WorldStorage>>,
     manager: Res<ChunkManager>,
     mut chunks: Query<&mut Chunk<V>>,
 ) {
     if !config.auto_save {
         return;
     }
+    let Some(save_dir) = chunk_dir(Some(&config), storage.as_deref()) else {
+        return;
+    };
 
     for &ChunkModified(coord) in modified_reader.read() {
         let Some(entity) = manager.get_entity(coord) else {
@@ -207,7 +187,7 @@ pub fn chunk_autosave_system<V: VoxelType>(
             continue;
         }
 
-        if save_chunk_to_dir(&*chunk, coord, &config.save_dir, "") {
+        if save_chunk_to_dir(&*chunk, coord, &save_dir, "") {
             // Clearing the flag is bookkeeping, not a data change.
             chunk.bypass_change_detection().mark_clean();
         }
@@ -217,6 +197,11 @@ pub fn chunk_autosave_system<V: VoxelType>(
 // ─── PersistencePlugin ────────────────────────────────────────────────────────
 
 /// Plugin that registers [`PersistenceConfig`] and the auto-save system.
+///
+/// Chunks are stored in [`WorldStorage::chunks_dir`]
+/// (`worlds/world/chunks` by default). The plugin initializes the default
+/// [`WorldStorage`] when the game inserted none; insert one before or after
+/// the plugin to choose the world.
 ///
 /// The plugin is generic over the voxel type `V` so it can operate on any
 /// [`Chunk<V>`] component.
@@ -231,42 +216,22 @@ pub fn chunk_autosave_system<V: VoxelType>(
 ///
 /// ```rust,no_run
 /// use bevy::prelude::*;
-/// use voxel_framework::world::{PersistenceConfig, PersistencePlugin};
+/// use voxel_framework::world::{PersistencePlugin, WorldStorage};
 /// use voxel_framework::voxel::DefaultVoxel;
 ///
 /// App::new()
-///     .add_plugins(PersistencePlugin::<DefaultVoxel>::new());
+///     .add_plugins(PersistencePlugin::<DefaultVoxel>::new())
+///     .insert_resource(WorldStorage::new("worlds", "survival"));
 /// ```
 pub struct PersistencePlugin<V: VoxelType> {
     _marker: std::marker::PhantomData<V>,
-    world_name: String,
 }
 
 impl<V: VoxelType> PersistencePlugin<V> {
-    /// Creates a `PersistencePlugin` using the default world name (`"world"`).
+    /// Creates a `PersistencePlugin`. The world is chosen by [`WorldStorage`].
     pub fn new() -> Self {
         Self {
             _marker: std::marker::PhantomData,
-            world_name: String::new(),
-        }
-    }
-
-    /// Creates a `PersistencePlugin` that saves chunks under
-    /// `./worlds/{world_name}/chunks/`.
-    ///
-    /// # Example
-    ///
-    /// ```rust,no_run
-    /// use bevy::prelude::*;
-    /// use voxel_framework::world::PersistencePlugin;
-    /// use voxel_framework::voxel::DefaultVoxel;
-    ///
-    /// App::new().add_plugins(PersistencePlugin::<DefaultVoxel>::with_world("survival"));
-    /// ```
-    pub fn with_world(world_name: impl Into<String>) -> Self {
-        Self {
-            _marker: std::marker::PhantomData,
-            world_name: world_name.into(),
         }
     }
 }
@@ -279,16 +244,8 @@ impl<V: VoxelType> Default for PersistencePlugin<V> {
 
 impl<V: VoxelType> Plugin for PersistencePlugin<V> {
     fn build(&self, app: &mut App) {
-        let name = if self.world_name.is_empty() {
-            "world"
-        } else {
-            &self.world_name
-        };
-        let save_dir = format!("./worlds/{}/chunks", name);
-        app.insert_resource(PersistenceConfig {
-            save_dir,
-            auto_save: true,
-        });
+        app.init_resource::<WorldStorage>();
+        app.insert_resource(PersistenceConfig::default());
         app.add_systems(Update, chunk_autosave_system::<V>);
     }
 }
@@ -306,15 +263,18 @@ mod tests {
         chunk
     }
 
+    /// The chunk directory of the world `w` stored under `root`.
+    fn chunks_of(root: &std::path::Path) -> std::path::PathBuf {
+        root.join("w").join("chunks")
+    }
+
     /// App with only the autosave system, one loaded chunk at `coord`, and
-    /// chunk files written under `save_dir`.
-    fn autosave_app(coord: IVec3, save_dir: &std::path::Path, auto_save: bool) -> App {
+    /// the world `w` stored under `root`.
+    fn autosave_app(coord: IVec3, root: &std::path::Path, auto_save: bool) -> App {
         let mut app = App::new();
         app.add_message::<ChunkModified>();
-        app.insert_resource(PersistenceConfig {
-            save_dir: save_dir.to_string_lossy().into_owned(),
-            auto_save,
-        });
+        app.insert_resource(PersistenceConfig { auto_save });
+        app.insert_resource(WorldStorage::new(root, "w"));
         let entity = app.world_mut().spawn(chunk_with_marker()).id();
         let mut manager = ChunkManager::default();
         manager.register(coord, entity);
@@ -326,7 +286,7 @@ mod tests {
     #[test]
     fn try_load_chunk_returns_none_when_file_is_missing() {
         let dir = tempfile::tempdir().unwrap();
-        let loaded = try_load_chunk::<DefaultVoxel>(IVec3::ZERO, dir.path().to_str().unwrap());
+        let loaded = try_load_chunk::<DefaultVoxel>(IVec3::ZERO, dir.path());
         assert!(loaded.is_none());
     }
 
@@ -336,8 +296,8 @@ mod tests {
         let coord = IVec3::new(-3, 0, 12);
         save_chunk(&chunk_with_marker(), dir.path().join(chunk_filename(coord))).unwrap();
 
-        let loaded = try_load_chunk::<DefaultVoxel>(coord, dir.path().to_str().unwrap())
-            .expect("saved chunk should load");
+        let loaded =
+            try_load_chunk::<DefaultVoxel>(coord, dir.path()).expect("saved chunk should load");
         assert_eq!(loaded.get(3, 4, 5), DefaultVoxel::IronOre);
         assert_eq!(loaded.get_state(3, 4, 5), 7);
     }
@@ -345,14 +305,14 @@ mod tests {
     #[test]
     fn autosave_writes_modified_chunk_and_creates_missing_dirs() {
         let dir = tempfile::tempdir().unwrap();
-        let save_dir = dir.path().join("nested").join("chunks");
+        let root = dir.path().join("nested");
         let coord = IVec3::new(1, -2, 3);
-        let mut app = autosave_app(coord, &save_dir, true);
+        let mut app = autosave_app(coord, &root, true);
 
         app.world_mut().write_message(ChunkModified(coord));
         app.update();
 
-        let loaded = try_load_chunk::<DefaultVoxel>(coord, save_dir.to_str().unwrap())
+        let loaded = try_load_chunk::<DefaultVoxel>(coord, chunks_of(&root))
             .expect("autosave should have written the chunk");
         assert_eq!(loaded.get(3, 4, 5), DefaultVoxel::IronOre);
         assert_eq!(loaded.get_state(3, 4, 5), 7);
@@ -366,7 +326,11 @@ mod tests {
         app.world_mut().write_message(ChunkModified(IVec3::ZERO));
         app.update();
 
-        assert!(!dir.path().join(chunk_filename(IVec3::ZERO)).exists());
+        assert!(
+            !chunks_of(dir.path())
+                .join(chunk_filename(IVec3::ZERO))
+                .exists()
+        );
     }
 
     #[test]
@@ -378,7 +342,11 @@ mod tests {
         app.world_mut().write_message(ChunkModified(unloaded));
         app.update();
 
-        assert!(!dir.path().join(chunk_filename(unloaded)).exists());
+        assert!(
+            !chunks_of(dir.path())
+                .join(chunk_filename(unloaded))
+                .exists()
+        );
     }
 
     fn chunk_at(app: &App, coord: IVec3) -> &Chunk<DefaultVoxel> {
@@ -411,8 +379,7 @@ mod tests {
         )
         .unwrap();
 
-        let loaded =
-            try_load_chunk::<DefaultVoxel>(IVec3::ZERO, dir.path().to_str().unwrap()).unwrap();
+        let loaded = try_load_chunk::<DefaultVoxel>(IVec3::ZERO, dir.path()).unwrap();
 
         assert!(!loaded.is_dirty(), "a restored chunk matches its file");
     }
@@ -427,13 +394,17 @@ mod tests {
         app.world_mut().write_message(ChunkModified(IVec3::ZERO));
         app.update();
 
-        assert!(!dir.path().join(chunk_filename(IVec3::ZERO)).exists());
+        assert!(
+            !chunks_of(dir.path())
+                .join(chunk_filename(IVec3::ZERO))
+                .exists()
+        );
     }
 
     #[test]
     fn autosave_marks_the_chunk_clean_and_does_not_write_it_again() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join(chunk_filename(IVec3::ZERO));
+        let file = chunks_of(dir.path()).join(chunk_filename(IVec3::ZERO));
         let mut app = autosave_app(IVec3::ZERO, dir.path(), true);
 
         app.world_mut().write_message(ChunkModified(IVec3::ZERO));
@@ -465,24 +436,38 @@ mod tests {
     }
 
     #[test]
-    fn plugin_save_dir_follows_world_name() {
-        let mut app = App::new();
-        app.add_plugins(PersistencePlugin::<DefaultVoxel>::with_world("survival"));
-        let config = app.world().resource::<PersistenceConfig>();
-        assert_eq!(config.save_dir, "./worlds/survival/chunks");
-        assert!(config.auto_save);
+    fn autosave_without_storage_writes_nothing_and_keeps_the_chunk_dirty() {
+        let mut app = autosave_app(IVec3::ZERO, std::path::Path::new("unused"), true);
+        app.insert_resource(WorldStorage::disabled());
 
-        let mut app = App::new();
-        app.add_plugins(PersistencePlugin::<DefaultVoxel>::new());
-        assert_eq!(
-            app.world().resource::<PersistenceConfig>().save_dir,
-            PersistenceConfig::default().save_dir
-        );
+        app.world_mut().write_message(ChunkModified(IVec3::ZERO));
+        app.update();
+
+        assert!(chunk_at(&app, IVec3::ZERO).is_dirty());
+        assert!(!std::path::Path::new("unused").exists());
     }
 
     #[test]
-    fn world_data_dir_for_world() {
-        assert_eq!(WorldDataDir::for_world("alpha").as_str(), "./worlds/alpha");
-        assert_eq!(WorldDataDir::default().as_str(), "./worlds/world");
+    fn the_plugin_keeps_a_storage_inserted_before_it() {
+        let mut app = App::new();
+        app.insert_resource(WorldStorage::new("saves", "survival"));
+        app.add_plugins(PersistencePlugin::<DefaultVoxel>::new());
+
+        assert_eq!(
+            app.world().resource::<WorldStorage>(),
+            &WorldStorage::new("saves", "survival")
+        );
+        assert!(app.world().resource::<PersistenceConfig>().auto_save);
+    }
+
+    #[test]
+    fn the_plugin_initializes_the_default_storage() {
+        let mut app = App::new();
+        app.add_plugins(PersistencePlugin::<DefaultVoxel>::new());
+
+        assert_eq!(
+            app.world().resource::<WorldStorage>(),
+            &WorldStorage::default()
+        );
     }
 }

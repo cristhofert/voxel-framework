@@ -63,9 +63,10 @@
       .add_plugins(DefaultPlugins)                              // ← (1)
       .add_plugins(VoxelPlugin::<DefaultVoxel>::new())          // ← (2)
       .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())      // ← (3)
-      .add_plugins(PersistencePlugin::<DefaultVoxel>::with_world(...)) // ← (4)
+      .add_plugins(PersistencePlugin::<DefaultVoxel>::new())    // ← (4)
       .add_plugins(PauseMenuPlugin)                             // ← (5)
-      .add_plugins(PlayerPlugin::<DefaultVoxel>::with_world(...))      // ← (6)
+      .add_plugins(PlayerPlugin::<DefaultVoxel>::new())         // ← (6)
+      .insert_resource(WorldStorage::new("worlds", name))       // ← (7)
 
   (1) DefaultPlugins — Bevy's full bundle: window, input, renderer, assets, audio, etc.
 
@@ -77,7 +78,7 @@
   ChunkManager. Without this plugin, chunks would come up empty.
 
   (4) PersistencePlugin::<DefaultVoxel> — saves modified chunks to disk and restores them. Terrain you never edit is not saved.
-  with_world("basic_world") uses that folder as the save directory.
+  The chunks go to the chunks/ folder of the world chosen by (7).
 
   (5) PauseMenuPlugin — the pause menu (Escape). It registers the PauseMenuState that drives
   gameplay_active on the player. Together with PlayerPlugin, Escape opens the menu, a click in the
@@ -85,6 +86,10 @@
 
   (6) PlayerPlugin::<DefaultVoxel> — the full player: camera, movement, collision, cursor capture,
   sprint/crouch, footsteps.
+
+  (7) WorldStorage — the one place where the world's files are stored: worlds/basic_world/ holds
+  the chunks, player_data.json, settings.json and world.json. WorldStorage::new("/some/dir", name)
+  stores them elsewhere; WorldStorage::disabled() stores nothing.
 
   SfxConfig (lines 55–77)
 

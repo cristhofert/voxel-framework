@@ -7,7 +7,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bevy::prelude::*;
 use voxel_framework::prelude::*;
-use voxel_framework::world::WorldDataDir;
 
 /// A generator that counts its calls and fills nothing.
 struct CountingGenerator(Arc<AtomicUsize>);
@@ -21,7 +20,6 @@ impl ChunkGenerator<DefaultVoxel> for CountingGenerator {
 /// The composition a game would run on the desktop, minus `DefaultPlugins`.
 /// Data is written under `dir`, never under the working directory.
 fn game(app: &mut App, dir: &std::path::Path, calls: Arc<AtomicUsize>) {
-    let world_dir = dir.join("world").to_string_lossy().into_owned();
     app.insert_resource(ChunkManager::new(1.0, 2.0))
         .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
         .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
@@ -53,8 +51,7 @@ fn game(app: &mut App, dir: &std::path::Path, calls: Arc<AtomicUsize>) {
     #[cfg(feature = "mobs")]
     app.add_plugins(MobPlugin::<DefaultVoxel>::new())
         .add_plugins(MobSpawnerPlugin::<DefaultVoxel>::new());
-    // Inserted after `PlayerPlugin`, which inserts its own.
-    app.insert_resource(WorldDataDir(world_dir));
+    app.insert_resource(WorldStorage::new(dir, "world"));
 }
 
 fn run_until(app: &mut App, frames: usize, done: impl Fn(&App) -> bool) -> bool {

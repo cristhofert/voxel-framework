@@ -295,7 +295,7 @@ flowchart TD
     LoadRequest["ChunkLoadRequest"]
     Generator["chunk_request_system<V>"]
     Task["background load task"]
-    Disk["./worlds/{world}/chunks/chunk_X_Y_Z.bin"]
+    Disk["{root}/{world}/chunks/chunk_X_Y_Z.bin (WorldStorage)"]
 
     Modified --> Autosave
     Autosave -->|"if Chunk::is_dirty"| Disk
@@ -316,6 +316,10 @@ clean. The generator pipeline's background task checks disk first when
 `PersistenceConfig` exists; if no saved chunk is found, it falls back to the
 configured `ChunkGenerator<V>`. Without a generator the saved chunk is read
 directly by `chunk_request_system<V>`.
+
+The directory comes from the `WorldStorage` resource (`worlds/world` by
+default), which also places `player_data.json`, `settings.json` and
+`world.json`. With `WorldStorage::disabled()` no chunk is read or written.
 
 The chunk binary format is palette-byte based. `VoxelType::to_byte` and
 `VoxelType::from_byte` therefore form a save compatibility contract.

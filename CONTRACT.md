@@ -20,7 +20,7 @@ toward a rule updates its status here in the same pull request.
 
 Games built on the framework are structurally alike: block worlds of 16³
 chunks, a first-person player, a small fixed hotbar, one-voxel mining and
-placement, saves under `worlds/<name>/`. They differ in content, visuals and
+placement, saves under one world directory (`worlds/<name>/` by default). They differ in content, visuals and
 rules.
 
 - A game changes **content** (voxel and item types, blocks, items, drops,
@@ -117,13 +117,14 @@ the drops of a broken voxel and the voxel an item places. **Holds.**
 
 ## 8. Persistence
 
-- Everything a world saves lives under `worlds/<name>/`: modified chunks,
-  player data, settings, the world manifest. **Holds.** Choosing the root
-  directory, and running without saving, is **Pending (#196)**.
+- Everything a world saves lives in one directory, `<root>/<name>/`
+  (`worlds/<name>/` by default): modified chunks, player data, settings, the
+  world manifest. `WorldStorage` is the one place that chooses the root and
+  the name, or that nothing is saved. **Holds.**
 - `world.json` is a read contract: it holds the world's identity
   (`schema_version`, `world_name`, `seed`, `spawn_position`,
   `load_distance`, `unload_distance`, `asteroids`), and
-  `WorldConfig::from_world_dir` restores every one of those values. Game
+  `WorldConfig::from_storage` restores every one of those values. Game
   data (palette, items, drops, recipes) is not saved there: it lives in the
   registries. A field is added or removed only with a new
   `schema_version`. **Holds** (#185).
@@ -158,7 +159,7 @@ the drops of a broken voxel and the voxel an item places. **Holds.**
 - Define genre presets: classes, health or mana bars, poison, game modes.
   **Holds.**
 - Read configuration from anywhere but `world.toml` in the working directory
-  and `worlds/<name>/`. **Holds.**
+  and the world directory chosen by `WorldStorage`. **Holds.**
 - Turn on test automation by itself. **Holds.**
 
 ## 12. Versioning

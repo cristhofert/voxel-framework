@@ -1,4 +1,5 @@
-//! Persistent user settings saved to `worlds/{world_name}/settings.json`.
+//! Persistent user settings saved to the `settings.json` of a world
+//! ([`WorldStorage::settings_file`]).
 //!
 //! [`PersistedSettings`] holds the four in-game slider values (FOV, SFX
 //! volume, render distance, mouse sensitivity).
@@ -13,6 +14,9 @@
 //!
 //! ```rust,no_run
 //! use voxel_framework::settings::PersistedSettings;
+//! use voxel_framework::world::WorldStorage;
+//!
+//! let file = WorldStorage::new("worlds", "my_world").settings_file().unwrap();
 //!
 //! // Save
 //! let settings = PersistedSettings {
@@ -21,10 +25,10 @@
 //!     render_distance_chunks: 10,
 //!     sensitivity_pct: 100,
 //! };
-//! settings.save("my_world");
+//! settings.save_to(&file);
 //!
 //! // Load
-//! if let Some(saved) = PersistedSettings::load("my_world") {
+//! if let Some(saved) = PersistedSettings::load_from(&file) {
 //!     println!("Loaded FOV: {}", saved.fov_degrees);
 //! }
 //! ```
@@ -32,7 +36,7 @@
 mod custom;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -40,7 +44,7 @@ use serde::{Deserialize, Serialize};
 use crate::audio::SfxConfig;
 use crate::player::PlayerConfig;
 use crate::ui::SaveSettingsRequest;
-use crate::world::{ChunkManager, WorldConfig};
+use crate::world::{ChunkManager, WorldConfig, WorldStorage};
 
 pub use custom::{
     CustomSettings, RegisterSettingExt, SettingChanged, SettingDef, SettingKind, SettingValue,
@@ -61,7 +65,8 @@ pub(crate) fn render_distance_chunks(load_distance: f32) -> u32 {
     ((load_distance / RENDER_DISTANCE_STEP).round() as i64).clamp(4, 32) as u32
 }
 
-/// User-adjustable settings persisted to `worlds/{world_name}/settings.json`.
+/// User-adjustable settings persisted to the settings file of a world
+/// ([`WorldStorage::settings_file`]).
 ///
 /// All four fields map directly to the in-game sliders exposed by
 /// [`crate::ui::PauseMenuPlugin`]:
@@ -91,26 +96,11 @@ pub struct PersistedSettings {
 }
 
 impl PersistedSettings {
-    /// Saves these settings to `worlds/{world_name}/settings.json`.
+    /// Saves these settings to the file at `path`, usually
+    /// [`WorldStorage::settings_file`].
     ///
-    /// Creates the directory if it does not exist. Silently ignores I/O errors
-    /// so that a read-only filesystem does not crash the game.
-    pub fn save(&self, world_name: &str) {
-        self.save_to(&settings_path(world_name));
-    }
-
-    /// Loads settings from `worlds/{world_name}/settings.json`.
-    ///
-    /// Returns `None` if the file does not exist or cannot be parsed (e.g. on
-    /// the first run before any settings have been saved).
-    pub fn load(world_name: &str) -> Option<Self> {
-        Self::load_from(&settings_path(world_name))
-    }
-
-    /// Saves these settings to the file at `path`.
-    ///
-    /// Creates the parent directory if it does not exist. Silently ignores
-    /// I/O errors, like [`save`](Self::save).
+    /// Creates the parent directory if it does not exist. Silently ignores I/O
+    /// errors so that a read-only filesystem does not crash the game.
     pub fn save_to(&self, path: &Path) {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -122,7 +112,8 @@ impl PersistedSettings {
 
     /// Loads settings from the file at `path`.
     ///
-    /// Returns `None` if the file does not exist or cannot be parsed.
+    /// Returns `None` if the file does not exist or cannot be parsed (e.g. on
+    /// the first run before any settings have been saved).
     pub fn load_from(path: &Path) -> Option<Self> {
         let data = std::fs::read_to_string(path).ok()?;
         serde_json::from_str(&data).ok()
@@ -262,32 +253,7 @@ fn save_with_custom(
     }
 }
 
-fn settings_path(world_name: &str) -> PathBuf {
-    PathBuf::from(format!("worlds/{world_name}/settings.json"))
-}
-
 // ─── SettingsPlugin ───────────────────────────────────────────────────────────
-
-/// The file [`SettingsPlugin`] reads at startup and writes on
-/// [`SaveSettingsRequest`].
-///
-/// [`SettingsPlugin::with_world`] inserts it as
-/// `worlds/{world_name}/settings.json`. Replace the resource to keep the file
-/// somewhere else.
-#[derive(Resource, Debug, Clone, PartialEq, Eq)]
-pub struct SettingsFile {
-    /// Path of the settings file.
-    pub path: PathBuf,
-}
-
-impl SettingsFile {
-    /// The settings file of a world: `worlds/{world_name}/settings.json`.
-    pub fn for_world(world_name: &str) -> Self {
-        Self {
-            path: settings_path(world_name),
-        }
-    }
-}
 
 /// System sets of [`SettingsPlugin`].
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -306,7 +272,12 @@ pub enum SettingsSystems {
 /// The settings menu of [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin) edits
 /// four values and writes [`SaveSettingsRequest`] when the player leaves it.
 /// This plugin is the other half: it applies the saved file at startup and
-/// writes the file on that request. The game only names the world.
+/// writes the file on that request.
+///
+/// The file is [`WorldStorage::settings_file`]: `worlds/world/settings.json`
+/// by default. The plugin initializes the default [`WorldStorage`] when the
+/// game inserted none. With [`WorldStorage::disabled`] no file is read or
+/// written: the configured values stay and a request writes nothing.
 ///
 /// ```rust,no_run
 /// use bevy::prelude::*;
@@ -314,7 +285,8 @@ pub enum SettingsSystems {
 ///
 /// App::new()
 ///     .add_plugins(PauseMenuPlugin)
-///     .add_plugins(SettingsPlugin::with_world("my_world"));
+///     .add_plugins(SettingsPlugin)
+///     .insert_resource(WorldStorage::new("worlds", "my_world"));
 /// ```
 ///
 /// # At startup
@@ -344,22 +316,12 @@ pub enum SettingsSystems {
 ///
 /// The plugin is opt-in and no bundle adds it. It does not add the pause
 /// menu, and it works without it.
-pub struct SettingsPlugin {
-    world_name: String,
-}
-
-impl SettingsPlugin {
-    /// Settings stored in `worlds/{world_name}/settings.json`.
-    pub fn with_world(world_name: impl Into<String>) -> Self {
-        Self {
-            world_name: world_name.into(),
-        }
-    }
-}
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SettingsPlugin;
 
 impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(SettingsFile::for_world(&self.world_name));
+        app.init_resource::<WorldStorage>();
         // The pause menu registers it too; this plugin must run without it.
         app.add_message::<SaveSettingsRequest>();
         app.add_systems(
@@ -377,7 +339,7 @@ impl Plugin for SettingsPlugin {
 ///
 /// Added by [`SettingsPlugin`] in `Startup`, in [`SettingsSystems::Load`].
 pub fn load_settings_system(
-    file: Res<SettingsFile>,
+    storage: Res<WorldStorage>,
     mut player: Option<ResMut<PlayerConfig>>,
     mut world: Option<ResMut<WorldConfig>>,
     mut manager: Option<ResMut<ChunkManager>>,
@@ -385,7 +347,10 @@ pub fn load_settings_system(
     custom: Option<ResMut<CustomSettings>>,
     changes: Option<ResMut<Messages<SettingChanged>>>,
 ) {
-    if let Some(saved) = PersistedSettings::load_from(&file.path) {
+    let Some(file) = storage.settings_file() else {
+        return;
+    };
+    if let Some(saved) = PersistedSettings::load_from(&file) {
         saved.apply(
             player.as_deref_mut(),
             world.as_deref_mut(),
@@ -395,7 +360,7 @@ pub fn load_settings_system(
     }
 
     // Game-defined options: a missing file leaves them as they are.
-    let (Some(mut custom), Some(saved)) = (custom, load_custom_values(&file.path)) else {
+    let (Some(mut custom), Some(saved)) = (custom, load_custom_values(&file)) else {
         return;
     };
     let changed = custom.bypass_change_detection().apply_saved(&saved);
@@ -416,7 +381,7 @@ pub fn load_settings_system(
 /// Several requests in one frame write the file once.
 pub fn save_settings_system(
     mut requests: MessageReader<SaveSettingsRequest>,
-    file: Res<SettingsFile>,
+    storage: Res<WorldStorage>,
     player: Option<Res<PlayerConfig>>,
     world: Option<Res<WorldConfig>>,
     sfx: Option<Res<SfxConfig>>,
@@ -425,16 +390,20 @@ pub fn save_settings_system(
     if requests.read().count() == 0 {
         return;
     }
+    let Some(file) = storage.settings_file() else {
+        return;
+    };
     save_with_custom(
         &PersistedSettings::capture(player.as_deref(), world.as_deref(), sfx.as_deref()),
         custom.as_deref().map(CustomSettings::values),
-        &file.path,
+        &file,
     );
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     fn saved() -> PersistedSettings {
         PersistedSettings {
@@ -445,34 +414,66 @@ mod tests {
         }
     }
 
-    /// App with the four resources at their defaults and the plugin pointed
-    /// at a file inside `dir`.
-    fn settings_app(dir: &Path) -> App {
+    /// The settings file of the world `w` stored under `root`; its
+    /// directory is created.
+    fn file_in(root: &Path) -> PathBuf {
+        let dir = root.join("w");
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("settings.json")
+    }
+
+    /// App with the four resources at their defaults and the world `w`
+    /// stored under `root`.
+    fn settings_app(root: &Path) -> App {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .init_resource::<PlayerConfig>()
             .init_resource::<WorldConfig>()
             .init_resource::<ChunkManager>()
             .init_resource::<SfxConfig>()
-            .add_plugins(SettingsPlugin::with_world("unused"))
-            .insert_resource(SettingsFile {
-                path: dir.join("settings.json"),
-            });
+            .add_plugins(SettingsPlugin)
+            .insert_resource(WorldStorage::new(root, "w"));
         app
     }
 
     #[test]
-    fn the_file_of_a_world_is_inside_its_world_directory() {
-        assert_eq!(
-            SettingsFile::for_world("alpha").path,
-            PathBuf::from("worlds/alpha/settings.json")
+    fn settings_are_saved_in_the_world_directory_of_the_storage() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = settings_app(dir.path());
+        app.update();
+
+        app.world_mut().write_message(SaveSettingsRequest);
+        app.update();
+
+        assert!(file_in(dir.path()).is_file());
+    }
+
+    #[test]
+    fn without_storage_no_file_is_read_or_written() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<PlayerConfig>()
+            .insert_resource(WorldStorage::disabled())
+            .add_plugins(SettingsPlugin);
+        app.world_mut().resource_mut::<PlayerConfig>().fov_degrees = 101.0;
+
+        app.update();
+        app.world_mut().write_message(SaveSettingsRequest);
+        app.update();
+
+        assert_eq!(app.world().resource::<PlayerConfig>().fov_degrees, 101.0);
+        assert!(
+            app.world()
+                .resource::<WorldStorage>()
+                .settings_file()
+                .is_none()
         );
     }
 
     #[test]
     fn a_saved_file_is_applied_at_startup() {
         let dir = tempfile::tempdir().unwrap();
-        saved().save_to(&dir.path().join("settings.json"));
+        saved().save_to(&file_in(dir.path()));
         let mut app = settings_app(dir.path());
 
         app.update();
@@ -507,7 +508,7 @@ mod tests {
     #[test]
     fn an_unreadable_file_leaves_the_configuration_untouched() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("settings.json"), b"{ not json").unwrap();
+        std::fs::write(file_in(dir.path()), b"{ not json").unwrap();
         let mut app = settings_app(dir.path());
 
         app.update();
@@ -617,7 +618,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut app = settings_app(dir.path());
         app.update();
-        assert!(!dir.path().join("settings.json").exists());
+        assert!(!file_in(dir.path()).exists());
 
         {
             let world = app.world_mut();
@@ -629,7 +630,7 @@ mod tests {
         }
         app.update();
 
-        let written = PersistedSettings::load_from(&dir.path().join("settings.json")).unwrap();
+        let written = PersistedSettings::load_from(&file_in(dir.path())).unwrap();
         assert_eq!(written.fov_degrees, 85.0);
         assert_eq!(written.sfx_volume, 0.7);
         assert_eq!(written.render_distance_chunks, 20);
@@ -643,7 +644,7 @@ mod tests {
         first.update();
         first.world_mut().write_message(SaveSettingsRequest);
         first.update();
-        let written = PersistedSettings::load_from(&dir.path().join("settings.json")).unwrap();
+        let written = PersistedSettings::load_from(&file_in(dir.path())).unwrap();
         assert_eq!(
             written.render_distance_chunks, 9,
             "150 units are saved as 9 chunks"
@@ -680,13 +681,11 @@ mod tests {
     #[test]
     fn the_plugin_runs_without_the_pause_menu_and_without_the_resources() {
         let dir = tempfile::tempdir().unwrap();
-        saved().save_to(&dir.path().join("settings.json"));
+        saved().save_to(&file_in(dir.path()));
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
-            .add_plugins(SettingsPlugin::with_world("unused"))
-            .insert_resource(SettingsFile {
-                path: dir.path().join("settings.json"),
-            });
+            .add_plugins(SettingsPlugin)
+            .insert_resource(WorldStorage::new(dir.path(), "w"));
 
         app.update();
         app.world_mut().write_message(SaveSettingsRequest);
@@ -711,7 +710,7 @@ mod tests {
     #[test]
     fn game_defined_options_are_saved_with_the_built_in_ones() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.json");
+        let path = file_in(dir.path());
         let mut app = settings_app(dir.path());
         chamfer_and_scale(&mut app);
         app.update();
@@ -756,7 +755,7 @@ mod tests {
     #[test]
     fn a_file_without_game_defined_options_leaves_them_at_their_defaults() {
         let dir = tempfile::tempdir().unwrap();
-        saved().save_to(&dir.path().join("settings.json"));
+        saved().save_to(&file_in(dir.path()));
         let mut app = settings_app(dir.path());
         chamfer_and_scale(&mut app);
 
@@ -774,7 +773,7 @@ mod tests {
     fn saved_values_that_cannot_be_used_fall_back_to_the_defaults() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
-            dir.path().join("settings.json"),
+            file_in(dir.path()),
             r#"{
                 "fov_degrees": 75.0, "sfx_volume": 0.4,
                 "render_distance_chunks": 12, "sensitivity_pct": 60,
@@ -796,7 +795,7 @@ mod tests {
     #[test]
     fn without_game_defined_options_the_file_has_no_custom_key() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.json");
+        let path = file_in(dir.path());
         let mut app = settings_app(dir.path());
         app.update();
         app.world_mut().write_message(SaveSettingsRequest);
@@ -810,7 +809,7 @@ mod tests {
     fn the_saved_field_of_view_reaches_the_spawned_camera() {
         use crate::player::{Player, spawn_player};
         let dir = tempfile::tempdir().unwrap();
-        saved().save_to(&dir.path().join("settings.json"));
+        saved().save_to(&file_in(dir.path()));
         let mut app = settings_app(dir.path());
         app.add_systems(Startup, spawn_player);
 
