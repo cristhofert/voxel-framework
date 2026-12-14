@@ -509,7 +509,7 @@ impl MineralPlacement {
 ///
 /// ```rust
 /// use voxel_framework::generator::asteroid::{AsteroidMineral, MineralPlacement};
-/// use voxel_framework::voxel::AsteroidVoxel;
+/// use voxel_framework::generator::asteroid::AsteroidVoxel;
 ///
 /// // A rare deposit that only forms near the center.
 /// let core_ore = AsteroidMineral::new(AsteroidVoxel::RareMineral, 0.45, 100)
@@ -573,7 +573,7 @@ impl<V: VoxelType> AsteroidMineral<V> {
 ///
 /// ```rust
 /// use voxel_framework::generator::asteroid::{AsteroidClass, AsteroidMineral};
-/// use voxel_framework::voxel::AsteroidVoxel;
+/// use voxel_framework::generator::asteroid::AsteroidVoxel;
 ///
 /// // Small, iron-dominated asteroids, three times as common as weight 1.0.
 /// let metallic = AsteroidClass::new(AsteroidVoxel::IronOre)
@@ -667,7 +667,7 @@ impl Default for AsteroidClass<AsteroidVoxel> {
 /// use voxel_framework::generator::asteroid::{
 ///     AsteroidClass, AsteroidMaterials, AsteroidMineral,
 /// };
-/// use voxel_framework::voxel::AsteroidVoxel;
+/// use voxel_framework::generator::asteroid::AsteroidVoxel;
 ///
 /// let materials = AsteroidMaterials::new(vec![
 ///     AsteroidClass::<AsteroidVoxel>::default().with_weight(4.0),
@@ -809,7 +809,7 @@ struct Asteroid {
 /// use std::sync::Arc;
 /// use voxel_framework::generator::GeneratorResource;
 /// use voxel_framework::generator::asteroid::{AsteroidConfig, AsteroidGenerator};
-/// use voxel_framework::voxel::AsteroidVoxel;
+/// use voxel_framework::generator::asteroid::AsteroidVoxel;
 ///
 /// let config = AsteroidConfig { seed: 99, asteroid_count: 5, ..AsteroidConfig::default() };
 /// let generator = Arc::new(AsteroidGenerator::new(config));

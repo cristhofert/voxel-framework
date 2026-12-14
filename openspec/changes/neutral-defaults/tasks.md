@@ -21,4 +21,4 @@
 
 ## Verify
 
-- [ ] 8. fmt, both clippy lanes, `cargo doc`, `check-examples.sh`, lib + integration tests with all features and with no default features, doctests of touched modules; screenshots of the default sky (`survival_terrain`) and of `basic_world` (still a starfield) with the automation feature; `verify-report.md`.
+- [x] 8. fmt, both clippy lanes, `cargo doc`, `check-examples.sh`, lib + integration tests with all features and with no default features, doctests of touched modules; screenshots of the default sky (`survival_terrain`) and of `basic_world` (still a starfield) with the automation feature; `verify-report.md`.
