@@ -828,8 +828,21 @@ pub(crate) mod tests {
             .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
         let mut inventory = crate::items::PlayerInventory::<DefaultItem>::new();
         if full {
-            // Every slot full of another item: the drop has no room.
-            inventory.add(DefaultItem::RockFragment, u32::MAX);
+            // Every hotbar slot holds another item: the drop has no room.
+            for item in [
+                DefaultItem::Dirt,
+                DefaultItem::Sand,
+                DefaultItem::Wood,
+                DefaultItem::Gravel,
+                DefaultItem::Snow,
+                DefaultItem::CoalOre,
+                DefaultItem::Cobblestone,
+                DefaultItem::Sandstone,
+                DefaultItem::Planks,
+            ] {
+                assert_eq!(inventory.add(item, 1), 0);
+            }
+            assert_eq!(inventory.clone().add(DefaultItem::IronOre, 3), 3);
         }
         app.world_mut()
             .spawn((ItemCollector, Transform::default(), inventory));
