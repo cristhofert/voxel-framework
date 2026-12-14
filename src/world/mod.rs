@@ -63,9 +63,10 @@
 //! 5. An external generation system receives [`ChunkLoadRequest`], generates
 //!    voxel data asynchronously, spawns the entity, and calls
 //!    [`ChunkManager::register`].
-//! 6. Whenever voxel data changes (mining, placement, etc.), the responsible
-//!    system emits [`ChunkModified`], which triggers mesh regeneration for
-//!    that chunk and its affected neighbors.
+//! 6. Voxel edits of loaded chunks go through one path, [`VoxelEdits`] /
+//!    [`edit_voxel`] / [`edit_voxels`] (mining, placement and
+//!    [`set_voxel_at`] use it), which emits [`ChunkModified`] for the chunk
+//!    and its affected neighbors and so triggers their mesh regeneration.
 //!
 //! # Events and Messages
 //!
@@ -97,6 +98,7 @@ pub mod persistence;
 pub mod raycast;
 pub mod storage;
 pub mod systems;
+pub mod voxel_edits;
 pub mod voxel_ops;
 
 pub use bindings::{ActionInput, InputAction, InputBinding, InputBindings};
@@ -106,7 +108,6 @@ pub use collision::{
     sphere_overlaps_voxels,
 };
 pub use config::{WorldConfig, WorldConfigPlugin};
-pub use exposed_faces::record_voxel_edit;
 pub use input::GameplayInputSystems;
 pub use interaction_camera::{InteractionCamera, InteractionRay};
 pub use loading::{LoadingPlugin, LoadingProgress, WorldLoadingState, WorldReady};
@@ -117,6 +118,7 @@ pub use persistence::{
 pub use raycast::{INTERACTION_REACH, RaycastHit, raycast};
 pub use storage::{DEFAULT_STORAGE_ROOT, DEFAULT_WORLD_NAME, WorldStorage};
 pub use systems::ViewerPosition;
+pub use voxel_edits::{VoxelEdits, edit_voxel, edit_voxels};
 pub use voxel_ops::{get_state_at, get_voxel_at, set_state_at, set_voxel_at};
 
 use std::collections::{HashMap, HashSet};

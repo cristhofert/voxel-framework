@@ -4,7 +4,7 @@
 //! voxels through [`ChunkManager`](crate::world::ChunkManager), aim with
 //! [`raycast`](crate::world::raycast()) and the fixed
 //! [`INTERACTION_REACH`](crate::world::INTERACTION_REACH), and edit voxels
-//! with [`record_voxel_edit`](crate::world::record_voxel_edit). The built-in
+//! through the one edit path, [`edit_voxel`](crate::world::edit_voxel). The built-in
 //! input adapters read the held item from `items` and the mining data from the
 //! registries of `content`.
 //!

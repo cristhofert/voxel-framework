@@ -86,9 +86,11 @@ or replicated state (chunks, voxels, mob positions, inventory):
 - **Pure generators.** `ChunkGenerator::generate` and `RegionGenerator::generate`
   must remain `Send + Sync` and side-effect free. No Bevy `World`, no global
   mutables, no logging that affects state.
-- **Message-driven mutations.** Voxel changes go through `ChunkModified` /
-  `VoxelBroken` / `VoxelPlaced`. Direct `Chunk::set` from input handlers is
-  acceptable for single-player; replicators wrap the messages.
+- **Message-driven mutations.** Voxel edits of loaded chunks go through one
+  path (`VoxelEdits` / `edit_voxel` / `edit_voxels`), which sends
+  `ChunkModified`; mining and placement add `VoxelBroken` / `VoxelPlaced`.
+  A replicator hooks that path and those messages. `Chunk::set` on a loaded
+  chunk bypasses it.
 
 ## Player snap-roll animation
 

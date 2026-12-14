@@ -84,8 +84,8 @@ pub use crate::world::{
 
 // World interaction API
 pub use crate::world::{
-    INTERACTION_REACH, RaycastHit, get_state_at, get_voxel_at, raycast, record_voxel_edit,
-    set_state_at, set_voxel_at,
+    INTERACTION_REACH, RaycastHit, VoxelEdits, edit_voxel, edit_voxels, get_state_at, get_voxel_at,
+    raycast, set_state_at, set_voxel_at,
 };
 
 // Chunk block-state helpers
