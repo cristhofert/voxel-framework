@@ -354,6 +354,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     SkyboxMode::Starfield(StarfieldConfig::default()) }`.
   - Removed `DefaultItem` variants: an own `ItemType`.
 
+- **Breaking:** the mining input adapter breaks one voxel per completed
+  action instead of a 2×2 patch. Area mining is the new opt-in
+  `AreaMiningPlugin` (Gameplay, in no bundle), which inserts
+  `AreaMiningConfig { size }`: the adapter then also breaks the other voxels
+  of a `size × size` square on the struck face (odd sizes centered, even
+  sizes toward the hit quadrant). Each extra voxel is checked against the
+  tool level and sends `VoxelBroken` and `ChunkModified`; voxels with
+  hardness `0.0` are no longer broken by the area. The area also follows a
+  voxel that breaks on its first frame. The adapter's reach is the new
+  `MiningConfig::reach` (default `6.0`); struct literals of `MiningConfig`
+  need the field or `..Default::default()`. Migration: add
+  `AreaMiningPlugin::new(2)` to keep the old patch (#173).
 - **Breaking:** the player's health is a stat and effects belong to the
   game. `PlayerHealth` is removed: the health is the stat
   `PlayerConfig::health_stat` (default `"health"`) in the `StatSet` that every

@@ -75,11 +75,19 @@ pub struct MiningConfig {
     ///
     /// Must be greater than zero.  **Default: `1.5` seconds.**
     pub break_time: f32,
+    /// Maximum distance, in world units, of the ray the input adapter casts
+    /// from the camera to find the voxel to mine.
+    ///
+    /// **Default: [`crate::world::INTERACTION_REACH`] (`6.0`).**
+    pub reach: f32,
 }
 
 impl Default for MiningConfig {
     fn default() -> Self {
-        Self { break_time: 1.5 }
+        Self {
+            break_time: 1.5,
+            reach: crate::world::raycast::INTERACTION_REACH,
+        }
     }
 }
 
@@ -204,7 +212,8 @@ pub struct MiningProgress {
 // ─── Free functions ───────────────────────────────────────────────────────────
 
 /// Breaks a single voxel at world-voxel coordinates `world_voxel` if it is
-/// solid, its chunk is loaded, and the active tool meets its mining level.
+/// solid, breakable (hardness above `0.0`), its chunk is loaded, and the
+/// active tool meets its mining level.
 /// The voxel goes through the edit path ([`edit_voxel`]); emits [`VoxelBroken`].
 fn break_voxel<V: VoxelType>(
     world_voxel: IVec3,
@@ -223,7 +232,10 @@ fn break_voxel<V: VoxelType>(
     else {
         return;
     };
-    if !voxel.is_solid() || tool_level < blocks.mining_level_of(voxel) {
+    if !voxel.is_solid()
+        || tool_level < blocks.mining_level_of(voxel)
+        || blocks.hardness_of(voxel) <= 0.0
+    {
         return;
     }
     edit_voxel(world_voxel, V::air(), manager, chunks, modified);
@@ -236,35 +248,54 @@ fn break_voxel<V: VoxelType>(
     });
 }
 
-/// Returns the three extra world-voxel offsets that form a 2×2 square on the
-/// hit face together with the primary voxel.
+/// Returns the world-voxel offsets of the other voxels of a `size × size`
+/// square on the hit face, the primary voxel (offset zero) excluded.
 ///
-/// The two tangent axes are determined by `face_normal`.  For each axis the
-/// sign of the offset is chosen so that the 2×2 quad lies in the quadrant
-/// where the ray actually entered the face (using `hit_point` vs
-/// `voxel_center`).
-fn quad_offsets(face_normal: Vec3, hit_point: Vec3, voxel_center: Vec3) -> [IVec3; 3] {
+/// The two tangent axes are determined by `face_normal`. An odd size is
+/// centered on the primary voxel. An even size extends, on each axis, toward
+/// the side of the voxel center where the ray hit the face (`hit_point` vs
+/// `voxel_center`). A size of `0` or `1` returns no offsets.
+fn area_offsets(size: u32, face_normal: Vec3, hit_point: Vec3, voxel_center: Vec3) -> Vec<IVec3> {
+    if size <= 1 {
+        return Vec::new();
+    }
     let sign = |coord: f32, center: f32| -> i32 { if coord >= center { 1 } else { -1 } };
-    let (du, dv) = if face_normal.x.abs() > 0.5 {
+    let (u, v) = if face_normal.x.abs() > 0.5 {
         // X face → perpendicular plane is YZ
         (
-            IVec3::new(0, sign(hit_point.y, voxel_center.y), 0),
-            IVec3::new(0, 0, sign(hit_point.z, voxel_center.z)),
+            IVec3::Y * sign(hit_point.y, voxel_center.y),
+            IVec3::Z * sign(hit_point.z, voxel_center.z),
         )
     } else if face_normal.y.abs() > 0.5 {
         // Y face → perpendicular plane is XZ
         (
-            IVec3::new(sign(hit_point.x, voxel_center.x), 0, 0),
-            IVec3::new(0, 0, sign(hit_point.z, voxel_center.z)),
+            IVec3::X * sign(hit_point.x, voxel_center.x),
+            IVec3::Z * sign(hit_point.z, voxel_center.z),
         )
     } else {
         // Z face (or zero normal) → perpendicular plane is XY
         (
-            IVec3::new(sign(hit_point.x, voxel_center.x), 0, 0),
-            IVec3::new(0, sign(hit_point.y, voxel_center.y), 0),
+            IVec3::X * sign(hit_point.x, voxel_center.x),
+            IVec3::Y * sign(hit_point.y, voxel_center.y),
         )
     };
-    [du, dv, du + dv]
+    // Steps along `u` / `v`: odd sizes are symmetric, even sizes reach one
+    // step further toward the hit side.
+    let n = size.min(i32::MAX as u32) as i32;
+    let range = if n % 2 == 1 {
+        -(n - 1) / 2..=(n - 1) / 2
+    } else {
+        -(n / 2 - 1)..=n / 2
+    };
+    let mut offsets = Vec::new();
+    for a in range.clone() {
+        for b in range.clone() {
+            if a != 0 || b != 0 {
+                offsets.push(u * a + v * b);
+            }
+        }
+    }
+    offsets
 }
 
 /// Compute the world-space center of a voxel given its chunk coord and local index.
@@ -436,7 +467,8 @@ pub fn stop_mining(state: &mut MiningState) {
 ///
 /// Adds the following to the [`bevy::prelude::App`]:
 ///
-/// - [`MiningConfig`] resource (initialised with defaults — `break_time: 1.5 s`)
+/// - [`MiningConfig`] resource (initialised with defaults — `break_time: 1.5 s`,
+///   `reach: 6.0`)
 /// - [`MiningState`] resource (initialised at default / idle)
 /// - [`VoxelBroken`] message type
 /// - [`MiningProgress`] message type
@@ -454,6 +486,62 @@ impl Plugin for MiningPlugin {
     }
 }
 
+// ─── AreaMiningPlugin ─────────────────────────────────────────────────────────
+
+/// Size of the square the input adapter breaks around the mined voxel.
+///
+/// Inserted by [`AreaMiningPlugin`]. A game may change it, or remove it to go
+/// back to one voxel, at runtime.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AreaMiningConfig {
+    /// Side of the square, in voxels. `0` and `1` break only the mined voxel.
+    pub size: u32,
+}
+
+/// Opt-in area mining for the input adapter.
+///
+/// By default `mining_input_system` (added by `MiningInputPlugin`) breaks one
+/// voxel per completed action. With this plugin it also breaks, in the same
+/// frame, the other voxels of a `size × size` square on the struck face, in
+/// the plane of that face:
+///
+/// - an odd size (3, 5, …) is centered on the mined voxel;
+/// - an even size (2, 4, …) extends from it toward the quadrant of the face
+///   the ray hit;
+/// - `0` and `1` break only the mined voxel.
+///
+/// Every extra voxel is checked on its own: it breaks only when it is solid,
+/// its hardness is above `0.0` and the active [`ToolStats::tool_level`]
+/// reaches its mining level. Each voxel that breaks sends [`VoxelBroken`] and
+/// [`ChunkModified`], so drops and remeshing work as for the mined voxel.
+///
+/// The plugin only inserts [`AreaMiningConfig`]; game code that calls
+/// [`tick_mining`] itself is not affected. No bundle adds it.
+///
+/// ```no_run
+/// # use bevy::prelude::*;
+/// # use voxel_framework::interaction::AreaMiningPlugin;
+/// // The 2×2 patch of voxel-framework 0.14 and earlier.
+/// App::new().add_plugins(AreaMiningPlugin::new(2));
+/// ```
+pub struct AreaMiningPlugin {
+    /// Side of the square, in voxels.
+    pub size: u32,
+}
+
+impl AreaMiningPlugin {
+    /// Area mining with a `size × size` square.
+    pub fn new(size: u32) -> Self {
+        Self { size }
+    }
+}
+
+impl Plugin for AreaMiningPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(AreaMiningConfig { size: self.size });
+    }
+}
+
 // ─── MiningInputPlugin ────────────────────────────────────────────────────────
 //
 // `MiningInputPlugin` and its companion `hotbar_to_tool_system` are gated on the
@@ -468,14 +556,16 @@ impl Plugin for MiningPlugin {
 /// 1. `hotbar_to_tool_system` — reads the active hotbar slot from [`PlayerInventory<I>`](crate::items::PlayerInventory)
 ///    and updates [`ToolStats`] with the slot's tool level and speed each frame.
 /// 2. `mining_input_system` — raycasts from the
-///    [`InteractionCamera`](crate::world::InteractionCamera) (max `6.0` world
-///    units). While [`InputAction::Mine`](crate::world::InputAction::Mine) is held
+///    [`InteractionCamera`](crate::world::InteractionCamera) up to
+///    [`MiningConfig::reach`] (default `6.0` world units). While
+///    [`InputAction::Mine`](crate::world::InputAction::Mine) is held
 ///    (the **left mouse button** by default) and the ray
 ///    hits a solid voxel whose mining level
 ///    ([`crate::content::BlockRegistry::mining_level_of`]) is
 ///    satisfied by the current [`ToolStats::tool_level`], calls [`tick_mining`]
 ///    to accumulate break progress. When the button is released (or no voxel is
-///    hit, or the tool level is too low), calls [`stop_mining`].
+///    hit, or the tool level is too low), calls [`stop_mining`]. Each completed
+///    action breaks one voxel; add [`AreaMiningPlugin`] to break a square.
 ///
 /// Both run in [`GameplayInputSystems`](crate::world::GameplayInputSystems), which
 /// [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin) stops while a menu is open
@@ -611,11 +701,12 @@ pub fn hotbar_to_tool_system<I: ItemType>(
     doc = "Mining input system; its automatic plugin adapter requires the `items` feature."
 )]
 ///
-/// Raycasts from the [`InteractionCamera`](crate::world::InteractionCamera) and
-/// drives [`tick_mining`] / [`stop_mining`] while
-/// [`InputAction::Mine`](crate::world::InputAction::Mine) is held (left mouse button
-/// by default, see [`InputBindings`](crate::world::InputBindings)), using
-/// [`ToolStats`]. Without exactly one interaction camera it does nothing.
+/// Raycasts from the [`InteractionCamera`](crate::world::InteractionCamera) up
+/// to [`MiningConfig::reach`] and drives [`tick_mining`] / [`stop_mining`]
+/// while [`InputAction::Mine`](crate::world::InputAction::Mine) is held (left
+/// mouse button by default, see [`InputBindings`](crate::world::InputBindings)),
+/// using [`ToolStats`]. Without exactly one interaction camera it does nothing.
+/// A completed action breaks the hit voxel only.
 #[cfg_attr(
     feature = "items",
     doc = "Added automatically by [`MiningInputPlugin`] — do not add this system manually when using that plugin."
@@ -624,8 +715,12 @@ pub fn hotbar_to_tool_system<I: ItemType>(
     not(feature = "items"),
     doc = "Without the `items` feature, add this system explicitly and initialize or supply [`ToolStats`] from game-owned code."
 )]
-/// Every neighbor of the 2×2 face patch must independently satisfy the active
-/// tool level before mutation or break notifications.
+///
+/// With an [`AreaMiningConfig`] resource (added by [`AreaMiningPlugin`]), the
+/// other voxels of the square on the struck face break in the same frame as
+/// the hit voxel. Each must independently satisfy the active tool level and
+/// have a hardness above `0.0`; each one that breaks sends [`VoxelBroken`] and
+/// [`ChunkModified`].
 pub fn mining_input_system<V: VoxelType>(
     input: crate::world::ActionInput,
     mut camera: crate::world::InteractionRay,
@@ -635,6 +730,7 @@ pub fn mining_input_system<V: VoxelType>(
     config: Res<MiningConfig>,
     tool_stats: Res<ToolStats>,
     blocks: Option<Res<BlockRegistry<V>>>,
+    area: Option<Res<AreaMiningConfig>>,
     mut broken: MessageWriter<VoxelBroken>,
     mut progress: MessageWriter<MiningProgress>,
     mut modified: MessageWriter<ChunkModified>,
@@ -655,13 +751,9 @@ pub fn mining_input_system<V: VoxelType>(
 
     // `transmute_lens` gives a read-only view without a second conflicting query.
     let mut lens = chunks.transmute_lens::<&crate::chunk::Chunk<V>>();
-    let Some(hit) = crate::world::raycast::raycast(
-        origin,
-        direction,
-        crate::world::raycast::INTERACTION_REACH,
-        &manager,
-        &lens.query(),
-    ) else {
+    let Some(hit) =
+        crate::world::raycast::raycast(origin, direction, config.reach, &manager, &lens.query())
+    else {
         stop_mining(&mut state);
         return;
     };
@@ -688,9 +780,6 @@ pub fn mining_input_system<V: VoxelType>(
     // Apply tool speed to the effective delta — faster tools reduce break time.
     let effective_delta = time.delta_secs() * tool_stats.tool_speed;
 
-    // Snapshot before tick so we can detect the break event below.
-    let was_mining = state.target.is_some();
-
     tick_mining(
         hit.chunk_coord,
         hit.local,
@@ -705,29 +794,27 @@ pub fn mining_input_system<V: VoxelType>(
         &mut modified,
     );
 
-    // If the primary block just broke, also break the 3 adjacent blocks that
-    // form a 2×2 square on the struck face, checking each neighbor's mining level.
-    if was_mining && state.target.is_none() {
-        use crate::chunk::CHUNK_SIZE;
-        let cs = CHUNK_SIZE as i32;
-        let vx = hit.chunk_coord.x * cs + hit.local.0 as i32;
-        let vy = hit.chunk_coord.y * cs + hit.local.1 as i32;
-        let vz = hit.chunk_coord.z * cs + hit.local.2 as i32;
-        let primary = IVec3::new(vx, vy, vz);
-        let center = Vec3::new(vx as f32 + 0.5, vy as f32 + 0.5, vz as f32 + 0.5);
-        let hit_pt = origin + hit.distance * direction.normalize();
-
-        for offset in quad_offsets(hit.face_normal, hit_pt, center) {
-            break_voxel(
-                primary + offset,
-                tool_stats.tool_level,
-                blocks,
-                &manager,
-                &mut chunks,
-                &mut broken,
-                &mut modified,
-            );
-        }
+    // `tick_mining` clears the target only when the voxel broke.
+    let Some(area) = area.filter(|_| state.target.is_none()) else {
+        return;
+    };
+    // Break the other voxels of the square on the struck face, each checked
+    // against the tool level and its hardness.
+    use crate::chunk::CHUNK_SIZE;
+    let primary = hit.chunk_coord * CHUNK_SIZE as i32
+        + IVec3::new(hit.local.0 as i32, hit.local.1 as i32, hit.local.2 as i32);
+    let center = primary.as_vec3() + Vec3::splat(0.5);
+    let hit_pt = origin + hit.distance * direction.normalize();
+    for offset in area_offsets(area.size, hit.face_normal, hit_pt, center) {
+        break_voxel(
+            primary + offset,
+            tool_stats.tool_level,
+            blocks,
+            &manager,
+            &mut chunks,
+            &mut broken,
+            &mut modified,
+        );
     }
 }
 
@@ -736,6 +823,7 @@ pub fn mining_input_system<V: VoxelType>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::content::{BlockDefinition, BlockRegistry};
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
     enum PatchVoxel {
@@ -767,62 +855,128 @@ mod tests {
     }
 
     /// Ore needs tool level 2; the soft voxel has no definition.
-    fn patch_blocks() -> crate::content::BlockRegistry<PatchVoxel> {
-        let mut blocks = crate::content::BlockRegistry::default();
+    fn patch_blocks() -> BlockRegistry<PatchVoxel> {
+        let mut blocks = BlockRegistry::default();
         blocks
-            .register(crate::content::BlockDefinition::new("ore", PatchVoxel::Ore).mining_level(2))
+            .register(BlockDefinition::new("ore", PatchVoxel::Ore).mining_level(2))
             .unwrap();
         blocks
     }
 
-    /// One soft voxel at `(4, 4, 4)` in front of a camera, the left button
-    /// held, frames of 500 ms. Returns whether it broke after `frames`.
+    /// An `App` running the real `mining_input_system` on one chunk at the
+    /// origin, with `break_time` 1 s and the left button held.
+    struct Scene {
+        app: App,
+        chunk: Entity,
+    }
+
+    impl Scene {
+        fn new(blocks: Option<BlockRegistry<PatchVoxel>>, tool_level: u8) -> Self {
+            let mut app = App::new();
+            app.add_plugins(MiningPlugin)
+                .init_resource::<Time>()
+                .init_resource::<ButtonInput<MouseButton>>()
+                .insert_resource(ChunkManager::new(32.0, 48.0))
+                .insert_resource(ToolStats {
+                    tool_level,
+                    tool_speed: 1.0,
+                })
+                .insert_resource(MiningConfig {
+                    break_time: 1.0,
+                    ..Default::default()
+                })
+                .add_message::<ChunkModified>()
+                .add_systems(Update, mining_input_system::<PatchVoxel>);
+            if let Some(blocks) = blocks {
+                app.insert_resource(blocks);
+            }
+            let chunk = app.world_mut().spawn(Chunk::<PatchVoxel>::new()).id();
+            app.world_mut()
+                .resource_mut::<ChunkManager>()
+                .register(IVec3::ZERO, chunk);
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .press(MouseButton::Left);
+            Self { app, chunk }
+        }
+
+        /// Soft voxels on the plane `z = 4`, `x` and `y` in `1..=8`.
+        fn wall(mut self) -> Self {
+            for x in 1..=8 {
+                for y in 1..=8 {
+                    self.set(x, y, 4, PatchVoxel::Soft);
+                }
+            }
+            self
+        }
+
+        fn set(&mut self, x: usize, y: usize, z: usize, voxel: PatchVoxel) {
+            self.app
+                .world_mut()
+                .get_mut::<Chunk<PatchVoxel>>(self.chunk)
+                .unwrap()
+                .set(x, y, z, voxel);
+        }
+
+        fn get(&self, x: usize, y: usize, z: usize) -> PatchVoxel {
+            self.app
+                .world()
+                .get::<Chunk<PatchVoxel>>(self.chunk)
+                .unwrap()
+                .get(x, y, z)
+        }
+
+        /// A camera looking down `-Z` from `position`.
+        fn camera(mut self, position: Vec3) -> Self {
+            self.app.world_mut().spawn((
+                Camera3d::default(),
+                crate::world::InteractionCamera,
+                GlobalTransform::from_translation(position),
+            ));
+            self
+        }
+
+        fn frames(&mut self, count: usize, millis: u64) {
+            for _ in 0..count {
+                self.app
+                    .world_mut()
+                    .resource_mut::<Time>()
+                    .advance_by(std::time::Duration::from_millis(millis));
+                self.app.update();
+            }
+        }
+
+        fn broken(&self) -> Vec<VoxelBroken> {
+            let messages = self.app.world().resource::<Messages<VoxelBroken>>();
+            messages.get_cursor().read(messages).cloned().collect()
+        }
+
+        /// The `(x, y)` of every air voxel of the wall plane `z = 4`.
+        fn holes(&self) -> Vec<(usize, usize)> {
+            let mut holes = Vec::new();
+            for x in 1..=8 {
+                for y in 1..=8 {
+                    if self.get(x, y, 4) == PatchVoxel::Air {
+                        holes.push((x, y));
+                    }
+                }
+            }
+            holes
+        }
+    }
+
+    /// One voxel at `(4, 4, 4)` in front of a camera, frames of 500 ms.
+    /// Returns whether it broke after `frames`.
     fn breaks_after(
-        blocks: Option<crate::content::BlockRegistry<PatchVoxel>>,
+        blocks: Option<BlockRegistry<PatchVoxel>>,
         voxel: PatchVoxel,
         tool_level: u8,
         frames: usize,
     ) -> bool {
-        let mut app = App::new();
-        app.add_plugins(MiningPlugin)
-            .init_resource::<Time>()
-            .init_resource::<ButtonInput<MouseButton>>()
-            .insert_resource(ChunkManager::new(32.0, 48.0))
-            .insert_resource(ToolStats {
-                tool_level,
-                tool_speed: 1.0,
-            })
-            .insert_resource(MiningConfig { break_time: 1.0 })
-            .add_message::<ChunkModified>()
-            .add_systems(Update, mining_input_system::<PatchVoxel>);
-        if let Some(blocks) = blocks {
-            app.insert_resource(blocks);
-        }
-        let mut chunk = Chunk::<PatchVoxel>::new();
-        chunk.set(4, 4, 4, voxel);
-        let entity = app.world_mut().spawn(chunk).id();
-        app.world_mut()
-            .resource_mut::<ChunkManager>()
-            .register(IVec3::ZERO, entity);
-        app.world_mut().spawn((
-            Camera3d::default(),
-            crate::world::InteractionCamera,
-            GlobalTransform::from_translation(Vec3::new(4.5, 4.5, 8.0)),
-        ));
-        app.world_mut()
-            .resource_mut::<ButtonInput<MouseButton>>()
-            .press(MouseButton::Left);
-        for _ in 0..frames {
-            app.world_mut()
-                .resource_mut::<Time>()
-                .advance_by(std::time::Duration::from_millis(500));
-            app.update();
-        }
-        app.world()
-            .get::<Chunk<PatchVoxel>>(entity)
-            .unwrap()
-            .get(4, 4, 4)
-            == PatchVoxel::Air
+        let mut scene = Scene::new(blocks, tool_level).camera(Vec3::new(4.5, 4.5, 8.0));
+        scene.set(4, 4, 4, voxel);
+        scene.frames(frames, 500);
+        scene.get(4, 4, 4) == PatchVoxel::Air
     }
 
     /// One soft voxel at `(4, 4, 4)`; `cameras` are `(marked, position)`
@@ -841,7 +995,10 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>()
             .insert_resource(ChunkManager::new(32.0, 48.0))
             .init_resource::<ToolStats>()
-            .insert_resource(MiningConfig { break_time: 1.0 })
+            .insert_resource(MiningConfig {
+                break_time: 1.0,
+                ..Default::default()
+            })
             .add_message::<ChunkModified>()
             .add_systems(Update, mining_input_system::<PatchVoxel>);
         if let Some(bindings) = bindings {
@@ -931,7 +1088,7 @@ mod tests {
     fn mining_reads_hardness_and_level_from_the_block_registry() {
         let mut blocks = patch_blocks();
         blocks.insert_or_replace(
-            crate::content::BlockDefinition::new("ore", PatchVoxel::Ore)
+            BlockDefinition::new("ore", PatchVoxel::Ore)
                 .hardness(3.0)
                 .mining_level(1),
         );
@@ -940,6 +1097,272 @@ mod tests {
         // The right tool needs 3 × break_time: not after 2 s, yes after 3.5 s.
         assert!(!breaks_after(Some(blocks.clone()), PatchVoxel::Ore, 1, 4));
         assert!(breaks_after(Some(blocks), PatchVoxel::Ore, 1, 7));
+    }
+
+    #[test]
+    fn hardness_zero_is_unbreakable() {
+        let mut blocks = BlockRegistry::default();
+        blocks
+            .register(BlockDefinition::new("bedrock", PatchVoxel::Ore).hardness(0.0))
+            .unwrap();
+        assert!(!breaks_after(Some(blocks), PatchVoxel::Ore, 0, 200));
+    }
+
+    #[test]
+    fn without_a_block_registry_every_solid_voxel_breaks_in_break_time() {
+        assert!(breaks_after(None, PatchVoxel::Ore, 0, 3));
+        assert!(breaks_after(None, PatchVoxel::Soft, 0, 3));
+    }
+
+    #[test]
+    fn tool_speed_divides_the_break_time() {
+        for (speed, frames, expected) in [(1.0, 3, false), (1.0, 4, true), (2.0, 2, true)] {
+            let mut scene = Scene::new(None, 0).camera(Vec3::new(4.5, 4.5, 8.0));
+            scene.set(4, 4, 4, PatchVoxel::Soft);
+            scene.app.world_mut().resource_mut::<ToolStats>().tool_speed = speed;
+            scene.frames(frames, 250);
+            assert_eq!(
+                scene.get(4, 4, 4) == PatchVoxel::Air,
+                expected,
+                "speed {speed}, {frames} frames of 250 ms"
+            );
+        }
+    }
+
+    #[test]
+    fn progress_rises_to_one_on_the_break_frame() {
+        let mut scene = Scene::new(None, 0).camera(Vec3::new(4.5, 4.5, 8.0));
+        scene.set(4, 4, 4, PatchVoxel::Soft);
+        // Messages live two frames: read them after every frame.
+        let mut cursor = scene
+            .app
+            .world()
+            .resource::<Messages<MiningProgress>>()
+            .get_cursor();
+        let mut progress = Vec::new();
+        for _ in 0..4 {
+            scene.frames(1, 250);
+            let messages = scene.app.world().resource::<Messages<MiningProgress>>();
+            progress.extend(cursor.read(messages).map(|p| p.progress));
+        }
+        assert_eq!(progress, vec![0.25, 0.5, 0.75, 1.0]);
+        assert_eq!(scene.get(4, 4, 4), PatchVoxel::Air);
+    }
+
+    #[test]
+    fn switching_target_restarts_progress() {
+        let mut scene = Scene::new(None, 0).wall().camera(Vec3::new(4.5, 4.5, 8.0));
+        scene.frames(1, 500);
+        let mut camera = scene
+            .app
+            .world_mut()
+            .query_filtered::<&mut GlobalTransform, With<Camera3d>>();
+        *camera.single_mut(scene.app.world_mut()).unwrap() =
+            GlobalTransform::from_translation(Vec3::new(6.5, 4.5, 8.0));
+        scene.frames(1, 500);
+        assert!(scene.holes().is_empty(), "neither voxel had 1 s of mining");
+        scene.frames(1, 500);
+        assert_eq!(scene.holes(), vec![(6, 4)]);
+    }
+
+    #[test]
+    fn releasing_the_button_stops_mining() {
+        let mut scene = Scene::new(None, 0).camera(Vec3::new(4.5, 4.5, 8.0));
+        scene.set(4, 4, 4, PatchVoxel::Soft);
+        scene.frames(1, 500);
+        scene
+            .app
+            .world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Left);
+        scene.frames(1, 500);
+        assert!(scene.app.world().resource::<MiningState>().target.is_none());
+        scene
+            .app
+            .world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        scene.frames(1, 500);
+        assert_eq!(scene.get(4, 4, 4), PatchVoxel::Soft, "progress restarted");
+    }
+
+    #[test]
+    fn the_adapter_breaks_one_voxel_by_default() {
+        let mut scene = Scene::new(None, 0)
+            .wall()
+            .camera(Vec3::new(4.75, 4.75, 8.0));
+        scene.frames(2, 500);
+        assert_eq!(scene.holes(), vec![(4, 4)]);
+        let broken = scene.broken();
+        assert_eq!(broken.len(), 1);
+        assert_eq!(broken[0].local, (4, 4, 4));
+    }
+
+    #[test]
+    fn reach_comes_from_the_mining_config() {
+        // The face of the voxel is 3.5 world units from the camera.
+        for (reach, expected) in [(Some(3.0), false), (None, true)] {
+            let mut scene = Scene::new(None, 0).camera(Vec3::new(4.5, 4.5, 8.5));
+            scene.set(4, 4, 4, PatchVoxel::Soft);
+            if let Some(reach) = reach {
+                scene.app.world_mut().resource_mut::<MiningConfig>().reach = reach;
+            }
+            scene.frames(2, 500);
+            assert_eq!(scene.get(4, 4, 4) == PatchVoxel::Air, expected);
+        }
+        assert_eq!(MiningConfig::default().reach, 6.0);
+    }
+
+    #[test]
+    fn area_mining_breaks_a_two_by_two_square_toward_the_hit_quadrant() {
+        let mut scene = Scene::new(None, 0)
+            .wall()
+            .camera(Vec3::new(4.75, 4.75, 8.0));
+        scene.app.add_plugins(AreaMiningPlugin::new(2));
+        scene.frames(2, 500);
+        assert_eq!(scene.holes(), vec![(4, 4), (4, 5), (5, 4), (5, 5)]);
+        assert_eq!(scene.broken().len(), 4);
+
+        // The lower-left quadrant of the face extends the other way.
+        let mut scene = Scene::new(None, 0)
+            .wall()
+            .camera(Vec3::new(4.25, 4.25, 8.0));
+        scene.app.add_plugins(AreaMiningPlugin::new(2));
+        scene.frames(2, 500);
+        assert_eq!(scene.holes(), vec![(3, 3), (3, 4), (4, 3), (4, 4)]);
+    }
+
+    #[test]
+    fn area_mining_breaks_a_three_by_three_square_centered_on_the_voxel() {
+        let mut scene = Scene::new(None, 0)
+            .wall()
+            .camera(Vec3::new(4.75, 4.75, 8.0));
+        scene.app.add_plugins(AreaMiningPlugin::new(3));
+        scene.frames(2, 500);
+        let expected: Vec<_> = (3..=5).flat_map(|x| (3..=5).map(move |y| (x, y))).collect();
+        assert_eq!(scene.holes(), expected);
+        assert_eq!(scene.broken().len(), 9);
+    }
+
+    #[test]
+    fn area_mining_follows_the_face_plane() {
+        // A floor at y = 4 mined from above: the square lies in X/Z.
+        let mut scene = Scene::new(None, 0);
+        for x in 1..=8 {
+            for z in 1..=8 {
+                scene.set(x, 4, z, PatchVoxel::Soft);
+            }
+        }
+        scene.app.world_mut().spawn((
+            Camera3d::default(),
+            crate::world::InteractionCamera,
+            GlobalTransform::from(
+                Transform::from_xyz(4.5, 8.0, 4.5).looking_to(Vec3::NEG_Y, Vec3::Z),
+            ),
+        ));
+        scene.app.add_plugins(AreaMiningPlugin::new(3));
+        scene.frames(2, 500);
+        let mut holes = 0;
+        for x in 1..=8 {
+            for z in 1..=8 {
+                let air = scene.get(x, 4, z) == PatchVoxel::Air;
+                assert_eq!(air, (3..=5).contains(&x) && (3..=5).contains(&z));
+                holes += usize::from(air);
+            }
+        }
+        assert_eq!(holes, 9);
+    }
+
+    #[test]
+    fn area_mining_skips_unbreakable_voxels() {
+        let mut blocks = BlockRegistry::default();
+        blocks
+            .register(BlockDefinition::new("bedrock", PatchVoxel::Ore).hardness(0.0))
+            .unwrap();
+        let mut scene = Scene::new(Some(blocks), 0)
+            .wall()
+            .camera(Vec3::new(4.75, 4.75, 8.0));
+        scene.set(5, 5, 4, PatchVoxel::Ore);
+        scene.app.add_plugins(AreaMiningPlugin::new(2));
+        scene.frames(2, 500);
+        assert_eq!(scene.holes(), vec![(4, 4), (4, 5), (5, 4)]);
+        assert_eq!(scene.broken().len(), 3);
+    }
+
+    #[test]
+    fn area_mining_respects_each_voxel_tool_level_and_drops() {
+        for tool_level in [0, 2] {
+            let mut blocks = patch_blocks();
+            blocks
+                .register(BlockDefinition::new("soft", PatchVoxel::Soft))
+                .unwrap();
+            let mut scene = Scene::new(Some(blocks), tool_level)
+                .wall()
+                .camera(Vec3::new(4.75, 4.75, 8.0));
+            scene.set(5, 4, 4, PatchVoxel::Ore);
+            scene.app.add_plugins(AreaMiningPlugin::new(2));
+            #[cfg(feature = "items")]
+            {
+                use crate::content::{BlockDropDefinition, BlockDropRegistry};
+                use crate::items::{DefaultItem, DropsPlugin};
+                scene
+                    .app
+                    .add_plugins(DropsPlugin::<PatchVoxel, DefaultItem>::new());
+                let mut drops = scene
+                    .app
+                    .world_mut()
+                    .resource_mut::<BlockDropRegistry<DefaultItem>>();
+                drops.register_drop(
+                    "soft",
+                    BlockDropDefinition::fixed(DefaultItem::Cobblestone, 1),
+                );
+                drops.register_drop("ore", BlockDropDefinition::fixed(DefaultItem::IronIngot, 1));
+            }
+            scene.frames(2, 500);
+            let mut expected = vec![(4, 4), (4, 5), (5, 5)];
+            if tool_level == 2 {
+                expected.insert(2, (5, 4));
+            }
+            assert_eq!(scene.holes(), expected);
+            let broken = scene.broken();
+            assert_eq!(broken.len(), expected.len());
+            assert_eq!(
+                broken.iter().filter(|e| e.voxel_byte == 2).count(),
+                usize::from(tool_level == 2)
+            );
+            scene
+                .app
+                .world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .clear();
+            scene.app.update();
+            #[cfg(feature = "items")]
+            {
+                use crate::items::{DefaultItem, DroppedItem};
+                let mut query = scene.app.world_mut().query::<&DroppedItem<DefaultItem>>();
+                let drops: Vec<_> = query.iter(scene.app.world()).collect();
+                assert_eq!(drops.len(), expected.len());
+                assert_eq!(
+                    drops
+                        .iter()
+                        .filter(|d| d.item == DefaultItem::IronIngot)
+                        .count(),
+                    usize::from(tool_level == 2)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn area_size_one_or_zero_breaks_one_voxel() {
+        for size in [0, 1] {
+            let mut scene = Scene::new(None, 0)
+                .wall()
+                .camera(Vec3::new(4.75, 4.75, 8.0));
+            scene.app.add_plugins(AreaMiningPlugin::new(size));
+            scene.frames(2, 500);
+            assert_eq!(scene.holes(), vec![(4, 4)], "size {size}");
+        }
     }
 
     #[cfg(feature = "items")]
@@ -979,126 +1402,6 @@ mod tests {
     }
 
     #[test]
-    fn without_a_block_registry_every_solid_voxel_breaks_in_break_time() {
-        assert!(breaks_after(None, PatchVoxel::Ore, 0, 3));
-        assert!(breaks_after(None, PatchVoxel::Soft, 0, 3));
-    }
-
-    #[test]
-    fn patch_respects_each_voxel_tool_level_and_drop_events() {
-        for tool_level in [0, 2] {
-            let mut app = App::new();
-            app.add_plugins(MiningPlugin)
-                .init_resource::<Time>()
-                .init_resource::<ButtonInput<MouseButton>>()
-                .insert_resource(ChunkManager::new(32.0, 48.0))
-                .insert_resource(ToolStats {
-                    tool_level,
-                    tool_speed: 1.0,
-                })
-                .insert_resource(MiningConfig { break_time: 1.0 })
-                .insert_resource({
-                    let mut blocks = patch_blocks();
-                    blocks
-                        .register(crate::content::BlockDefinition::new(
-                            "soft",
-                            PatchVoxel::Soft,
-                        ))
-                        .unwrap();
-                    blocks
-                })
-                .add_message::<ChunkModified>()
-                .add_systems(Update, mining_input_system::<PatchVoxel>);
-            #[cfg(feature = "items")]
-            {
-                use crate::content::{BlockDropDefinition, BlockDropRegistry};
-                use crate::items::{DefaultItem, DropsPlugin};
-                app.add_plugins(DropsPlugin::<PatchVoxel, DefaultItem>::new());
-                let mut drops = app
-                    .world_mut()
-                    .resource_mut::<BlockDropRegistry<DefaultItem>>();
-                drops.register_drop(
-                    "soft",
-                    BlockDropDefinition::fixed(DefaultItem::Cobblestone, 1),
-                );
-                drops.register_drop("ore", BlockDropDefinition::fixed(DefaultItem::IronIngot, 1));
-            }
-            let mut chunk = Chunk::<PatchVoxel>::new();
-            for (x, y) in [(4, 4), (4, 5), (5, 5), (6, 5)] {
-                chunk.set(x, y, 4, PatchVoxel::Soft);
-            }
-            chunk.set(5, 4, 4, PatchVoxel::Ore);
-            let entity = app.world_mut().spawn(chunk).id();
-            app.world_mut()
-                .resource_mut::<ChunkManager>()
-                .register(IVec3::ZERO, entity);
-            app.world_mut().spawn((
-                Camera3d::default(),
-                crate::world::InteractionCamera,
-                GlobalTransform::from_translation(Vec3::new(4.75, 4.75, 8.0)),
-            ));
-            app.world_mut()
-                .resource_mut::<ButtonInput<MouseButton>>()
-                .press(MouseButton::Left);
-            for _ in 0..2 {
-                app.world_mut()
-                    .resource_mut::<Time>()
-                    .advance_by(std::time::Duration::from_millis(500));
-                app.update();
-            }
-            let chunk = app.world().get::<Chunk<PatchVoxel>>(entity).unwrap();
-            for (x, y) in [(4, 4), (4, 5), (5, 5)] {
-                assert_eq!(chunk.get(x, y, 4), PatchVoxel::Air);
-            }
-            assert_eq!(
-                chunk.get(5, 4, 4),
-                if tool_level == 0 {
-                    PatchVoxel::Ore
-                } else {
-                    PatchVoxel::Air
-                }
-            );
-            assert_eq!(
-                chunk.get(6, 5, 4),
-                PatchVoxel::Soft,
-                "outside patch must remain intact"
-            );
-            let messages = app.world().resource::<Messages<VoxelBroken>>();
-            let mut cursor = messages.get_cursor();
-            let events: Vec<_> = cursor.read(messages).collect();
-            assert_eq!(events.len(), if tool_level == 0 { 3 } else { 4 });
-            assert_eq!(
-                events.iter().filter(|e| e.voxel_byte == 2).count(),
-                usize::from(tool_level == 2)
-            );
-            app.world_mut()
-                .resource_mut::<ButtonInput<MouseButton>>()
-                .clear();
-            app.update();
-            #[cfg(feature = "items")]
-            {
-                use crate::items::{DefaultItem, DroppedItem};
-                let mut query = app.world_mut().query::<&DroppedItem<DefaultItem>>();
-                let drops: Vec<_> = query.iter(app.world()).collect();
-                assert_eq!(drops.len(), if tool_level == 0 { 3 } else { 4 });
-                assert_eq!(
-                    drops
-                        .iter()
-                        .filter(|d| d.item == DefaultItem::IronIngot)
-                        .count(),
-                    usize::from(tool_level == 2)
-                );
-            }
-        }
-    }
-
-    fn default_config() -> MiningConfig {
-        MiningConfig { break_time: 1.5 }
-    }
-
-    // ── stop_mining ──────────────────────────────────────────────────────────
-
-    #[test]
     fn stop_mining_resets_state() {
         let mut state = MiningState {
             target: Some((IVec3::ZERO, (1, 2, 3))),
@@ -1110,242 +1413,5 @@ mod tests {
         assert!(state.target.is_none());
         assert_eq!(state.elapsed, 0.0);
         assert_eq!(state.progress, 0.0);
-    }
-
-    // ── progress calculation ──────────────────────────────────────────────────
-
-    #[test]
-    fn test_mining_progress_accumulates() {
-        let config = default_config();
-        let mut state = MiningState::default();
-
-        // Manually simulate two ticks without Bevy context.
-        let target = (IVec3::ZERO, (0usize, 0usize, 0usize));
-
-        // First tick: set target and advance elapsed.
-        if state.target != Some(target) {
-            state.elapsed = 0.0;
-            state.progress = 0.0;
-            state.target = Some(target);
-        }
-        state.elapsed += 0.3;
-        state.progress = (state.elapsed / config.break_time).min(1.0);
-
-        assert!((state.elapsed - 0.3).abs() < f32::EPSILON);
-
-        // Second tick: same target, keep accumulating.
-        state.elapsed += 0.4;
-        state.progress = (state.elapsed / config.break_time).min(1.0);
-
-        assert!((state.elapsed - 0.7).abs() < f32::EPSILON);
-        assert!(state.progress > 0.0 && state.progress < 1.0);
-    }
-
-    #[test]
-    fn test_mining_resets_on_target_change() {
-        let config = default_config();
-        let mut state = MiningState::default();
-
-        let target_a = (IVec3::ZERO, (0usize, 0usize, 0usize));
-        let target_b = (IVec3::ONE, (1usize, 1usize, 1usize));
-
-        // Mine target A for a bit.
-        state.target = Some(target_a);
-        state.elapsed += 0.5;
-        state.progress = (state.elapsed / config.break_time).min(1.0);
-
-        assert!(state.elapsed > 0.0);
-
-        // Switch to target B — should reset.
-        if state.target != Some(target_b) {
-            state.elapsed = 0.0;
-            state.progress = 0.0;
-            state.target = Some(target_b);
-        }
-
-        assert_eq!(state.elapsed, 0.0);
-        assert_eq!(state.progress, 0.0);
-        assert_eq!(state.target, Some(target_b));
-    }
-
-    #[test]
-    fn test_mining_completes_at_break_time() {
-        let config = default_config();
-        let mut state = MiningState::default();
-
-        // Simulate ticks until elapsed >= break_time.
-        let target = (IVec3::ZERO, (0usize, 0usize, 0usize));
-        state.target = Some(target);
-
-        let mut completed = false;
-        let tick = 0.5_f32;
-        for _ in 0..10 {
-            state.elapsed += tick;
-            state.progress = (state.elapsed / config.break_time).min(1.0);
-            if state.progress >= 1.0 {
-                completed = true;
-                break;
-            }
-        }
-
-        assert!(completed, "mining should complete within 10 ticks of 0.5s");
-        assert_eq!(state.progress, 1.0);
-    }
-
-    #[test]
-    fn progress_is_clamped_to_one() {
-        let config = default_config();
-        let mut state = MiningState::default();
-
-        // Way more elapsed than break_time.
-        state.elapsed = 99.0;
-        state.progress = (state.elapsed / config.break_time).min(1.0);
-
-        assert_eq!(state.progress, 1.0);
-    }
-
-    // Mirrors the production formula at `tick_mining` (mining.rs:376-388).
-    fn compute_effective_break_time(break_time: f32, hardness: f32) -> f32 {
-        if hardness > 0.0 {
-            break_time * hardness
-        } else {
-            f32::MAX
-        }
-    }
-
-    // Mirrors the gating + tool-speed multiplier at `mining_input_system`
-    // (mining.rs:615-621). Returns the per-call delta passed into `tick_mining`,
-    // or `None` if the tool level gate blocks progress.
-    fn gated_effective_delta(
-        delta: f32,
-        tool_level: u8,
-        tool_speed: f32,
-        voxel_mining_level: u8,
-    ) -> Option<f32> {
-        if tool_level < voxel_mining_level {
-            None
-        } else {
-            Some(delta * tool_speed)
-        }
-    }
-
-    #[test]
-    fn hardness_zero_is_unbreakable() {
-        let config = default_config();
-        let hardness = 0.0;
-        let effective = compute_effective_break_time(config.break_time, hardness);
-
-        assert_eq!(effective, f32::MAX);
-
-        let mut state = MiningState {
-            target: Some((IVec3::ZERO, (0, 0, 0))),
-            elapsed: 0.0,
-            progress: 0.0,
-            effective_break_time: effective,
-        };
-
-        // Simulate a long delta — progress must remain effectively zero.
-        for _ in 0..1_000 {
-            state.elapsed += 10.0;
-            state.progress = (state.elapsed / state.effective_break_time).min(1.0);
-        }
-
-        assert!(state.progress < 1.0);
-        assert!(state.progress < f32::EPSILON * 1_000.0);
-        // Production code at mining.rs:397 only emits VoxelBroken when
-        // `effective_break_time < f32::MAX`, so the unbreakable branch
-        // never reaches the break message.
-        assert_eq!(state.effective_break_time, f32::MAX);
-    }
-
-    #[test]
-    fn hardness_scales_break_time() {
-        let break_time = 1.5_f32;
-        let hardness = 3.0_f32;
-        let effective = compute_effective_break_time(break_time, hardness);
-        assert!((effective - 4.5).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn tool_level_below_mining_level_blocks_progress() {
-        let delta = gated_effective_delta(0.1, 1, 1.0, 2);
-        assert!(
-            delta.is_none(),
-            "tool_level=1 must not mine voxel with mining_level=2"
-        );
-
-        // Confirm `stop_mining` semantics — state resets when gate trips.
-        let mut state = MiningState {
-            target: Some((IVec3::ZERO, (0, 0, 0))),
-            elapsed: 0.4,
-            progress: 0.2,
-            effective_break_time: 1.5,
-        };
-        stop_mining(&mut state);
-        assert!(state.target.is_none());
-        assert_eq!(state.elapsed, 0.0);
-        assert_eq!(state.progress, 0.0);
-    }
-
-    #[test]
-    fn tool_level_meets_requirement_progresses() {
-        let config = default_config();
-        let delta = gated_effective_delta(0.1, 1, 1.0, 1)
-            .expect("tool_level=1 must satisfy mining_level=1 gate");
-        assert!((delta - 0.1).abs() < f32::EPSILON);
-
-        let hardness = 1.0_f32;
-        let effective = compute_effective_break_time(config.break_time, hardness);
-        let mut state = MiningState {
-            target: Some((IVec3::ZERO, (0, 0, 0))),
-            elapsed: 0.0,
-            progress: 0.0,
-            effective_break_time: effective,
-        };
-
-        for _ in 0..3 {
-            state.elapsed += delta;
-            state.progress = (state.elapsed / state.effective_break_time).min(1.0);
-        }
-
-        assert!(state.progress > 0.0);
-        assert!(state.progress < 1.0);
-    }
-
-    #[test]
-    fn tool_speed_scales_delta() {
-        let break_time = 1.5_f32;
-        let hardness = 1.0_f32;
-        let tool_speed = 2.0_f32;
-        let frame_delta = 0.1_f32;
-
-        let effective_delta = gated_effective_delta(frame_delta, 0, tool_speed, 0)
-            .expect("level-0 voxel is breakable by bare hands");
-        assert!(
-            (effective_delta - 0.2).abs() < f32::EPSILON,
-            "tool_speed=2.0 must double the per-call delta"
-        );
-
-        let effective_break_time = compute_effective_break_time(break_time, hardness);
-        let mut state = MiningState {
-            target: Some((IVec3::ZERO, (0, 0, 0))),
-            elapsed: 0.0,
-            progress: 0.0,
-            effective_break_time,
-        };
-
-        // Simulate ~0.75 s of real time at frame_delta = 0.1.
-        let frames_for_half_time = (0.75 / frame_delta).ceil() as usize;
-        for _ in 0..frames_for_half_time {
-            state.elapsed += effective_delta;
-            state.progress = (state.elapsed / state.effective_break_time).min(1.0);
-        }
-
-        assert!(
-            state.progress >= 1.0,
-            "tool_speed=2.0 must reach progress=1.0 at ~half the nominal break time \
-             (expected >=1.0, got {})",
-            state.progress
-        );
     }
 }

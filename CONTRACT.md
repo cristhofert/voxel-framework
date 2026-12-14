@@ -83,11 +83,12 @@ rules.
 ## 5. Interaction
 
 - Mining breaks one voxel, gated by the tool level; a larger area is the
-  opt-in `AreaMiningPlugin`. **Pending (#173)**: the built-in adapter breaks
-  a 2×2 patch today.
+  opt-in `AreaMiningPlugin`. **Holds.**
 - Placement places the voxel of the held item and consumes one item.
   **Holds.**
-- Reach is fixed (6 world units, `INTERACTION_REACH`). **Holds.**
+- Reach is 6 world units (`INTERACTION_REACH`). Placement keeps it fixed; a
+  game changes the reach of mining through `MiningConfig::reach` (owner's
+  decision of 2026-12-13, #173). **Holds.**
 - Gameplay input stops while the game is paused (`PauseState::Paused`, set
   by the pause menu or by the game). **Holds** for the built-in adapters,
   which run in `GameplayInputSystems`, and for the player. Stopping it also while the window does not own input, and

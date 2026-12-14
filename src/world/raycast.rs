@@ -49,10 +49,11 @@ use crate::voxel::VoxelType;
 
 use super::ChunkManager;
 
-/// How far, in world units, the built-in mining and placement adapters reach
-/// from the camera. It is the same for every game (`CONTRACT.md`, section 5);
-/// a game with its own interaction systems passes its own distance to
-/// [`raycast`].
+/// How far, in world units, the built-in placement adapter reaches from the
+/// camera, and the default of
+/// `interaction::MiningConfig::reach` for the mining
+/// adapter (`CONTRACT.md`, section 5). A game with its own interaction
+/// systems passes its own distance to [`raycast`].
 pub const INTERACTION_REACH: f32 = 6.0;
 
 /// Describes the first solid voxel intersected by a ray.

@@ -105,7 +105,7 @@ run framework systems, but it will not generate new chunks.
 |---|---|
 | Engine | `WorldPlugin`, `WorldConfigPlugin`, `RenderPlugin<V>`, `MeshPlugin<V>`, `OcclusionPlugin<V>`, `LoadingPlugin`, `PausePlugin`, `WorldClockPlugin` |
 | World Data | `GeneratorPlugin<V>`, `MultiGeneratorPlugin<V>`, `PersistencePlugin<V>`, `WorldManifestPlugin` |
-| Gameplay | `MiningPlugin`, `PlacementPlugin`, `PlayerPlugin<V>`, `HotbarPlugin`, `HotbarLayoutPlugin`, `DropsPlugin<V, I>`, `DeathDropsPlugin<I>`, `CraftingPlugin<I>`, `MobPlugin<V>`, `MobSpawnerPlugin<V>`, `VoxelContentPlugin<V>`, `ItemContentPlugin<I>`, `BlockDropContentPlugin<I>`, `VoxelStatsPlugin`, `VoxelEffectsPlugin` |
+| Gameplay | `MiningPlugin`, `AreaMiningPlugin`, `PlacementPlugin`, `PlayerPlugin<V>`, `HotbarPlugin`, `HotbarLayoutPlugin`, `DropsPlugin<V, I>`, `DeathDropsPlugin<I>`, `CraftingPlugin<I>`, `MobPlugin<V>`, `MobSpawnerPlugin<V>`, `VoxelContentPlugin<V>`, `ItemContentPlugin<I>`, `BlockDropContentPlugin<I>`, `VoxelStatsPlugin`, `VoxelEffectsPlugin` |
 | Default Implementation | `FragmentPlugin`, `MiningOverlayPlugin`, `SkyboxPlugin`, `SfxPlugin`, `DefaultAudioPlugin`, `UiPlugin`, `CrosshairPlugin`, `LoadingScreenPlugin`, `HotbarUiPlugin`, `HotbarContentPlugin<I>`, `PickupNotificationPlugin<I>`, `DropVisualPlugin<I>`, `PauseMenuPlugin`, `SettingsPlugin`, `VoxelHudPlugin`, `DebugOverlayPlugin`, `DayCyclePlugin`, `AmbientParticlesPlugin`, `SceneLightingPlugin`, `HeadlampPlugin`, `PlacedLightsPlugin` |
 | Convenience | `VoxelCorePlugin<V>`, `VoxelPlugin<V>`, `MiningInputPlugin<V, I>`, `PlacementInputPlugin<V, I>`, `CraftingUiPlugin<I>`, `CrosshairTargetPlugin<V>`, `AutomationPlugin` |
 

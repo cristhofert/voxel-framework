@@ -3089,7 +3089,10 @@ mod gameplay_input_tests {
             .add_plugins((MiningPlugin, PlacementPlugin, HotbarPlugin))
             .add_plugins(MiningInputPlugin::<V, DefaultItem>::new())
             .add_plugins(PlacementInputPlugin::<V, DefaultItem>::new())
-            .insert_resource(MiningConfig { break_time: 1.0 })
+            .insert_resource(MiningConfig {
+                break_time: 1.0,
+                ..Default::default()
+            })
             .insert_resource({
                 let mut items = crate::content::ItemRegistry::<DefaultItem>::default();
                 items

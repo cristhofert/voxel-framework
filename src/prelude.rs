@@ -93,7 +93,8 @@ pub use crate::chunk::face_to_state;
 #[cfg(feature = "items")]
 pub use crate::interaction::MiningInputPlugin;
 pub use crate::interaction::{
-    MiningConfig, MiningPlugin, MiningProgress, MiningState, VoxelBroken, stop_mining, tick_mining,
+    AreaMiningConfig, AreaMiningPlugin, MiningConfig, MiningPlugin, MiningProgress, MiningState,
+    VoxelBroken, stop_mining, tick_mining,
 };
 
 // Mining overlay (optional Default Implementation plugin)

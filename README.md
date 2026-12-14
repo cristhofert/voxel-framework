@@ -326,7 +326,7 @@ framework features.
 | `world/occlusion` | `OcclusionPlugin`, `is_chunk_occluded` — hides chunks fully enclosed by solid neighbors |
 | `world/collision` | Sphere and capsule collision detection and resolution against solid voxels |
 | `world/clock` | `WorldClock` (time of day) and `WorldClockPlugin`, read by mob spawn windows and the day cycle |
-| `interaction/mining` | `MiningPlugin`, `MiningConfig`, `MiningState`, `tick_mining`, `stop_mining`, `VoxelBroken`, `MiningProgress` |
+| `interaction/mining` | `MiningPlugin`, `AreaMiningPlugin`, `AreaMiningConfig`, `MiningConfig`, `MiningState`, `tick_mining`, `stop_mining`, `VoxelBroken`, `MiningProgress` |
 | `interaction/mining_overlay` | Optional `MiningOverlayPlugin`, `MiningOverlayConfig`, `MiningOverlayStage`, `mining_overlay_stage` |
 | `interaction/placement` | `PlacementPlugin`, `PlacementConfig`, `PlacementState`, `try_place_voxel`, `tick_placement`, `VoxelPlaced` |
 | `pause` | `PauseState` (`Playing` / `Paused`) and `PausePlugin`: the pause every gameplay system reads |
@@ -1368,11 +1368,9 @@ fn my_mining_system(
 }
 ```
 
-The input adapter mines a 2×2 patch on the struck face after the primary
-voxel breaks. Every neighboring voxel independently requires the active tool
-to meet its mining level (`BlockRegistry::mining_level_of`). Protected neighbors remain intact and emit no
-`VoxelBroken` message, so they cannot produce drops through the drop plugin.
-The raycast reach remains six world units.
+The input adapter (`MiningInputPlugin<V, I>`) breaks one voxel per completed
+action: the voxel the camera ray hits within `MiningConfig::reach` (default
+`6.0` world units).
 
 Call `stop_mining` when the button is released to reset progress:
 
@@ -1380,11 +1378,31 @@ Call `stop_mining` when the button is released to reset progress:
 stop_mining(&mut state);
 ```
 
-Override break time via `MiningConfig`:
+Override break time and the adapter's reach via `MiningConfig`:
 
 ```rust
-app.insert_resource(MiningConfig { break_time: 2.0 });
+app.insert_resource(MiningConfig { break_time: 2.0, reach: 4.0 });
 ```
+
+#### Area mining
+
+`AreaMiningPlugin` is an opt-in Gameplay plugin, in no bundle. With it, the
+input adapter also breaks the other voxels of a `size × size` square on the
+struck face, in the same frame. An odd size is centered on the mined voxel;
+an even size extends from it toward the quadrant of the face the ray hit;
+`0` and `1` break only the mined voxel.
+
+```rust
+app.add_plugins(AreaMiningPlugin::new(3)); // 3×3; `new(2)` is the old 2×2 patch
+```
+
+Every extra voxel is checked on its own: it breaks only when the active tool
+meets its mining level (`BlockRegistry::mining_level_of`) and its hardness is
+above `0.0`. Each voxel that breaks sends `VoxelBroken` and `ChunkModified`,
+so it drops and remeshes like the mined one; a protected voxel stays and
+sends nothing. The plugin inserts `AreaMiningConfig { size }`, which the game
+may change or remove at runtime. Game code that calls `tick_mining` itself is
+not affected.
 
 ### Mining progress overlay
 
@@ -1466,7 +1484,7 @@ app.insert_resource(PlacementConfig { cooldown: 0.5 });
 `PlacementInputPlugin<V, I>` (feature `items`) is the input adapter: on a
 right-button press it places the voxel of the item in the selected hotbar slot
 of the `PlayerInventory`, against the face the camera looks at within
-`INTERACTION_REACH` (6 world units, as for mining), and removes one item from that slot
+`INTERACTION_REACH` (6 world units, the default reach of mining), and removes one item from that slot
 when the voxel is placed. Which voxel an item places is game data in the item
 registry:
 
