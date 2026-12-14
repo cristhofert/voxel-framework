@@ -24,6 +24,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `HudElementSnapshot` has a new `conditional_styles` field. Source-breaking
   for code that builds `HudElementSnapshot` with a struct literal or matches
   `HudBindingKind` or `HudDefinitionError` exhaustively (#199).
+- Stats report bounds and thresholds. `StatDefinition::threshold(value)`
+  adds an author-defined threshold (`thresholds()` reads them, sorted and
+  inside the bounds; `StatDefinitionSnapshot::thresholds` carries them), and
+  every `StatChanged` lists in its new `crossings` field the bounds the change
+  reached and the thresholds it crossed (`StatCrossing { mark: StatMark,
+  direction: StatDirection }`), in the order the value passed them.
+  `reached_min()`, `reached_max()`, `crossed_down(t)` and `crossed_up(t)`
+  answer the usual questions; a stat held at a bound sends nothing, so a game
+  reacts once when a stat runs out. `StatDefinition::crossings(previous,
+  current)` is the pure function behind it. Source-breaking for code that
+  builds `StatChanged` or `StatDefinitionSnapshot` with a struct literal
+  (#198).
+- Every `StatSet` holds the registered stats: a set inserted on an entity
+  receives the stats registered at that moment, and a stat registered later
+  reaches the `StatSet` resource and every `StatSet` component before the
+  next `Update`, with `VoxelStatsPlugin` or `PlayerPlugin`. Stored values are
+  never overwritten. Rebuilding a set with `StatSet::from_registry` after a
+  registration is no longer needed; `len`, `iter` and `snapshot` now list
+  those stats too (#198).
+- `PlayerRespawnSystems`, the system set of `health_system` and
+  `respawn_system`. A game system that sends `PlayerDied` or `PlayerDamaged`
+  ordered `.before(PlayerRespawnSystems)` has the death and the respawn in the
+  same frame, without ordering against the player's internal systems (#198).
 
 - Automation scripts and the remote `voxel.run` method can drive the mouse:
   `mouse_button` presses, holds or releases a button (`left`, `right`,
