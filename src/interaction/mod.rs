@@ -21,8 +21,8 @@ pub mod placement;
 #[cfg(feature = "items")]
 pub use mining::MiningInputPlugin;
 pub use mining::{
-    MiningConfig, MiningPlugin, MiningProgress, MiningState, VoxelBroken, mining_input_system,
-    stop_mining, tick_mining,
+    AreaMiningConfig, AreaMiningPlugin, MiningConfig, MiningPlugin, MiningProgress, MiningState,
+    VoxelBroken, mining_input_system, stop_mining, tick_mining,
 };
 pub use mining_overlay::{
     MiningOverlay, MiningOverlayConfig, MiningOverlayPlugin, MiningOverlayStage,

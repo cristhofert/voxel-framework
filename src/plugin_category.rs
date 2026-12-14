@@ -28,9 +28,9 @@ use crate::crafting::{CraftingPlugin, CraftingUiPlugin};
 use crate::effects::VoxelEffectsPlugin;
 use crate::fragments::FragmentPlugin;
 use crate::generator::{GeneratorPlugin, MultiGeneratorPlugin};
+use crate::interaction::{AreaMiningPlugin, MiningOverlayPlugin, MiningPlugin, PlacementPlugin};
 #[cfg(feature = "items")]
 use crate::interaction::{MiningInputPlugin, PlacementInputPlugin};
-use crate::interaction::{MiningOverlayPlugin, MiningPlugin, PlacementPlugin};
 #[cfg(feature = "items")]
 use crate::items::{
     DeathDropsPlugin, DropVisualPlugin, DropsPlugin, HotbarLayoutPlugin, HotbarPlugin, ItemType,
@@ -135,6 +135,9 @@ impl WorldDataPlugin for WorldManifestPlugin {}
 
 impl VoxelFrameworkPlugin for MiningPlugin {}
 impl GameplayPlugin for MiningPlugin {}
+
+impl VoxelFrameworkPlugin for AreaMiningPlugin {}
+impl GameplayPlugin for AreaMiningPlugin {}
 
 impl VoxelFrameworkPlugin for PlacementPlugin {}
 impl GameplayPlugin for PlacementPlugin {}
