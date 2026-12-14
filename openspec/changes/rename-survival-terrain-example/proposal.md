@@ -20,11 +20,15 @@ Scope:
   branches that touch the example rebase easily.
 - Out of scope: dated records (`CHANGELOG.md` released sections,
   `docs/verification/*`, `openspec/changes/**` of other changes and the
-  archive) keep the name they had when written; the rustdoc in `src/voxel.rs`
-  and `src/player/mod.rs` that names games as a style reference is not about
-  the example (#177 rethinks the palette defaults).
+  archive) keep the name they had when written.
+- Rustdoc of `src/voxel.rs` (`DefaultTerrainVoxel`) and `src/player/mod.rs`
+  (`PlayerMode::Grounded`, `MOUSE_SCALE`, `Player::sensitivity`) that named
+  games as a style reference is reworded without them, on request of the
+  repository owner. Other modules that still name a game in rustdoc
+  (`fragments`, `items`, `mobs`, `settings`) are not touched.
 
-Affected modules: no library code changes; `src/world/config.rs` tests only.
+Affected modules: no library behavior changes; `src/world/config.rs` tests,
+rustdoc in `src/voxel.rs` and `src/player/mod.rs`.
 
 Consumer impact:
 

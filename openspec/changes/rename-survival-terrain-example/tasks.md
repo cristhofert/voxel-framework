@@ -12,6 +12,8 @@
 
 - [x] 3. README, AGENTS.md, CONTRIBUTING.md, `llms.txt`, `docs/automation.md`, `assets/CREDITS.md`, `examples/basic_world.md`; `CHANGELOG.md` (Changed, with the save folder).
 
+- [x] 5. Reword the rustdoc in `src/voxel.rs` and `src/player/mod.rs` that named games.
+
 ## Verify
 
 - [x] 4. fmt, both clippy lanes, `cargo doc`, `scripts/check-examples.sh`, tests in both feature sets; run the renamed automation script; `verify-report.md`.

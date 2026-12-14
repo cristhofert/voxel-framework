@@ -48,3 +48,11 @@ Not checked: the audio files under `assets/survival_terrain/audio/` were not
 listened to; they load through the same renamed prefix as the textures. The
 hotbar shows no icons for the seeded items, as on `dev` (noted in
 `place-held-item`).
+
+## Rustdoc follow-up
+
+After rewording the rustdoc in `src/voxel.rs` and `src/player/mod.rs`:
+`cargo fmt --check`, both clippy lanes and `cargo doc --no-deps
+--all-features` clean (same pre-existing `hud.rs` warning);
+`cargo test --doc voxel` 8 passed and `cargo test --doc player` 11 passed
+(`--test-threads=1`).

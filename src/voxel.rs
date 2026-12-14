@@ -411,7 +411,7 @@ impl VoxelType for DefaultVoxel {
     }
 }
 
-/// Built-in terrain voxel palette for Minetest/Minecraft-style worlds.
+/// Built-in terrain voxel palette for grounded block worlds (grass, dirt, stone, water).
 ///
 /// `DefaultTerrainVoxel` is a ten-material palette tuned for procedural
 /// heightmap terrain. Use it with [`crate::generator::terrain::TerrainGenerator`]

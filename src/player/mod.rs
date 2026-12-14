@@ -299,7 +299,7 @@ pub struct PlayerCrouching(pub bool);
 /// - [`PlayerMode::FreeFlightSixDof`] — classic 6DOF, no gravity.  Default.
 /// - [`PlayerMode::FreeFlightAnchored`] — free flight with a world-axis-anchored horizon.
 /// - [`PlayerMode::Grounded`] — gravity + jump, WASD on the XZ plane, pitch
-///   clamped to ±89°.  Suitable for Minetest / Minecraft–style games.
+///   clamped to ±89°.  Suitable for games that walk on terrain.
 #[derive(Debug, Clone)]
 pub enum PlayerMode {
     /// Six-degrees-of-freedom flight. No gravity, no pitch clamp, Q/E roll.
@@ -501,7 +501,7 @@ pub struct PlayerImpact {
 ///
 /// Mouse deltas arrive in pixels (often `10+` per frame) so a raw multiplier of
 /// `1.0` would spin the camera wildly. This constant converts pixels to a base
-/// rad/px rate comparable to Minecraft, so that `sensitivity = 1.0` feels
+/// rad/px rate of about 0.17° per pixel, so that `sensitivity = 1.0` feels
 /// "normal". Users scale around this via the Settings slider (10% → very slow,
 /// 100% → default, above 100% would be faster but the slider caps there).
 const MOUSE_SCALE: f32 = 0.003;
@@ -615,7 +615,7 @@ pub struct Player {
     /// frame rate.
     pub speed: f32,
     /// Mouse sensitivity multiplier (dimensionless). `1.0` matches the default
-    /// "Minecraft-like" feel via the internal `MOUSE_SCALE` constant; lower
+    /// mouse feel set by the internal `MOUSE_SCALE` constant; lower
     /// values are slower, higher values are faster. The Settings slider exposes
     /// the range `0.10`–`1.00` (10%–100%) to the user.
     pub sensitivity: f32,
