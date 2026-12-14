@@ -129,7 +129,8 @@ the drops of a broken voxel and the voxel an item places. **Holds.**
   registries. A field is added or removed only with a new
   `schema_version`. **Holds** (#185).
 - Every saved file is written atomically, chunk files carry a versioned
-  header, and errors are logged through `bevy::log`. **Pending (#182).**
+  header, and errors are logged through `bevy::log` (its `tracing` macros).
+  **Holds.** The inventory keeps its own atomic writer.
 - Before 1.0, the save format may change in a 0.x minor release; the
   changelog says so. There is no long-term compatibility promise. **Holds.**
 

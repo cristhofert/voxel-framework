@@ -292,8 +292,8 @@ impl WorldConfig {
         match WorldManifest::read(&world_dir) {
             Ok(manifest) => manifest.into_config(),
             Err(e) => {
-                eprintln!(
-                    "voxel-framework: could not read {} ({e}), using defaults",
+                tracing::warn!(
+                    "could not read {} ({e}), using defaults",
                     world_dir.join("world.json").display()
                 );
                 Self {
@@ -326,9 +326,7 @@ pub(crate) fn load_world_config(
 
     let config = WorldConfig::from_file("world.toml")
         .inspect_err(|e| {
-            eprintln!(
-                "voxel-framework: world.toml not found or invalid ({e}), using default WorldConfig"
-            );
+            tracing::warn!("world.toml not found or invalid ({e}), using default WorldConfig");
         })
         .unwrap_or_default();
 

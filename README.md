@@ -1067,6 +1067,12 @@ App::new()
 
 On load, the generator pipeline's background task calls `try_load_chunk` first. If a saved file exists for a given coordinate it is restored and generation is skipped; no chunk file is read on the main thread. A restored chunk is not written back until it is edited again.
 
+### How files are written
+
+Every file the framework saves (chunk files, `player_data.json`, `settings.json`, `world.json`, automation reports) is written to a temporary file next to it (`.{name}.{pid}.{n}.tmp`), synced, and then renamed over the old file. A crash or a failed write leaves the previous file as it was; a temporary file left behind by a crash is ignored when loading. Failures are logged as `warn!` / `error!` events of the `tracing` crate, the macros `bevy::log` re-exports, so Bevy's `LogPlugin` filter controls them without the framework turning on Bevy's `bevy_log` feature. `save_spawn_position` and `PersistedSettings::save_to` return an `std::io::Result<()>`.
+
+A chunk file starts with the four bytes `VXCH` and a format version byte (`1`), followed by one voxel byte per voxel, one state byte per voxel and, when the chunk has exposed faces, the `XFAC` section. Files written before 0.15 have no header and still load; files written by 0.15 cannot be read by older versions.
+
 `Chunk::is_dirty()` reports whether a chunk has unsaved changes. `Chunk::set` and `Chunk::set_state` track them for you; if you write the public `Chunk::states` array directly, call `Chunk::mark_dirty()` so the change is saved.
 
 ## Meshing budget
@@ -2108,7 +2114,7 @@ App::new()
 - A saved render distance equal to the configured load distance, in whole chunks, leaves both distances as they are: a `world.toml` with 150 world units and a saved `9` keep 150 and your unload distance. A different one sets the load distance to that many chunks and the unload distance to the load distance plus `RENDER_DISTANCE_UNLOAD_MARGIN` (32 world units), which is what the menu does.
 - The file follows `WorldStorage` (see "Where a world is stored"). With `WorldStorage::disabled()` nothing is read or written.
 
-For different rules, skip the plugin and use `PersistedSettings::load_from`, `apply`, `capture` and `save_to` from your own systems.
+For different rules, skip the plugin and use `PersistedSettings::load_from`, `apply`, `capture` and `save_to` from your own systems; `save_to` returns the write error, if any.
 
 ### Options defined by the game
 

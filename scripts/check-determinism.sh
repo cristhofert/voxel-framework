@@ -27,6 +27,7 @@ reproducible_paths=(
     src/noise
     src/world/persistence.rs
     src/items/persistence.rs
+    src/atomic_write.rs
 )
 
 random_pattern='\b(thread_rng|rand::random|rand::rng|fastrand|OsRng)\b'

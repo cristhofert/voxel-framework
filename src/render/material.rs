@@ -286,7 +286,7 @@ pub fn upgrade_to_texture_material(
             .insert(MeshMaterial3d(mat_handle.clone()));
     }
 
-    eprintln!(
+    tracing::info!(
         "voxel texture array active — {} chunk(s) upgraded to ChunkMaterial",
         rendered_chunks.iter().count()
     );

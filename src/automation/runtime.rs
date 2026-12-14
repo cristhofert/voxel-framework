@@ -553,7 +553,7 @@ impl AutomationState {
                 continue;
             }
             if let Err(error) = self.apply(world, &step) {
-                eprintln!("voxel-framework: automation: remote step failed: {error}");
+                tracing::error!("automation: remote step failed: {error}");
                 self.last_error = Some(error);
             }
         }
@@ -703,8 +703,8 @@ impl AutomationState {
     }
 
     fn fail(&mut self, world: &mut World, error: String) {
-        eprintln!(
-            "voxel-framework: automation: script failed at step {}: {error}",
+        tracing::error!(
+            "automation: script failed at step {}: {error}",
             self.next_step.saturating_sub(1)
         );
         self.last_error = Some(error);
@@ -718,12 +718,9 @@ impl AutomationState {
         let failed = self.last_error.is_some();
         self.write_report();
         if failed {
-            eprintln!("voxel-framework: automation: script ended with an error");
+            tracing::error!("automation: script ended with an error");
         } else {
-            eprintln!(
-                "voxel-framework: automation: script finished ({} steps)",
-                self.next_step
-            );
+            tracing::info!("automation: script finished ({} steps)", self.next_step);
         }
         if exit {
             world.write_message(if failed {
@@ -742,7 +739,7 @@ impl AutomationState {
             "steps": self.report,
         });
         if let Err(error) = self.write_json("report", &report) {
-            eprintln!("voxel-framework: automation: {error}");
+            tracing::error!("automation: {error}");
         }
     }
 
@@ -765,7 +762,7 @@ impl AutomationState {
     fn write_json(&self, name: &str, value: &Value) -> Result<PathBuf, String> {
         let path = self.output_path(name, "json")?;
         let text = serde_json::to_string_pretty(value).map_err(|error| error.to_string())?;
-        std::fs::write(&path, text)
+        crate::atomic_write::atomic_write(&path, text.as_bytes())
             .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
         Ok(path)
     }

@@ -2184,7 +2184,12 @@ fn load_spawn_on_startup(
         spawn_point.0 = pos;
     } else {
         // First run: persist the configured default so subsequent runs reload it.
-        persistence::save_spawn_position(config.spawn_position, &data_dir);
+        if let Err(error) = persistence::save_spawn_position(config.spawn_position, &data_dir) {
+            tracing::warn!(
+                "failed to save the spawn point in '{}': {error}",
+                data_dir.display()
+            );
+        }
     }
 }
 
@@ -2199,8 +2204,13 @@ fn save_spawn_on_exit(
     mut exit_reader: bevy::ecs::message::MessageReader<AppExit>,
 ) {
     for _ in exit_reader.read() {
-        if let Some(data_dir) = storage.world_dir() {
-            persistence::save_spawn_position(spawn_point.0, data_dir);
+        if let Some(data_dir) = storage.world_dir()
+            && let Err(error) = persistence::save_spawn_position(spawn_point.0, &data_dir)
+        {
+            tracing::warn!(
+                "failed to save the spawn point in '{}': {error}",
+                data_dir.display()
+            );
         }
     }
 }
@@ -3430,7 +3440,7 @@ mod tests {
     #[test]
     fn a_saved_spawn_is_read_from_the_world_directory_of_the_storage() {
         let dir = tempfile::tempdir().unwrap();
-        persistence::save_spawn_position(Vec3::new(7.0, 8.0, 9.0), dir.path().join("w"));
+        persistence::save_spawn_position(Vec3::new(7.0, 8.0, 9.0), dir.path().join("w")).unwrap();
         let mut app = storage_app(crate::world::WorldStorage::new(dir.path(), "w"));
 
         app.update();
@@ -3444,7 +3454,7 @@ mod tests {
     #[test]
     fn without_storage_the_player_reads_and_writes_no_file() {
         let dir = tempfile::tempdir().unwrap();
-        persistence::save_spawn_position(Vec3::new(7.0, 8.0, 9.0), dir.path().join("w"));
+        persistence::save_spawn_position(Vec3::new(7.0, 8.0, 9.0), dir.path().join("w")).unwrap();
         let saved = std::fs::read(dir.path().join("w").join("player_data.json")).unwrap();
         let mut app = storage_app(crate::world::WorldStorage::new(dir.path(), "w"));
         app.insert_resource(crate::world::WorldStorage::disabled());

@@ -93,11 +93,14 @@ impl WorldManifest {
     }
 
     /// Write manifest to `{world_dir}/world.json`. Creates dirs if needed.
+    ///
+    /// The file is replaced atomically: a failed or interrupted write keeps
+    /// the previous manifest.
     pub fn write(&self, world_dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(world_dir)?;
         let path = world_dir.join("world.json");
-        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        std::fs::write(path, json)
+        let json = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
+        crate::atomic_write::atomic_write(&path, &json)
     }
 
     /// Read manifest from `{world_dir}/world.json`.
@@ -154,14 +157,8 @@ fn write_manifest_system(world_config: &WorldConfig, world_dir: &Path) {
     }
 
     match WorldManifest::from_config(world_config).write(world_dir) {
-        Ok(()) => eprintln!(
-            "voxel-framework: world manifest written to {:?}",
-            manifest_path
-        ),
-        Err(e) => eprintln!(
-            "voxel-framework: failed to write world manifest to {:?}: {e}",
-            manifest_path
-        ),
+        Ok(()) => tracing::info!("world manifest written to {:?}", manifest_path),
+        Err(e) => tracing::error!("failed to write world manifest to {:?}: {e}", manifest_path),
     }
 }
 
