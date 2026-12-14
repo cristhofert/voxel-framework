@@ -139,10 +139,12 @@ fn removed_names_stay_reachable() {
     };
     use voxel_framework::ui::crosshair_target_system;
     #[cfg(feature = "items")]
-    use voxel_framework::world::placement_input_system;
+    use voxel_framework::interaction::placement_input_system;
+    use voxel_framework::interaction::{
+        mining_input_system, mining_overlay_stage, mining_overlay_transform, update_mining_overlay,
+    };
     use voxel_framework::world::{
-        capsule_overlaps_voxels, is_chunk_occluded, mining_input_system, mining_overlay_stage,
-        mining_overlay_transform, resolve_capsule_collision, resolve_sphere_collision,
-        sphere_overlaps_voxels, update_mining_overlay,
+        capsule_overlaps_voxels, is_chunk_occluded, resolve_capsule_collision,
+        resolve_sphere_collision, sphere_overlaps_voxels,
     };
 }

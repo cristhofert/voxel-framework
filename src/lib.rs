@@ -35,7 +35,7 @@
 //! |----------|---------|----------|
 //! | Engine | Foundation for streamable/renderable voxel worlds | [`world::WorldPlugin`], [`mesh::MeshPlugin`], [`render::RenderPlugin`] |
 //! | World Data | Chunk sources, generation, persistence, lifecycle data | [`generator::GeneratorPlugin`], [`world::PersistencePlugin`] |
-//! | Gameplay | Reusable rules and interactions | [`content::VoxelContentPlugin`], [`stats::VoxelStatsPlugin`], [`effects::VoxelEffectsPlugin`], [`world::mining::MiningPlugin`], [`world::placement::PlacementPlugin`], [`player::PlayerPlugin`] |
+//! | Gameplay | Reusable rules and interactions | [`content::VoxelContentPlugin`], [`stats::VoxelStatsPlugin`], [`effects::VoxelEffectsPlugin`], [`interaction::MiningPlugin`], [`interaction::PlacementPlugin`], [`player::PlayerPlugin`] |
 //! | Default Implementation | Replaceable UI/audio/visual defaults | [`ui::UiPlugin`], [`ui::VoxelHudPlugin`], [`skybox::SkyboxPlugin`], [`audio::DefaultAudioPlugin`] |
 //! | Convenience | Compatibility bundles, input adapters, recipes, prototyping helpers | [`VoxelCorePlugin`], [`VoxelPlugin`] |
 //!
@@ -155,6 +155,7 @@ pub mod effects;
 pub mod fragments;
 pub mod generator;
 pub mod headless;
+pub mod interaction;
 #[cfg(feature = "items")]
 pub mod items;
 pub mod lighting;
@@ -163,6 +164,7 @@ pub mod mesh;
 pub mod mobs;
 pub mod noise;
 pub mod particles;
+pub mod pause;
 pub mod player;
 pub mod plugin_category;
 pub mod prelude;
@@ -182,6 +184,8 @@ use bevy::prelude::*;
 
 use audio::SfxPlugin;
 use fragments::FragmentPlugin;
+use interaction::MiningPlugin;
+use interaction::PlacementPlugin;
 #[cfg(feature = "items")]
 use items::hotbar::HotbarPlugin;
 use mesh::MeshPlugin;
@@ -191,9 +195,7 @@ use ui::UiPlugin;
 use voxel::DefaultVoxel;
 use voxel::VoxelType;
 use world::loading::LoadingPlugin;
-use world::mining::MiningPlugin;
 use world::occlusion::OcclusionPlugin;
-use world::placement::PlacementPlugin;
 use world::{WorldConfigPlugin, WorldPlugin};
 
 /// Convenience bundle for the historical core voxel runtime.
@@ -222,8 +224,8 @@ use world::{WorldConfigPlugin, WorldPlugin};
 /// | `RenderPlugin<V>` | Shared chunk PBR material and entity spawn |
 /// | `MeshPlugin<V>` | Greedy mesh generation and chunk despawn |
 /// | `OcclusionPlugin<V>` | Neighbor-solid chunk occlusion |
-/// | [`world::mining::MiningPlugin`] | Gameplay primitive for voxel removal |
-/// | [`world::placement::PlacementPlugin`] | Gameplay primitive for voxel placement |
+/// | [`interaction::MiningPlugin`] | Gameplay primitive for voxel removal |
+/// | [`interaction::PlacementPlugin`] | Gameplay primitive for voxel placement |
 /// | [`world::loading::LoadingPlugin`] | World loading state machine |
 ///
 /// # Not included (opt-in)

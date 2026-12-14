@@ -43,7 +43,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::audio::SfxConfig;
 use crate::player::PlayerConfig;
-use crate::ui::SaveSettingsRequest;
 use crate::world::{ChunkManager, WorldConfig, WorldStorage};
 
 pub use custom::{
@@ -257,6 +256,18 @@ fn write_settings_file(path: &Path, json: &[u8]) -> std::io::Result<()> {
     }
     crate::atomic_write::atomic_write(path, json)
 }
+
+// ─── Messages ─────────────────────────────────────────────────────────────────
+
+/// Asks for the current settings to be written to disk.
+///
+/// [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin) writes it when the player
+/// clicks Back in the Settings submenu. [`SettingsPlugin`] writes the current
+/// settings (FOV, volume, render distance, sensitivity) to disk when it
+/// arrives. Without that plugin the host game listens for this message and
+/// persists them with [`PersistedSettings`].
+#[derive(Message, Debug, Clone)]
+pub struct SaveSettingsRequest;
 
 // ─── SettingsPlugin ───────────────────────────────────────────────────────────
 

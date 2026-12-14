@@ -48,7 +48,7 @@
 use bevy::prelude::*;
 
 use crate::generator::GeneratorSystems;
-use crate::world::VoxelBroken;
+use crate::interaction::VoxelBroken;
 
 // ─── Resources ───────────────────────────────────────────────────────────────
 

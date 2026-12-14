@@ -171,7 +171,7 @@ pub fn light_rotation(direction: Vec3) -> Quat {
 /// Marker on the directional light created from [`SceneLightingConfig::sun`].
 ///
 /// It is a different component from the day cycle's
-/// [`SunLight`](crate::world::SunLight), so the two plugins do not edit each
+/// [`SunLight`](crate::lighting::SunLight), so the two plugins do not edit each
 /// other's lights.
 #[derive(Component, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SceneSunLight;
@@ -561,7 +561,7 @@ mod tests {
 
     #[test]
     fn day_cycle_sun_is_not_touched() {
-        use crate::world::SunLight;
+        use crate::lighting::SunLight;
 
         let mut app = app_with(SceneLightingConfig {
             sun: Some(SunConfig {

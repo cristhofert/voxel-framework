@@ -183,12 +183,12 @@ fn spawn_block_info_ui(mut commands: Commands) {
 /// open, as the framework does with its crosshair: a HUD of the game drawn
 /// over a menu reads as part of the menu.
 fn hide_block_info_in_menus(
-    pause: Res<State<PauseMenuState>>,
+    pause: Res<State<PauseState>>,
     mut text_q: Query<&mut Visibility, With<BlockInfoText>>,
 ) {
     let wanted = match pause.get() {
-        PauseMenuState::Playing => Visibility::Inherited,
-        PauseMenuState::Paused | PauseMenuState::Settings => Visibility::Hidden,
+        PauseState::Playing => Visibility::Inherited,
+        PauseState::Paused => Visibility::Hidden,
     };
     for mut visibility in &mut text_q {
         visibility.set_if_neq(wanted);
@@ -383,6 +383,8 @@ fn main() -> AppExit {
         .add_plugins(CraftingUiPlugin::<DefaultItem>::new())
         // ── Day/night cycle (manages sun + sky color) ────────────────────────
         .add_plugins(DayCyclePlugin)
+        // ── Pickup notifications for the example's item type ─────────────────
+        .add_plugins(PickupNotificationPlugin::<DefaultItem>::new())
         // ── Debug overlay (F3 toggle) ────────────────────────────────────────
         .add_plugins(DebugOverlayPlugin)
         // ── Mobs (patrol + chase + attack), spawned by day/night rules ──────
@@ -403,10 +405,9 @@ fn main() -> AppExit {
             generator: Arc::new(TerrainGenerator::new(TerrainConfig::default())),
         })
         .insert_resource(player_config)
-        .insert_resource(DayCycleConfig {
+        .insert_resource(WorldClock {
             day_length_secs: 300.0, // 5-minute days
             time_of_day: 0.35,      // start mid-morning — sun visible
-            ..default()
         })
         .insert_resource(world_config)
         // ── Block-info overlay (looked-at block) ─────────────────────────────
@@ -436,13 +437,13 @@ fn main() -> AppExit {
                 debug_apply_effects,
                 apply_effects.before(PlayerSystems),
             )
-                .run_if(in_state(PauseMenuState::Playing)),
+                .run_if(in_state(PauseState::Playing)),
         )
         .add_systems(
             Update,
             (
                 update_effects_hud,
-                hide_block_info_in_menus.run_if(state_changed::<PauseMenuState>),
+                hide_block_info_in_menus.run_if(state_changed::<PauseState>),
                 attach_item_collector,
                 log_damage_and_respawn.after(PlayerSystems),
             ),
@@ -857,7 +858,7 @@ fn spawn_effects_hud(mut commands: Commands) {
 fn update_effects_hud(
     effects: Res<ActiveEffectSet>,
     registry: Res<EffectRegistry>,
-    pause: Res<State<PauseMenuState>>,
+    pause: Res<State<PauseState>>,
     mut root_q: Query<(Entity, &mut Visibility), With<EffectsHudRoot>>,
     row_q: Query<Entity, With<EffectHudRow>>,
     mut commands: Commands,
@@ -872,7 +873,7 @@ fn update_effects_hud(
     };
 
     // 2. Hide when no active effects, and while a menu is open.
-    if effects.is_empty() || *pause.get() != PauseMenuState::Playing {
+    if effects.is_empty() || *pause.get() != PauseState::Playing {
         *root_vis = Visibility::Hidden;
         return;
     }

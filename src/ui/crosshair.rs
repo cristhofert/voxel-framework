@@ -9,10 +9,10 @@
 use bevy::prelude::*;
 
 use crate::chunk::Chunk;
-use crate::ui::PauseMenuState;
+use crate::interaction::mining::ToolStats;
+use crate::pause::PauseState;
 use crate::voxel::VoxelType;
 use crate::world::ChunkManager;
-use crate::world::mining::ToolStats;
 use crate::world::raycast::raycast;
 
 // ─── Classic configuration ───────────────────────────────────────────────────
@@ -532,14 +532,14 @@ fn update_crosshair(
     }
 }
 
-/// Hides the crosshair while the pause menu or the settings screen is open,
-/// and shows it again when the game returns to `Playing`.
+/// Hides the crosshair while the game is paused (the pause menu or the
+/// settings screen is open), and shows it again when it returns to `Playing`.
 ///
-/// Writes only in the frame `PauseMenuState` changes, so a visibility the game
+/// Writes only in the frame [`PauseState`] changes, so a visibility the game
 /// sets on the crosshair while playing is kept. Does nothing when the state
-/// does not exist (no [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin)).
+/// does not exist (no [`PausePlugin`](crate::pause::PausePlugin)).
 fn hide_crosshair_in_menus(
-    pause: Option<Res<State<PauseMenuState>>>,
+    pause: Option<Res<State<PauseState>>>,
     mut roots: Query<&mut Visibility, With<CrosshairDrawn>>,
 ) {
     let Some(pause) = pause else {
@@ -549,8 +549,8 @@ fn hide_crosshair_in_menus(
         return;
     }
     let wanted = match pause.get() {
-        PauseMenuState::Playing => Visibility::Inherited,
-        PauseMenuState::Paused | PauseMenuState::Settings => Visibility::Hidden,
+        PauseState::Playing => Visibility::Inherited,
+        PauseState::Paused => Visibility::Hidden,
     };
     for mut visibility in &mut roots {
         visibility.set_if_neq(wanted);
@@ -571,8 +571,9 @@ fn hide_crosshair_in_menus(
 /// publish [`CrosshairTarget`]. Both resources are initialized by this plugin
 /// with defaults that keep the classic cross.
 ///
-/// When [`PauseMenuState`] exists, the crosshair is hidden while it is
-/// `Paused` or `Settings` and shown again when it returns to `Playing`. Its
+/// When [`PauseState`] exists, the crosshair is hidden while it is
+/// `Paused` (the pause menu and its settings screen) and shown again when it
+/// returns to `Playing`. Its
 /// visibility is only written in the frame the state changes; without the
 /// state it is never written.
 ///
@@ -618,7 +619,7 @@ impl Plugin for CrosshairPlugin {
 /// Initialized by [`CrosshairTargetPlugin`]; insert it first to override the
 /// default, or change it at runtime. The default, `6.0` world units, is the
 /// distance used by
-/// [`mining_input_system`](crate::world::mining::mining_input_system). A
+/// [`mining_input_system`](crate::interaction::mining::mining_input_system). A
 /// distance that is not finite and positive finds nothing.
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub struct CrosshairReach {
@@ -1132,16 +1133,16 @@ mod tests {
     fn menu_app(styles: CrosshairStyles) -> App {
         let mut app = App::new();
         app.add_plugins(bevy::state::app::StatesPlugin)
-            .init_state::<PauseMenuState>()
+            .init_state::<PauseState>()
             .insert_resource(styles)
             .add_plugins(CrosshairPlugin);
         app.update();
         app
     }
 
-    fn set_menu(app: &mut App, state: PauseMenuState) {
+    fn set_menu(app: &mut App, state: PauseState) {
         app.world_mut()
-            .resource_mut::<NextState<PauseMenuState>>()
+            .resource_mut::<NextState<PauseState>>()
             .set(state);
         app.update();
     }
@@ -1158,16 +1159,10 @@ mod tests {
         let mut app = menu_app(CrosshairStyles::default());
         assert_eq!(root_visibility(&mut app), Visibility::Inherited);
 
-        set_menu(&mut app, PauseMenuState::Paused);
+        set_menu(&mut app, PauseState::Paused);
         assert_eq!(root_visibility(&mut app), Visibility::Hidden);
 
-        set_menu(&mut app, PauseMenuState::Settings);
-        assert_eq!(root_visibility(&mut app), Visibility::Hidden);
-
-        set_menu(&mut app, PauseMenuState::Paused);
-        assert_eq!(root_visibility(&mut app), Visibility::Hidden);
-
-        set_menu(&mut app, PauseMenuState::Playing);
+        set_menu(&mut app, PauseState::Playing);
         assert_eq!(root_visibility(&mut app), Visibility::Inherited);
         assert_eq!(node_count(&mut app), 5);
     }
@@ -1178,13 +1173,13 @@ mod tests {
             idle: Some(CrosshairStyle::dot(4.0)),
             targeting: Some(CrosshairStyle::diamond(18.0)),
         });
-        set_menu(&mut app, PauseMenuState::Paused);
+        set_menu(&mut app, PauseState::Paused);
 
         set_target(&mut app, CrosshairTarget::Targeting);
         app.update();
         assert_eq!(root_visibility(&mut app), Visibility::Hidden);
 
-        set_menu(&mut app, PauseMenuState::Playing);
+        set_menu(&mut app, PauseState::Playing);
         assert_eq!(root_visibility(&mut app), Visibility::Inherited);
     }
 

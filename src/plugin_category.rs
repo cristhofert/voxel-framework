@@ -29,14 +29,19 @@ use crate::effects::VoxelEffectsPlugin;
 use crate::fragments::FragmentPlugin;
 use crate::generator::{GeneratorPlugin, MultiGeneratorPlugin};
 #[cfg(feature = "items")]
+use crate::interaction::{MiningInputPlugin, PlacementInputPlugin};
+use crate::interaction::{MiningOverlayPlugin, MiningPlugin, PlacementPlugin};
+#[cfg(feature = "items")]
 use crate::items::{
     DeathDropsPlugin, DropVisualPlugin, DropsPlugin, HotbarLayoutPlugin, HotbarPlugin, ItemType,
 };
+use crate::lighting::DayCyclePlugin;
 use crate::lighting::{HeadlampPlugin, PlacedLightsPlugin, SceneLightingPlugin};
 use crate::mesh::MeshPlugin;
 #[cfg(feature = "mobs")]
 use crate::mobs::{MobPlugin, MobSpawnerPlugin};
 use crate::particles::AmbientParticlesPlugin;
+use crate::pause::PausePlugin;
 use crate::player::PlayerPlugin;
 use crate::render::RenderPlugin;
 use crate::settings::SettingsPlugin;
@@ -50,14 +55,10 @@ use crate::ui::{
 use crate::ui::{HotbarContentPlugin, HotbarUiPlugin, PickupNotificationPlugin};
 use crate::voxel::VoxelType;
 use crate::world::manifest::WorldManifestPlugin;
-use crate::world::mining::MiningPlugin;
-use crate::world::mining_overlay::MiningOverlayPlugin;
 use crate::world::{
-    DayCyclePlugin, LoadingPlugin, OcclusionPlugin, PersistencePlugin, PlacementPlugin,
-    WorldConfigPlugin, WorldPlugin,
+    LoadingPlugin, OcclusionPlugin, PersistencePlugin, WorldClockPlugin, WorldConfigPlugin,
+    WorldPlugin,
 };
-#[cfg(feature = "items")]
-use crate::world::{MiningInputPlugin, PlacementInputPlugin};
 
 /// Marker for plugins that are part of the `voxel-framework` plugin catalog.
 pub trait VoxelFrameworkPlugin: Plugin {}
@@ -79,6 +80,12 @@ pub trait ConveniencePlugin: VoxelFrameworkPlugin {}
 
 impl VoxelFrameworkPlugin for WorldPlugin {}
 impl EnginePlugin for WorldPlugin {}
+
+impl VoxelFrameworkPlugin for PausePlugin {}
+impl EnginePlugin for PausePlugin {}
+
+impl VoxelFrameworkPlugin for WorldClockPlugin {}
+impl EnginePlugin for WorldClockPlugin {}
 
 impl VoxelFrameworkPlugin for WorldConfigPlugin {}
 impl EnginePlugin for WorldConfigPlugin {}

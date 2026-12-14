@@ -11,7 +11,7 @@
 //!
 //! ```no_run
 //! # use bevy::prelude::*;
-//! # use voxel_framework::world::placement::{
+//! # use voxel_framework::interaction::placement::{
 //! #     PlacementPlugin, PlacementConfig, PlacementState, VoxelPlaced,
 //! #     try_place_voxel, tick_placement,
 //! # };
@@ -51,7 +51,7 @@ use bevy::prelude::*;
 use crate::chunk::Chunk;
 use crate::voxel::VoxelType;
 
-use super::{ChunkManager, ChunkModified, record_voxel_edit};
+use crate::world::{ChunkManager, ChunkModified, record_voxel_edit};
 
 // ─── Resources ───────────────────────────────────────────────────────────────
 
@@ -198,7 +198,7 @@ fn voxel_world_pos(chunk_coord: IVec3, local: (usize, usize, usize)) -> Vec3 {
 ///
 /// ```no_run
 /// # use bevy::prelude::*;
-/// # use voxel_framework::world::placement::{PlacementConfig, PlacementState, VoxelPlaced, try_place_voxel};
+/// # use voxel_framework::interaction::placement::{PlacementConfig, PlacementState, VoxelPlaced, try_place_voxel};
 /// # use voxel_framework::world::{ChunkManager, ChunkModified};
 /// # use voxel_framework::chunk::Chunk;
 /// # use voxel_framework::voxel::DefaultVoxel;
@@ -291,7 +291,7 @@ pub fn try_place_voxel<V: VoxelType>(
 ///
 /// ```no_run
 /// # use bevy::prelude::*;
-/// # use voxel_framework::world::placement::{PlacementConfig, PlacementState, tick_placement};
+/// # use voxel_framework::interaction::placement::{PlacementConfig, PlacementState, tick_placement};
 /// fn every_frame(
 ///     mut state: ResMut<PlacementState>,
 ///     config:    Res<PlacementConfig>,
@@ -338,7 +338,7 @@ impl Plugin for PlacementPlugin {
 ///    [`PlayerInventory`](crate::items::inventory::PlayerInventory) and the
 ///    voxel it places ([`crate::content::ItemRegistry::voxel_for`]).
 /// 3. Raycasts from the active [`Camera3d`] up to
-///    [`INTERACTION_REACH`](super::INTERACTION_REACH) and calls [`try_place_voxel`] against the face it hits.
+///    [`INTERACTION_REACH`](crate::world::INTERACTION_REACH) and calls [`try_place_voxel`] against the face it hits.
 /// 4. Removes one item from that slot when the placement succeeds.
 ///
 /// An empty slot, an item that places no voxel, a missing
@@ -347,7 +347,7 @@ impl Plugin for PlacementPlugin {
 /// rule (infinite placement, another button) calls [`try_place_voxel`] from
 /// its own system instead.
 ///
-/// The system runs in [`GameplayInputSystems`](super::GameplayInputSystems),
+/// The system runs in [`GameplayInputSystems`](crate::world::GameplayInputSystems),
 /// which [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin) stops while a menu is
 /// open.
 ///
@@ -366,7 +366,7 @@ impl Plugin for PlacementPlugin {
 /// ```no_run
 /// use bevy::prelude::*;
 /// use voxel_framework::{VoxelPlugin, generator::{GeneratorPlugin, GeneratorResource}};
-/// use voxel_framework::world::placement::PlacementInputPlugin;
+/// use voxel_framework::interaction::placement::PlacementInputPlugin;
 /// use voxel_framework::voxel::DefaultTerrainVoxel;
 /// use voxel_framework::content::{ItemContentPlugin, ItemRegistry};
 /// use voxel_framework::items::DefaultItem;
@@ -414,7 +414,7 @@ impl<V: VoxelType, I: crate::items::ItemType> Plugin for PlacementInputPlugin<V,
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            placement_input_system::<V, I>.in_set(super::GameplayInputSystems),
+            placement_input_system::<V, I>.in_set(crate::world::GameplayInputSystems),
         );
     }
 }
@@ -469,10 +469,10 @@ pub fn placement_input_system<V: VoxelType, I: crate::items::ItemType>(
 
     // `transmute_lens` gives a read-only view without a second conflicting query.
     let mut lens = chunks.transmute_lens::<&crate::chunk::Chunk<V>>();
-    let Some(hit) = super::raycast::raycast(
+    let Some(hit) = crate::world::raycast::raycast(
         origin,
         direction,
-        super::raycast::INTERACTION_REACH,
+        crate::world::raycast::INTERACTION_REACH,
         &manager,
         &lens.query(),
     ) else {
