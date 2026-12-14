@@ -467,7 +467,10 @@ background_color = [0.1, 0.2, 0.3, 1.0]
                 "basic_world",
                 include_str!("../../examples/basic_world.toml"),
             ),
-            ("minetest", include_str!("../../examples/minetest.toml")),
+            (
+                "survival_terrain",
+                include_str!("../../examples/survival_terrain.toml"),
+            ),
         ] {
             for section in ["[lighting]", "[skybox]"] {
                 assert!(
