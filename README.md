@@ -2156,6 +2156,20 @@ app.insert_resource(PauseMenuTheme {
 
 Sound effects are split into a request layer and a playback layer. `SfxPlugin` (included in `VoxelPlugin`) turns framework events into `SfxRequest` messages; `DefaultAudioPlugin` (opt-in) plays them with Bevy audio, or you read the messages in your own playback system. `SfxConfig` maps each `SfxEvent` to asset paths and holds the SFX volume; it is an ordinary resource, so paths can be re-registered at runtime to swap a sound set.
 
+The framework requests every `SfxEvent` except `Custom`; the game only registers files:
+
+| Event | Requested by | When |
+|---|---|---|
+| `Mining` | `SfxPlugin`, from `MiningProgress` | When a voxel starts being mined, then every `SfxConfig::mining_interval` seconds (default `0.25`); not on the frame it breaks |
+| `MiningComplete` | `SfxPlugin`, from `VoxelBroken` | A voxel is broken |
+| `BlockPlace` | `SfxPlugin`, from `VoxelPlaced` | A voxel is placed |
+| `ItemPickup` | `DropsPlugin`, next to `ItemPickedUp` | A drop is collected (not when the container is full) |
+| `HotbarScroll` | `SfxPlugin`, from `HotbarSelectionChanged` (`items`) | The selected slot changes, by wheel or number key |
+| `PauseOpen`, `PauseClose` | `PauseMenuPlugin` | The pause menu opens or closes |
+| `Footstep(byte)` | `PlayerPlugin` | Each step on solid ground |
+
+`Mining`, `MiningComplete`, `BlockPlace`, `ItemPickup` and `Footstep` carry the world position. A `mining_interval` that is NaN, infinite, zero or negative keeps only the first `Mining` request of each voxel.
+
 ```rust
 use voxel_framework::prelude::*;
 

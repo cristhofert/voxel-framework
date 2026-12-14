@@ -48,6 +48,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ordered `.before(PlayerRespawnSystems)` has the death and the respawn in the
   same frame, without ordering against the player's internal systems (#198).
 
+- The framework now requests the sound events it defines but never sent:
+  `SfxPlugin` writes `SfxEvent::Mining` from `MiningProgress` (when a voxel
+  starts being mined, then every `SfxConfig::mining_interval` seconds,
+  default `0.25`, never on the break frame) and `SfxEvent::HotbarScroll`
+  from `HotbarSelectionChanged` (feature `items`); `DropsPlugin` writes
+  `SfxEvent::ItemPickup` at the drop's position next to each
+  `ItemPickedUp`. Files registered for these events now play with no game
+  system. A game that wrote these requests itself now gets two and removes
+  its own system. New public items: the field `SfxConfig::mining_interval`
+  (source-breaking for `SfxConfig` struct literals), the systems
+  `mining_progress_sfx_system` and `hotbar_sfx_system`, and
+  `MiningSfxState` (#202).
 - Automation scripts and the remote `voxel.run` method can drive the mouse:
   `mouse_button` presses, holds or releases a button (`left`, `right`,
   `middle`, `back`, `forward`, with the `tap` / `press` / `release` actions of
