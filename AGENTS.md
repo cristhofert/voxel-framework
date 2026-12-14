@@ -122,6 +122,12 @@ These Gameplay plugins are independent horizontal building blocks:
 - `VoxelEffectsPlugin` initializes an empty effect catalog and active-effect
   set; `ActiveEffectSet` can also be attached to entities.
 
+A stat registered in `StatRegistry` is present in every `StatSet` without
+extra steps (inserted sets at once, existing sets before the next `Update`).
+`StatChanged` lists the bounds a change reached and the thresholds it crossed
+(`StatDefinition::threshold`): `reached_min()` fires once when a stat runs
+out, so a game never compares values before and after itself.
+
 The framework does **not** define health/oxygen/mana, poison/buffs, genre
 categories, or other vertical presets. The game author registers definitions in
 ordinary Rust setup systems and decides what ids, tags, and attributes mean.
@@ -188,8 +194,11 @@ broken; the game does both. See the README "Lighting" section.
 With `PlayerPlugin`, every death is one respawn: full health, the player at
 `PlayerSpawnPoint` and at rest, in the frame of the death and in
 any `PlayerMode`. The game owns the cause: send `PlayerDamaged { amount }` to
-hurt, or `PlayerDied` to kill outright. Read `PlayerRespawned { died_at,
-respawn_at }` to react; it is sent after the player was moved.
+hurt, or `PlayerDied` to kill outright, from a system ordered
+`.before(PlayerRespawnSystems)` to have the death and the respawn in the same
+frame (never order against the player's internal systems). Read
+`PlayerRespawned { died_at, respawn_at }` to react; it is sent after the
+player was moved.
 
 The health is the stat `PlayerConfig::health_stat` (default `"health"`, 0 to
 20 unless the game registers its own) in the `StatSet` of the player entity.

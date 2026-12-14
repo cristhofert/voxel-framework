@@ -479,32 +479,36 @@ meaning to a stat id.
 
 - **Global stats**: use the `StatSet` resource initialized by
   `VoxelStatsPlugin` for world/session values.
-- **Entity stats**: attach `StatSet::from_registry(&registry)` as a component
-  to any entity that needs its own values: player, mob, vehicle, machine,
-  settlement, or any other author-defined subject.
+- **Entity stats**: attach a `StatSet` as a component to any entity that
+  needs its own values: player, mob, vehicle, machine, settlement, or any
+  other author-defined subject.
+
+Every `StatSet` holds the registered stats without extra steps: a set
+inserted on an entity receives the stats registered at that moment, at their
+defaults, and a stat registered later reaches the `StatSet` resource and
+every `StatSet` component before the next `Update` (with `VoxelStatsPlugin`
+or `PlayerPlugin`). Stored values are never overwritten.
 
 ```rust
 use bevy::prelude::*;
 use bevy::ecs::message::{MessageReader, MessageWriter};
 use voxel_framework::prelude::*;
 
-fn register_stats(mut registry: ResMut<StatRegistry>, mut values: ResMut<StatSet>) {
+fn register_stats(mut registry: ResMut<StatRegistry>) {
     registry
         .register(
             StatDefinition::new("oxygen", 100.0)
                 .named("Suit Oxygen")
                 .bounds(0.0, 100.0)
+                .threshold(15.0)
                 .tag("space_suit")
-                .attribute("ui_hint", "bar")
-                .attribute("critical_threshold", 15.0),
+                .attribute("ui_hint", "bar"),
         )
         .expect("stat id should be unique");
-
-    values.ensure_registered(&registry);
 }
 
-fn spawn_subject(mut commands: Commands, registry: Res<StatRegistry>) {
-    commands.spawn(StatSet::from_registry(&registry));
+fn spawn_subject(mut commands: Commands) {
+    commands.spawn(StatSet::new());
 }
 
 fn space_tick(
@@ -518,8 +522,14 @@ fn space_tick(
 
 fn react_to_stats(mut changed: MessageReader<StatChanged>) {
     for event in changed.read() {
-        if event.id.as_str() == "oxygen" && event.current <= 15.0 {
+        if event.id.as_str() != "oxygen" {
+            continue;
+        }
+        if event.crossed_down(15.0) {
             println!("Low oxygen!");
+        }
+        if event.reached_min() {
+            println!("Out of oxygen!");
         }
     }
 }
@@ -553,7 +563,18 @@ if values.is_at_or_below_percent("oxygen", 0.15, &registry)? {
 
 Use `set_stat`, `add_stat`, `drain_stat`, and `fill_stat` when a Bevy system
 wants to emit a `StatChanged` message. They emit only when the clamped value
-actually changes. If you only need a plain data mutation, `StatSet::set`,
+actually changes.
+
+Each `StatChanged` lists in `crossings` the bounds the change reached
+(`StatMark::Min`, `StatMark::Max`) and the thresholds it crossed
+(`StatMark::Threshold`, registered with `StatDefinition::threshold`), with
+the direction (`StatDirection::Down` or `Up`), in the order the value passed
+them. `reached_min()`, `reached_max()`, `crossed_down(t)` and `crossed_up(t)`
+answer the usual questions. Because a stat drained while already at its
+minimum does not change, `reached_min()` is reported once: a game reacts to
+"the oxygen ran out" without comparing values before and after. The
+framework gives a threshold no meaning; `StatDefinition::thresholds()` reads
+them, for example to style the author's own UI. If you only need a plain data mutation, `StatSet::set`,
 `StatSet::add`, `StatSet::drain`, and `StatSet::fill` remain available and do
 not depend on Bevy message writers. If a reader must react in the same update as
 the writer, order it after the writer with `.chain()` or explicit Bevy system
@@ -1368,6 +1389,16 @@ fn suffocate(air: Res<Air>, mut died: MessageWriter<PlayerDied>) {
     }
 }
 
+// The same cause with a stat of the game: `reached_min` is reported once,
+// by the change that emptied the stat.
+fn suffocate_on_stat(mut changed: MessageReader<StatChanged>, mut died: MessageWriter<PlayerDied>) {
+    for change in changed.read() {
+        if change.id.as_str() == "oxygen" && change.reached_min() {
+            died.write(PlayerDied);
+        }
+    }
+}
+
 // What the game owns is refilled when the player is back.
 fn refill(mut respawns: MessageReader<PlayerRespawned>, mut air: ResMut<Air>) {
     for respawn in respawns.read() {
@@ -1384,6 +1415,7 @@ struct Air(f32);
 |---|---|
 | Hurt the player | Send `PlayerDamaged { amount }`. `PlayerModifiers::damage_taken` multiplies it. |
 | Kill the player | Send `PlayerDied`, or set the health stat to its minimum. |
+| Kill or hurt in the frame it happens | Order the system that sends `PlayerDied` or `PlayerDamaged` `.before(PlayerRespawnSystems)`. |
 | Know where it died | Read `PlayerRespawned { died_at, respawn_at }`, sent once per respawn, after the move. |
 | Move the respawn point | Write `PlayerSpawnPoint` (a bed, a checkpoint). |
 | Leave the inventory at the place of death | Add `DeathDropsPlugin<I>`; see [Drops made by the game](#drops-made-by-the-game). |

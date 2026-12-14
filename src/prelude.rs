@@ -22,8 +22,9 @@ pub use crate::content::{
 
 // Author-defined stats
 pub use crate::stats::{
-    StatChanged, StatDefinition, StatDefinitionSnapshot, StatError, StatId, StatRegistry, StatSet,
-    StatValueSnapshot, VoxelStatsPlugin, add_stat, drain_stat, fill_stat, set_stat,
+    StatChanged, StatCrossing, StatDefinition, StatDefinitionSnapshot, StatDirection, StatError,
+    StatId, StatMark, StatRegistry, StatSet, StatValueSnapshot, VoxelStatsPlugin, add_stat,
+    drain_stat, fill_stat, set_stat,
 };
 
 // Author-defined effects
@@ -212,9 +213,9 @@ pub use crate::player::persistence::{load_spawn_position, save_spawn_position};
 pub use crate::player::{
     DEFAULT_MAX_HEALTH, PLAYER_HALF_HEIGHT, PLAYER_RADIUS, Player, PlayerConfig, PlayerCrouching,
     PlayerDamaged, PlayerDied, PlayerImpact, PlayerMode, PlayerModifiers, PlayerMovementConfig,
-    PlayerPlugin, PlayerRespawned, PlayerSpawnPoint, PlayerSystems, RollMode, SPRINT_MULTIPLIER,
-    SnapRollEasing, default_health_stat, health_system, player_chunks_loaded, player_cursor_system,
-    player_input_active, player_look, player_move, player_resolve_collision,
+    PlayerPlugin, PlayerRespawnSystems, PlayerRespawned, PlayerSpawnPoint, PlayerSystems, RollMode,
+    SPRINT_MULTIPLIER, SnapRollEasing, default_health_stat, health_system, player_chunks_loaded,
+    player_cursor_system, player_input_active, player_look, player_move, player_resolve_collision,
     player_rest_while_paused, player_sync_viewer, respawn_system, spawn_player,
 };
 

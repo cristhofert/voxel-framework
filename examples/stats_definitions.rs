@@ -77,8 +77,8 @@ fn main() {
 
     for change in &observed.0 {
         println!(
-            "stat changed: {} {} -> {}",
-            change.id, change.previous, change.current
+            "stat changed: {} {} -> {} crossings {:?}",
+            change.id, change.previous, change.current, change.crossings
         );
     }
 }
@@ -92,15 +92,15 @@ struct SpawnedSubjects(Vec<Entity>);
 #[derive(Component)]
 struct Explorer;
 
-fn register_stats(mut registry: ResMut<StatRegistry>, mut values: ResMut<StatSet>) {
+fn register_stats(mut registry: ResMut<StatRegistry>) {
     registry
         .register(
             StatDefinition::new("oxygen", 100.0)
                 .named("Suit Oxygen")
                 .bounds(0.0, 100.0)
+                .threshold(99.0)
                 .tag("space_suit")
-                .attribute("ui_hint", "bar")
-                .attribute("critical_threshold", 15.0),
+                .attribute("ui_hint", "bar"),
         )
         .expect("oxygen id should be unique");
 
@@ -113,18 +113,12 @@ fn register_stats(mut registry: ResMut<StatRegistry>, mut values: ResMut<StatSet
                 .attribute("ui_hint", "meter"),
         )
         .expect("radiation id should be unique");
-
-    values.ensure_registered(&registry);
+    // The `StatSet` resource and every `StatSet` component receive these
+    // stats without extra steps.
 }
 
-fn spawn_subject(
-    mut commands: Commands,
-    registry: Res<StatRegistry>,
-    mut subjects: ResMut<SpawnedSubjects>,
-) {
-    let entity = commands
-        .spawn((Explorer, StatSet::from_registry(&registry)))
-        .id();
+fn spawn_subject(mut commands: Commands, mut subjects: ResMut<SpawnedSubjects>) {
+    let entity = commands.spawn((Explorer, StatSet::new())).id();
     subjects.0.push(entity);
 }
 

@@ -1949,7 +1949,8 @@ pub fn health_system(
 ///
 /// [`PlayerPlugin`] runs it after [`health_system`] and
 /// [`player_fall_damage`], before [`player_sync_viewer`], also while a menu
-/// is open.
+/// is open; both are in [`PlayerRespawnSystems`], the set a game orders its
+/// own causes of death before.
 ///
 /// Every parameter except the death messages is optional, for an app that
 /// composes the player systems by hand. Without [`PlayerSpawnPoint`] the spawn
@@ -2300,6 +2301,36 @@ fn gameplay_active(state: Option<Res<bevy::prelude::State<crate::ui::PauseMenuSt
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PlayerSystems;
 
+/// System set holding [`health_system`] and [`respawn_system`], the systems
+/// that turn damage into death and death into a respawn.
+///
+/// A game system that sends [`PlayerDamaged`] or [`PlayerDied`] and runs
+/// `.before(PlayerRespawnSystems)` has the death and the respawn in the same
+/// frame, without ordering against the player's internal systems:
+///
+/// ```rust,no_run
+/// use bevy::prelude::*;
+/// use voxel_framework::prelude::*;
+///
+/// // The game's own rule: the player dies when its oxygen runs out.
+/// fn suffocate(mut changed: MessageReader<StatChanged>, mut died: MessageWriter<PlayerDied>) {
+///     for change in changed.read() {
+///         if change.id.as_str() == "oxygen" && change.reached_min() {
+///             died.write(PlayerDied);
+///         }
+///     }
+/// }
+///
+/// # fn drain_oxygen() {}
+/// App::new()
+///     .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
+///     .add_systems(Update, (drain_oxygen, suffocate).chain().before(PlayerRespawnSystems));
+/// ```
+///
+/// The set is inside [`PlayerSystems`]; it is not gated by the pause menu.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PlayerRespawnSystems;
+
 // ─── Plugin ───────────────────────────────────────────────────────────────────
 
 /// Plugin that wires up the complete 6DOF player controller.
@@ -2396,6 +2427,7 @@ impl<V: VoxelType> Plugin for PlayerPlugin<V> {
         app.init_resource::<PlayerModifiers>();
         app.init_resource::<StatRegistry>();
         app.add_message::<StatChanged>();
+        crate::stats::add_stat_sync(app);
         // The health stat of the config present now; `Startup` does it again
         // for a config inserted after the plugin.
         let health_stat = app.world().resource::<PlayerConfig>().health_stat.clone();
@@ -2446,6 +2478,7 @@ impl<V: VoxelType> Plugin for PlayerPlugin<V> {
                 respawn_system.before(player_sync_viewer),
             )
                 .chain()
+                .in_set(PlayerRespawnSystems)
                 .in_set(PlayerSystems),
         );
         app.add_systems(
@@ -3649,6 +3682,51 @@ mod tests {
         let (mut app, player) = plugin_app_with_player(Vec3::new(0.0, 0.0, 500.0));
         let spawn = spawn_point(&app);
         set_health(&mut app, player, 0.0);
+
+        app.world_mut().run_schedule(Update);
+
+        assert_eq!(
+            app.world().get::<Transform>(player).unwrap().translation,
+            spawn
+        );
+        assert_eq!(respawns(&mut app).len(), 1);
+    }
+
+    #[test]
+    fn a_game_stat_at_its_minimum_kills_and_respawns_in_the_same_frame() {
+        let (mut app, player) = plugin_app_with_player(Vec3::new(0.0, 0.0, 500.0));
+        let spawn = spawn_point(&app);
+        app.world_mut()
+            .resource_mut::<crate::stats::StatRegistry>()
+            .register(crate::stats::StatDefinition::new("oxygen", 1.0).bounds(0.0, 1.0))
+            .unwrap();
+
+        fn drain_oxygen(
+            registry: Res<crate::stats::StatRegistry>,
+            mut players: Query<&mut crate::stats::StatSet, With<Player>>,
+            mut changed: MessageWriter<crate::stats::StatChanged>,
+        ) {
+            for mut stats in &mut players {
+                crate::stats::drain_stat("oxygen", 5.0, &registry, &mut stats, &mut changed)
+                    .unwrap();
+            }
+        }
+        fn suffocate(
+            mut changed: bevy::ecs::message::MessageReader<crate::stats::StatChanged>,
+            mut died: MessageWriter<PlayerDied>,
+        ) {
+            for change in changed.read() {
+                if change.id.as_str() == "oxygen" && change.reached_min() {
+                    died.write(PlayerDied);
+                }
+            }
+        }
+        app.add_systems(
+            Update,
+            (drain_oxygen, suffocate)
+                .chain()
+                .before(PlayerRespawnSystems),
+        );
 
         app.world_mut().run_schedule(Update);
 

@@ -13,13 +13,21 @@
 //!   mutation and inspection helpers.
 //! - [`StatChanged`] plus [`set_stat`], [`add_stat`], [`drain_stat`], and
 //!   [`fill_stat`] — optional Bevy-message helpers for systems that want to
-//!   react when a stat actually changes.
+//!   react when a stat actually changes. Each message lists the bounds the
+//!   change reached and the author-defined thresholds
+//!   ([`StatDefinition::threshold`]) it crossed, so a game reacts once when a
+//!   stat runs out instead of comparing values itself.
+//!
+//! A [`StatSet`] holds every registered stat: a set inserted on an entity
+//! receives them at once, and a stat registered later reaches every set
+//! before the next `Update` (with [`VoxelStatsPlugin`] or
+//! [`PlayerPlugin`](crate::player::PlayerPlugin)).
 //!
 //! # Example
 //!
 //! ```rust
 //! use bevy::prelude::*;
-//! use bevy::ecs::message::MessageWriter;
+//! use bevy::ecs::message::{MessageReader, MessageWriter};
 //! use voxel_framework::stats::{
 //!     drain_stat, StatChanged, StatDefinition, StatRegistry, StatSet, VoxelStatsPlugin,
 //! };
@@ -30,6 +38,7 @@
 //!             StatDefinition::new("oxygen", 100.0)
 //!                 .named("Suit Oxygen")
 //!                 .bounds(0.0, 100.0)
+//!                 .threshold(15.0)
 //!                 .tag("survival")
 //!                 .attribute("ui_hint", "bar"),
 //!         )
@@ -41,23 +50,35 @@
 //!     mut values: ResMut<StatSet>,
 //!     mut changed: MessageWriter<StatChanged>,
 //! ) {
-//!     values.ensure_registered(&registry);
 //!     drain_stat("oxygen", 1.0, &registry, &mut values, &mut changed)
 //!         .expect("oxygen should exist");
+//! }
+//!
+//! fn react(mut changed: MessageReader<StatChanged>) {
+//!     for change in changed.read() {
+//!         if change.id.as_str() == "oxygen" && change.reached_min() {
+//!             // Sent once, by the change that emptied the stat.
+//!         }
+//!     }
 //! }
 //!
 //! App::new()
 //!     .add_plugins(MinimalPlugins)
 //!     .add_plugins(VoxelStatsPlugin)
 //!     .add_systems(Startup, register_stats)
-//!     .add_systems(Update, drain_oxygen);
+//!     .add_systems(Update, (drain_oxygen, react).chain());
 //! ```
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
+use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::message::MessageWriter;
-use bevy::prelude::{App, Component, Message, Plugin, Resource};
+use bevy::ecs::world::DeferredWorld;
+use bevy::prelude::{
+    App, Component, DetectChanges, IntoScheduleConfigs, Message, Plugin, PreUpdate, Query, Res,
+    ResMut, Resource,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::content::ContentValue;
@@ -110,6 +131,7 @@ pub struct StatDefinition {
     default_value: f32,
     min_value: f32,
     max_value: f32,
+    thresholds: Vec<f32>,
     attributes: HashMap<String, ContentValue>,
     tags: HashSet<String>,
 }
@@ -127,6 +149,8 @@ pub struct StatDefinitionSnapshot {
     pub min_value: f32,
     /// Maximum allowed runtime value.
     pub max_value: f32,
+    /// Author-defined thresholds, ascending, inside the bounds.
+    pub thresholds: Vec<f32>,
     /// Author-defined attributes in deterministic key order.
     pub attributes: BTreeMap<String, ContentValue>,
     /// Author-defined tags in deterministic lexical order.
@@ -143,6 +167,7 @@ impl StatDefinition {
             default_value,
             min_value: 0.0_f32.min(default_value),
             max_value: 0.0_f32.max(default_value),
+            thresholds: Vec::new(),
             attributes: HashMap::new(),
             tags: HashSet::new(),
         }
@@ -197,7 +222,79 @@ impl StatDefinition {
         self.min_value = min_value.min(max_value);
         self.max_value = min_value.max(max_value);
         self.default_value = self.clamp(self.default_value);
+        self.normalize_thresholds();
         self
+    }
+
+    /// Adds an author-defined threshold: an absolute value whose crossing
+    /// [`StatChanged::crossings`] reports.
+    ///
+    /// The framework gives a threshold no meaning. It is clamped into the
+    /// bounds (also when the bounds are set later); a non-finite value is
+    /// ignored and a repeated one is kept once.
+    pub fn threshold(mut self, value: f32) -> Self {
+        if value.is_finite() {
+            self.thresholds.push(value);
+            self.normalize_thresholds();
+        }
+        self
+    }
+
+    /// Returns the author-defined thresholds, ascending, inside the bounds.
+    pub fn thresholds(&self) -> &[f32] {
+        &self.thresholds
+    }
+
+    /// Returns the bounds reached and the thresholds crossed by a change from
+    /// `previous` to `current`, in the order the value passed them.
+    ///
+    /// Going down, a threshold `t` is crossed when `previous > t >= current`
+    /// and the minimum is reached when `previous > min >= current`; going up,
+    /// when `previous < t <= current` and `previous < max <= current`. At the
+    /// same value a threshold comes before the bound. A value that does not
+    /// move crosses nothing, so a stat held at a bound is reported once.
+    pub fn crossings(&self, previous: f32, current: f32) -> Vec<StatCrossing> {
+        let mut crossings = Vec::new();
+        if current < previous {
+            let down = |mark| StatCrossing {
+                mark,
+                direction: StatDirection::Down,
+            };
+            crossings.extend(
+                self.thresholds
+                    .iter()
+                    .rev()
+                    .filter(|&&t| previous > t && t >= current)
+                    .map(|&t| down(StatMark::Threshold(t))),
+            );
+            if previous > self.min_value && self.min_value >= current {
+                crossings.push(down(StatMark::Min));
+            }
+        } else if current > previous {
+            let up = |mark| StatCrossing {
+                mark,
+                direction: StatDirection::Up,
+            };
+            crossings.extend(
+                self.thresholds
+                    .iter()
+                    .filter(|&&t| previous < t && t <= current)
+                    .map(|&t| up(StatMark::Threshold(t))),
+            );
+            if previous < self.max_value && self.max_value <= current {
+                crossings.push(up(StatMark::Max));
+            }
+        }
+        crossings
+    }
+
+    fn normalize_thresholds(&mut self) {
+        let (min, max) = (self.min_value, self.max_value);
+        for t in &mut self.thresholds {
+            *t = t.clamp(min, max);
+        }
+        self.thresholds.sort_by(f32::total_cmp);
+        self.thresholds.dedup();
     }
 
     /// Sets a new default runtime value, clamped into the current bounds.
@@ -266,6 +363,7 @@ impl StatDefinition {
             default_value: self.default_value,
             min_value: self.min_value,
             max_value: self.max_value,
+            thresholds: self.thresholds.clone(),
             attributes: ordered_attributes(&self.attributes),
             tags: ordered_tags(&self.tags),
         }
@@ -362,7 +460,15 @@ impl StatRegistry {
 /// [`VoxelStatsPlugin`] or attached directly to entities as a [`Component`].
 /// The framework does not assign a meaning to the owner entity: it can be a
 /// player, mob, vehicle, machine, colony, or any author-defined subject.
+///
+/// A set holds every registered stat without extra steps: a `StatSet`
+/// inserted on an entity receives the stats registered at that moment, at
+/// their defaults, and when [`StatRegistry`] changes, every set (component
+/// or resource) receives the new stats before the next `Update`, in an app
+/// with [`VoxelStatsPlugin`] or [`PlayerPlugin`](crate::player::PlayerPlugin).
+/// Stored values are never overwritten.
 #[derive(Debug, Clone, Default, Component, Resource, Serialize, Deserialize)]
+#[component(on_insert = stat_set_on_insert)]
 pub struct StatSet {
     values: HashMap<StatId, f32>,
 }
@@ -381,12 +487,24 @@ impl StatSet {
     }
 
     /// Inserts any missing registered stats with their configured defaults.
+    ///
+    /// The framework already does this for every set (see [`StatSet`]); call
+    /// it for a set that lives outside the `World`.
     pub fn ensure_registered(&mut self, registry: &StatRegistry) {
         for definition in registry.iter() {
             self.values
                 .entry(definition.id().clone())
                 .or_insert_with(|| definition.default_value());
         }
+    }
+
+    /// The registered stats this set does not store, with their defaults.
+    fn missing_registered(&self, registry: &StatRegistry) -> Vec<(StatId, f32)> {
+        registry
+            .iter()
+            .filter(|definition| !self.values.contains_key(definition.id()))
+            .map(|definition| (definition.id().clone(), definition.default_value()))
+            .collect()
     }
 
     /// Sets a stat value after resolving and clamping it through the registry.
@@ -561,11 +679,46 @@ pub struct StatValueSnapshot {
     pub value: f32,
 }
 
+/// A bound or an author-defined threshold of a stat.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum StatMark {
+    /// The stat's minimum ([`StatDefinition::min_value`]).
+    Min,
+    /// The stat's maximum ([`StatDefinition::max_value`]).
+    Max,
+    /// A threshold registered with [`StatDefinition::threshold`].
+    Threshold(f32),
+}
+
+/// The direction in which a change passed a [`StatMark`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum StatDirection {
+    /// The value went down to or below the mark.
+    Down,
+    /// The value went up to or above the mark.
+    Up,
+}
+
+/// One bound reached or threshold crossed by a change, see
+/// [`StatDefinition::crossings`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct StatCrossing {
+    /// The bound or threshold.
+    pub mark: StatMark,
+    /// The direction the value moved.
+    pub direction: StatDirection,
+}
+
 /// Message emitted by stat helper functions when a runtime stat value changes.
 ///
 /// The framework does not interpret the stat id. Systems in the consuming game
 /// decide whether a change means UI refresh, damage, an alarm, an achievement,
 /// or nothing at all.
+///
+/// [`crossings`](Self::crossings) lists the bounds the change reached and the
+/// registered thresholds it crossed. A helper call that leaves the value
+/// unchanged sends no message, so a stat drained while already at its minimum
+/// reports [`reached_min`](Self::reached_min) only once.
 #[derive(Message, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StatChanged {
     /// Stable author-defined stat id.
@@ -574,6 +727,42 @@ pub struct StatChanged {
     pub previous: f32,
     /// Value after clamping and applying the helper mutation.
     pub current: f32,
+    /// Bounds reached and thresholds crossed, in the order the value passed
+    /// them ([`StatDefinition::crossings`]).
+    pub crossings: Vec<StatCrossing>,
+}
+
+impl StatChanged {
+    /// Returns true when this change brought the stat down to its minimum.
+    pub fn reached_min(&self) -> bool {
+        self.has_crossing(StatMark::Min, StatDirection::Down)
+    }
+
+    /// Returns true when this change brought the stat up to its maximum.
+    pub fn reached_max(&self) -> bool {
+        self.has_crossing(StatMark::Max, StatDirection::Up)
+    }
+
+    /// Returns true when this change went down across the registered
+    /// threshold `threshold` (from above it to at or below it).
+    ///
+    /// Only thresholds registered with [`StatDefinition::threshold`] are
+    /// reported; compare `previous` and `current` for any other value.
+    pub fn crossed_down(&self, threshold: f32) -> bool {
+        self.has_crossing(StatMark::Threshold(threshold), StatDirection::Down)
+    }
+
+    /// Returns true when this change went up across the registered threshold
+    /// `threshold` (from below it to at or above it).
+    pub fn crossed_up(&self, threshold: f32) -> bool {
+        self.has_crossing(StatMark::Threshold(threshold), StatDirection::Up)
+    }
+
+    fn has_crossing(&self, mark: StatMark, direction: StatDirection) -> bool {
+        self.crossings
+            .iter()
+            .any(|crossing| crossing.mark == mark && crossing.direction == direction)
+    }
 }
 
 /// Sets a stat and emits [`StatChanged`] when the clamped value differs.
@@ -643,6 +832,66 @@ impl Plugin for VoxelStatsPlugin {
         app.init_resource::<StatRegistry>();
         app.init_resource::<StatSet>();
         app.add_message::<StatChanged>();
+        add_stat_sync(app);
+    }
+}
+
+/// Adds every registered stat to the stat sets when [`StatRegistry`]
+/// changes. Added once by whichever plugin needs it first.
+struct StatSyncPlugin;
+
+impl Plugin for StatSyncPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            PreUpdate,
+            sync_registered_stats.run_if(|registry: Option<Res<StatRegistry>>| {
+                registry.is_some_and(|registry| registry.is_changed())
+            }),
+        );
+    }
+}
+
+/// Installs the stat-set sync once, for [`VoxelStatsPlugin`] and the player.
+pub(crate) fn add_stat_sync(app: &mut App) {
+    if !app.is_plugin_added::<StatSyncPlugin>() {
+        app.add_plugins(StatSyncPlugin);
+    }
+}
+
+/// Gives every [`StatSet`] (resource and components) the registered stats it
+/// lacks. Only the sets that lack one are written, so change detection on
+/// the others stays quiet.
+fn sync_registered_stats(
+    registry: Res<StatRegistry>,
+    global: Option<ResMut<StatSet>>,
+    mut sets: Query<&mut StatSet>,
+) {
+    if let Some(mut global) = global
+        && !global.missing_registered(&registry).is_empty()
+    {
+        global.ensure_registered(&registry);
+    }
+    for mut set in &mut sets {
+        if !set.missing_registered(&registry).is_empty() {
+            set.ensure_registered(&registry);
+        }
+    }
+}
+
+/// A `StatSet` inserted on an entity receives the stats registered now.
+fn stat_set_on_insert(mut world: DeferredWorld, context: HookContext) {
+    let missing = match (
+        world.get_resource::<StatRegistry>(),
+        world.get::<StatSet>(context.entity),
+    ) {
+        (Some(registry), Some(set)) => set.missing_registered(registry),
+        _ => return,
+    };
+    if missing.is_empty() {
+        return;
+    }
+    if let Some(mut set) = world.get_mut::<StatSet>(context.entity) {
+        set.values.extend(missing);
     }
 }
 
@@ -660,6 +909,7 @@ fn write_stat_changed(
         id: definition.id().clone(),
         previous,
         current,
+        crossings: definition.crossings(previous, current),
     });
 }
 
@@ -1064,6 +1314,7 @@ mod tests {
                 id: StatId::new("oxygen"),
                 previous: 100.0,
                 current: 75.0,
+                crossings: vec![],
             }]
         );
     }
@@ -1114,11 +1365,16 @@ mod tests {
                     id: StatId::new("oxygen"),
                     previous: 100.0,
                     current: 90.0,
+                    crossings: vec![],
                 },
                 StatChanged {
                     id: StatId::new("oxygen"),
                     previous: 90.0,
                     current: 100.0,
+                    crossings: vec![StatCrossing {
+                        mark: StatMark::Max,
+                        direction: StatDirection::Up,
+                    }],
                 },
             ]
         );
@@ -1173,6 +1429,230 @@ mod tests {
         assert_eq!(values.get("oxygen", &registry), Ok(100.0));
     }
 
+    fn oxygen_registry(thresholds: &[f32]) -> StatRegistry {
+        let mut definition = StatDefinition::new("oxygen", 100.0).bounds(0.0, 100.0);
+        for threshold in thresholds {
+            definition = definition.threshold(*threshold);
+        }
+        let mut registry = StatRegistry::default();
+        registry
+            .register(definition)
+            .expect("oxygen should register");
+        registry
+    }
+
+    /// Runs `steps` as consecutive helper calls in one system and returns the
+    /// messages they sent.
+    fn changes_after(
+        registry: StatRegistry,
+        initial: f32,
+        steps: Vec<fn(&StatRegistry, &mut StatSet, &mut MessageWriter<StatChanged>)>,
+    ) -> Vec<StatChanged> {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.add_plugins(VoxelStatsPlugin);
+        let mut values = StatSet::from_registry(&registry);
+        values
+            .set("oxygen", initial, &registry)
+            .expect("oxygen exists");
+        app.insert_resource(registry);
+        app.insert_resource(values);
+        app.init_resource::<ObservedStatChanges>();
+        app.add_systems(
+            Update,
+            (
+                move |registry: Res<StatRegistry>,
+                      mut values: ResMut<StatSet>,
+                      mut changed: MessageWriter<StatChanged>| {
+                    for step in &steps {
+                        step(&registry, &mut values, &mut changed);
+                    }
+                },
+                record_stat_changes,
+            )
+                .chain(),
+        );
+        app.update();
+        std::mem::take(&mut app.world_mut().resource_mut::<ObservedStatChanges>().0)
+    }
+
+    #[test]
+    fn thresholds_are_sorted_deduplicated_and_clamped() {
+        let stat = StatDefinition::new("oxygen", 100.0)
+            .bounds(0.0, 100.0)
+            .threshold(50.0)
+            .threshold(15.0)
+            .threshold(150.0)
+            .threshold(15.0)
+            .threshold(f32::NAN);
+
+        assert_eq!(stat.thresholds(), &[15.0, 50.0, 100.0]);
+        assert_eq!(stat.snapshot().thresholds, vec![15.0, 50.0, 100.0]);
+
+        let narrowed = stat.bounds(20.0, 60.0);
+        assert_eq!(narrowed.thresholds(), &[20.0, 50.0, 60.0]);
+    }
+
+    #[test]
+    fn reaching_the_minimum_is_reported_once() {
+        let changes = changes_after(
+            oxygen_registry(&[]),
+            10.0,
+            vec![
+                |registry, values, changed| {
+                    drain_stat("oxygen", 25.0, registry, values, changed).unwrap();
+                },
+                |registry, values, changed| {
+                    drain_stat("oxygen", 25.0, registry, values, changed).unwrap();
+                },
+            ],
+        );
+
+        assert_eq!(changes.len(), 1);
+        assert!(changes[0].reached_min());
+        assert!(!changes[0].reached_max());
+        assert_eq!(
+            changes[0].crossings,
+            vec![StatCrossing {
+                mark: StatMark::Min,
+                direction: StatDirection::Down,
+            }]
+        );
+    }
+
+    #[test]
+    fn reaching_the_maximum_is_reported() {
+        let changes = changes_after(
+            oxygen_registry(&[]),
+            90.0,
+            vec![|registry, values, changed| {
+                fill_stat("oxygen", 50.0, registry, values, changed).unwrap();
+            }],
+        );
+
+        assert_eq!(changes.len(), 1);
+        assert!(changes[0].reached_max());
+        assert!(!changes[0].reached_min());
+    }
+
+    #[test]
+    fn a_threshold_is_reported_crossed_down_then_up() {
+        let changes = changes_after(
+            oxygen_registry(&[15.0]),
+            20.0,
+            vec![
+                |registry, values, changed| {
+                    set_stat("oxygen", 10.0, registry, values, changed).unwrap();
+                },
+                |registry, values, changed| {
+                    set_stat("oxygen", 12.0, registry, values, changed).unwrap();
+                },
+                |registry, values, changed| {
+                    set_stat("oxygen", 30.0, registry, values, changed).unwrap();
+                },
+            ],
+        );
+
+        assert_eq!(changes.len(), 3);
+        assert!(changes[0].crossed_down(15.0));
+        assert!(!changes[0].crossed_up(15.0));
+        assert!(changes[1].crossings.is_empty());
+        assert!(changes[2].crossed_up(15.0));
+        assert!(!changes[2].crossed_down(15.0));
+    }
+
+    #[test]
+    fn landing_on_a_threshold_crosses_it_and_leaving_it_does_not_again() {
+        let changes = changes_after(
+            oxygen_registry(&[15.0]),
+            20.0,
+            vec![
+                |registry, values, changed| {
+                    set_stat("oxygen", 15.0, registry, values, changed).unwrap();
+                },
+                |registry, values, changed| {
+                    set_stat("oxygen", 10.0, registry, values, changed).unwrap();
+                },
+            ],
+        );
+
+        assert!(changes[0].crossed_down(15.0));
+        assert!(changes[1].crossings.is_empty());
+    }
+
+    #[test]
+    fn several_marks_in_one_change_are_reported_in_order() {
+        let changes = changes_after(
+            oxygen_registry(&[15.0, 50.0]),
+            60.0,
+            vec![|registry, values, changed| {
+                drain_stat("oxygen", 100.0, registry, values, changed).unwrap();
+            }],
+        );
+
+        let down = |mark| StatCrossing {
+            mark,
+            direction: StatDirection::Down,
+        };
+        assert_eq!(
+            changes[0].crossings,
+            vec![
+                down(StatMark::Threshold(50.0)),
+                down(StatMark::Threshold(15.0)),
+                down(StatMark::Min),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_stat_set_inserted_on_an_entity_holds_the_registered_stats() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.add_plugins(VoxelStatsPlugin);
+        app.insert_resource(oxygen_registry(&[]));
+        let entity = app.world_mut().spawn(StatSet::new()).id();
+
+        let values = app.world().get::<StatSet>(entity).unwrap();
+        assert_eq!(values.len(), 1);
+        assert_eq!(
+            values.iter().collect::<Vec<_>>(),
+            vec![(&StatId::new("oxygen"), 100.0)]
+        );
+    }
+
+    #[test]
+    fn a_stat_registered_later_reaches_existing_stat_sets() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.add_plugins(VoxelStatsPlugin);
+        app.world_mut()
+            .resource_mut::<StatRegistry>()
+            .register(StatDefinition::new("health", 20.0))
+            .unwrap();
+        let entity = app.world_mut().spawn(StatSet::new()).id();
+        {
+            let registry = app.world().resource::<StatRegistry>().clone();
+            let mut values = app.world_mut().get_mut::<StatSet>(entity).unwrap();
+            values.set("health", 5.0, &registry).unwrap();
+        }
+        app.update();
+
+        app.world_mut()
+            .resource_mut::<StatRegistry>()
+            .register(StatDefinition::new("oxygen", 100.0))
+            .unwrap();
+        app.update();
+
+        let world = app.world();
+        let registry = world.resource::<StatRegistry>();
+        let values = world.get::<StatSet>(entity).unwrap();
+        assert_eq!(values.len(), 2);
+        assert_eq!(values.get("health", registry), Ok(5.0));
+        assert_eq!(values.get("oxygen", registry), Ok(100.0));
+        let global = world.resource::<StatSet>();
+        assert_eq!(global.len(), 2);
+    }
+
     #[test]
     fn stat_helpers_can_mutate_query_stat_sets() {
         let mut registry = StatRegistry::default();
@@ -1208,6 +1688,7 @@ mod tests {
                 id: StatId::new("oxygen"),
                 previous: 100.0,
                 current: 75.0,
+                crossings: vec![],
             }]
         );
     }
