@@ -204,6 +204,7 @@ fn spawn_hotbar_ui(
     commands
         .spawn((
             HotbarUiRoot,
+            crate::ui::VisorHudZone::Bottom,
             AutomationId::new("hotbar"),
             Node {
                 width: percent(100),
@@ -232,6 +233,10 @@ fn spawn_hotbar_ui(
                     let selected = i == hotbar.selected();
                     row.spawn((
                         HotbarSlot(i),
+                        crate::ui::visor::VisorArcSlot {
+                            index: i,
+                            count: hotbar.slots,
+                        },
                         AutomationId::new(format!("hotbar.slot.{i}")),
                         Node {
                             width: px(size),
@@ -257,6 +262,7 @@ fn fit_hotbar(
     scale: Option<Res<bevy::ui::UiScale>>,
     config: Res<HotbarUiConfig>,
     content: Option<Res<content::ContentEnabled>>,
+    mode: Option<Res<crate::ui::HudMode>>,
     mut slots: Query<&mut Node, With<HotbarSlot>>,
     mut rows: Query<&mut Node, (With<HotbarUiRow>, Without<HotbarSlot>)>,
 ) {
@@ -267,13 +273,23 @@ fn fit_hotbar(
     let available = (window.width() / scale - 32.0).max(0.0);
     let count = slots.iter().count();
     let gaps = count.saturating_sub(1) as f32;
-    let gap = config.slot_gap.max(0.0).min(available / gaps.max(1.0));
     let preferred = if content.is_some() {
         config.slot_size.clamp(0.0, 50.0)
     } else {
         config.slot_size.max(0.0)
     };
-    let size = ((available - gap * gaps) / count.max(1) as f32).clamp(0.0, preferred);
+    let (size, gap) = match crate::ui::visor::visor_slot_gap(mode.as_deref()) {
+        // The visor gap is in slot sizes: slots and gaps shrink together.
+        Some(ratio) => {
+            let size = (available / (count.max(1) as f32 + ratio * gaps)).clamp(0.0, preferred);
+            (size, ratio * size)
+        }
+        None => {
+            let gap = config.slot_gap.max(0.0).min(available / gaps.max(1.0));
+            let size = ((available - gap * gaps) / count.max(1) as f32).clamp(0.0, preferred);
+            (size, gap)
+        }
+    };
     for mut node in &mut slots {
         if node.width != px(size) || node.height != px(size) {
             node.width = px(size);
@@ -366,6 +382,7 @@ impl Plugin for HotbarUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<HotbarUiConfig>();
         app.init_resource::<HotbarSlotStyle>();
+        crate::ui::visor::register_visor(app);
         app.add_systems(Startup, spawn_hotbar_ui);
         app.add_systems(
             PostUpdate,
@@ -474,6 +491,82 @@ mod tests {
                 assert_eq!(node.height, px(expected));
             }
         }
+    }
+
+    #[test]
+    fn the_hotbar_is_the_bottom_visor_zone_and_its_slots_follow_the_arc() {
+        let mut app = App::new();
+        app.insert_resource(HotbarState::new(3))
+            .add_plugins(HotbarUiPlugin);
+        app.update();
+        let world = app.world_mut();
+        let zone = world
+            .query_filtered::<&crate::ui::VisorHudZone, With<HotbarUiRoot>>()
+            .single(world)
+            .unwrap();
+        assert_eq!(*zone, crate::ui::VisorHudZone::Bottom);
+        let mut arcs: Vec<_> = world
+            .query::<(&HotbarSlot, &crate::ui::visor::VisorArcSlot)>()
+            .iter(world)
+            .map(|(slot, arc)| (slot.0, arc.index, arc.count))
+            .collect();
+        arcs.sort();
+        assert_eq!(arcs, vec![(0, 0, 3), (1, 1, 3), (2, 2, 3)]);
+        assert_eq!(
+            *world.resource::<crate::ui::HudMode>(),
+            crate::ui::HudMode::Flat
+        );
+    }
+
+    #[test]
+    fn the_visor_slot_gap_is_in_slot_sizes_and_still_fits() {
+        let mut app = App::new();
+        app.insert_resource(HotbarState::new(9))
+            .insert_resource(crate::ui::HudMode::Visor(crate::ui::VisorHudConfig {
+                slot_gap: Some(0.2),
+                ..default()
+            }))
+            .add_plugins(HotbarUiPlugin);
+        let window = app
+            .world_mut()
+            .spawn((
+                Window {
+                    resolution: (1280, 720).into(),
+                    ..default()
+                },
+                bevy::window::PrimaryWindow,
+            ))
+            .id();
+        let gap_and_size = |app: &mut App| {
+            let world = app.world_mut();
+            let row = world
+                .query_filtered::<&Node, With<HotbarUiRow>>()
+                .single(world)
+                .unwrap()
+                .column_gap;
+            let slot = world
+                .query_filtered::<&Node, With<HotbarSlot>>()
+                .iter(world)
+                .next()
+                .unwrap()
+                .width;
+            (row, slot)
+        };
+        app.update();
+        assert_eq!(gap_and_size(&mut app), (px(10.0), px(50.0)));
+        // A narrow window shrinks slot and gap together: 9 s + 8 × 0.2 s = 268.
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .resolution
+            .set(300.0, 600.0);
+        app.update();
+        let size = 268.0 / (9.0 + 0.2 * 8.0);
+        assert_eq!(gap_and_size(&mut app), (px(size * 0.2), px(size)));
+        // Back to the flat mode: the pixel gap of the configuration.
+        app.insert_resource(crate::ui::HudMode::Flat);
+        app.update();
+        assert_eq!(gap_and_size(&mut app).0, px(4.0));
     }
 
     const BORDER: [f32; 4] = [0.1, 0.2, 0.3, 0.4];

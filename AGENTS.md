@@ -173,6 +173,18 @@ mouse input, and empty `Mesh` / `Image` / `StandardMaterial` / `Font` /
 saved data: insert `WorldStorage::new(temp_dir.path(), "test")`, or
 `WorldStorage::disabled()` to write nothing. See the README "Headless Tests" section.
 
+## Visor HUD mode
+
+`HudMode` (a resource, default `Flat`) selects the HUD presentation.
+`HudMode::Visor(VisorHudConfig { .. })` draws the hotbar, its label and the
+left/right HUD panels in perspective (tilt, arc, side turn, eye distance,
+gap, backdrop alpha); `VisorHudConfig::default()` looks exactly flat. It is
+read every frame and is purely presentational: pointer hit-testing follows
+the drawing, selection is unchanged. Tag a panel of your own with
+`VisorHudZone` to turn it with a zone, and use
+`app.register_visor_setting(param, SettingDef::stepper(..))` to let the
+player change a parameter. See the README "Visor HUD Mode" section.
+
 ## Test automation
 
 With the `automation` feature, `AutomationPlugin::enabled(config)` lets a

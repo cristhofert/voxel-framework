@@ -745,6 +745,69 @@ cargo run --example hud
 cargo run --no-default-features --example hud
 ```
 
+## Visor HUD Mode
+
+The HUD is flat by default. `HudMode::Visor` draws it in perspective instead,
+as if projected on the inside of a helmet visor. It is one resource, read
+every frame, so it can be inserted at startup or changed while the game runs;
+the next frame shows the change, without rebuilding the HUD:
+
+```rust
+app.insert_resource(HudMode::Visor(VisorHudConfig {
+    hotbar_curve: -0.5,
+    slot_gap: Some(0.12),
+    side_tilt_deg: 16.0,
+    ..default()
+}));
+```
+
+`VisorHudConfig::default()` draws exactly like the flat mode. Lengths are
+relative to the slot size or the viewport, so the look is the same at any
+resolution:
+
+| Field | Unit | Range | Default | Effect |
+|---|---|---|---|---|
+| `hotbar_tilt_deg` | degrees | −30 to 60 | `0` | Leans the hotbar and its label back (positive) or forward (negative) around the bottom edge of the slot row |
+| `hotbar_curve` | slot sizes | −1 to 1 | `0` | Bends the hotbar into an arc: positive raises the ends, negative lowers them; each slot stays tangent to the arc |
+| `slot_gap` | slot sizes | 0 to 0.4 | `None` | Space between slots; `None` keeps `HotbarUiConfig::slot_gap` |
+| `side_tilt_deg` | degrees | 0 to 45 | `0` | Turns the left and right panels towards the centre around the screen border; the right side mirrors the left |
+| `perspective` | viewport widths | 0.5 to 3 | `1` | Distance of the virtual eye; smaller values exaggerate the tilts |
+| `panel_backdrop_alpha` | alpha | 0 to 0.5 | `None` | Opacity of side-panel backgrounds; `None` keeps each panel's own colour |
+
+Values outside a range are clamped; values that are not finite count as the
+default. The HUD has three zones: the hotbar with its held-item label at the
+bottom, and the left and right edges, which hold the retained HUD elements on
+the left or right `HudAnchor`s and the pickup notifications when they are
+anchored to a side. Centre anchors, the crosshair and the menus stay flat. A
+game's own panel (a chat, a list of effects) joins a zone with the
+`VisorHudZone` component.
+
+The mode is purely presentational: the elements, the slot count and the
+selection are the same in both modes. Pointer hit-testing follows what is
+drawn, because each element is drawn with an affine transform that Bevy also
+uses to test the pointer. Each element gets the local approximation of the
+zone's perspective at its own centre, so text stays the engine's own text.
+Automation screenshots show the HUD as drawn, and `ui_list` reports the box
+around each element as drawn.
+
+`HudMode` and `VisorHudConfig` are `serde` data with defaults for missing
+fields, so a game can keep them in its own data files; the framework reads no
+file for them. To let the player change a parameter, register it as a game
+setting; `SettingsPlugin` shows and saves it, and the value is copied into the
+visor configuration:
+
+```rust
+let (min, max) = VisorHudParam::SideTiltDeg.range();
+app.register_visor_setting(
+    VisorHudParam::SideTiltDeg,
+    SettingDef::stepper("visor.side_tilt", "Visor side tilt", min, max, 2.0, 0.0),
+);
+```
+
+`cargo run --example visual_check -- --hud-panels --visor --visor-curve -0.5
+--visor-gap 0.12 --visor-side 16` shows it; `V` switches between flat and
+visor.
+
 ## World Configuration
 
 The framework reads `world.toml` from the working directory at startup via `WorldConfigPlugin` (included in `VoxelPlugin`). If the file is absent or malformed, all values fall back to their defaults.

@@ -97,6 +97,11 @@ pub use hud::{
     remove_hud_value, set_hud_value,
 };
 
+// ─── Visor mode ───────────────────────────────────────────────────────────────
+
+pub(crate) mod visor;
+pub use visor::{HudMode, RegisterVisorSettingExt, VisorHudConfig, VisorHudParam, VisorHudZone};
+
 // ─── Fonts ────────────────────────────────────────────────────────────────────
 
 mod fonts;
@@ -918,26 +923,40 @@ fn notification_container_node(layout: &PickupNotificationLayout) -> Node {
 
 #[cfg(feature = "items")]
 fn spawn_notification_container(mut commands: Commands, layout: Res<PickupNotificationLayout>) {
-    commands.spawn((
+    let mut container = commands.spawn((
         NotificationContainer,
         notification_container_node(&layout),
         BackgroundColor(Color::NONE),
     ));
+    if let Some(zone) = visor::side_zone(layout.anchor) {
+        container.insert(zone);
+    }
 }
 
 /// Moves the container when [`PickupNotificationLayout`] changes.
 #[cfg(feature = "items")]
 fn apply_notification_layout(
     layout: Res<PickupNotificationLayout>,
-    mut container_query: Query<&mut Node, With<NotificationContainer>>,
+    mut commands: Commands,
+    mut container_query: Query<
+        (Entity, &mut Node, Option<&VisorHudZone>),
+        With<NotificationContainer>,
+    >,
 ) {
     if !layout.is_changed() {
         return;
     }
     let desired = notification_container_node(&layout);
-    for mut node in container_query.iter_mut() {
+    let zone = visor::side_zone(layout.anchor);
+    for (entity, mut node, current) in container_query.iter_mut() {
         if *node != desired {
             *node = desired.clone();
+        }
+        if current.copied() != zone {
+            match zone {
+                Some(zone) => commands.entity(entity).insert(zone),
+                None => commands.entity(entity).remove::<VisorHudZone>(),
+            };
         }
     }
 }
@@ -1205,6 +1224,7 @@ impl<I: ItemType> Default for PickupNotificationPlugin<I> {
 impl<I: ItemType> Plugin for PickupNotificationPlugin<I> {
     fn build(&self, app: &mut App) {
         text_shadow::register_ui_text_shadow(app);
+        visor::register_visor(app);
         app.init_resource::<PickupNotificationConfig>();
         app.init_resource::<PickupNotificationFilter>();
         app.init_resource::<PickupNotificationLayout>();
@@ -1910,6 +1930,28 @@ mod pickup_notification_tests {
 
     fn text(app: &App, entity: Entity) -> String {
         app.world().get::<Text>(entity).unwrap().0.clone()
+    }
+
+    #[test]
+    fn the_container_is_in_the_visor_zone_of_its_side() {
+        let mut app = app();
+        app.update();
+        let zone = |app: &mut App| {
+            let (entity, _) = container(app);
+            app.world().get::<VisorHudZone>(entity).copied()
+        };
+        assert_eq!(zone(&mut app), Some(VisorHudZone::Right));
+        for (anchor, expected) in [
+            (HudAnchor::BottomLeft, Some(VisorHudZone::Left)),
+            (HudAnchor::TopCenter, None),
+            (HudAnchor::CenterRight, Some(VisorHudZone::Right)),
+        ] {
+            app.world_mut()
+                .resource_mut::<PickupNotificationLayout>()
+                .anchor = anchor;
+            app.update();
+            assert_eq!(zone(&mut app), expected, "{anchor:?}");
+        }
     }
 
     #[test]

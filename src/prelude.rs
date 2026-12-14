@@ -205,6 +205,9 @@ pub use crate::ui::{
     PickupNotificationFilter, PickupNotificationLabel, PickupNotificationLayout,
     PickupNotificationPlugin, PickupNotificationSeen, ShowPickupNotification,
 };
+pub use crate::ui::{
+    HudMode, RegisterVisorSettingExt, VisorHudConfig, VisorHudParam, VisorHudZone,
+};
 
 // Player (6DOF jetpack / grounded)
 pub use crate::player::camera_response::{
