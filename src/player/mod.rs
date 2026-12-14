@@ -3344,7 +3344,6 @@ mod tests {
         assert_eq!(grab_mode(&app, window), CursorGrabMode::None);
     }
 
-
     #[test]
     fn player_systems_set_gates_the_plugin_systems() {
         use bevy::window::{CursorGrabMode, PrimaryWindow};

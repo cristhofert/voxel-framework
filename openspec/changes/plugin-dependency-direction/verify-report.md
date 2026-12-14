@@ -10,7 +10,23 @@
 | `cargo test --all-features --doc <f> -- --test-threads=1` for pause, clock, daycycle, manifest, interaction, spawner, player, settings, crosshair, lighting, input, `ui::`, crafting | ok |
 | `cargo doc --no-deps --all-features` | ok |
 | `scripts/check-examples.sh` | ok |
-| `cargo clippy` (both lanes) | first run failed on one `for` over a single element in a player test; fixed, re-run left to CI |
+| `cargo clippy --all-targets -- -D warnings` with `--all-features`, `--no-default-features`, and `--no-default-features --features items` | ok (the first run flagged a `for` over a single element in a player test; fixed) |
+
+## Looked at
+
+`cargo run --example basic_world --features automation -- --automation <script>`
+with a script that opens the menu, enters Settings, goes Back, then Resume,
+waiting for `ui_visible` / `ui_hidden` at each step. The report says `ok: true`
+for all 20 steps, so the menu screens appear and go away on the sub-state
+transitions (`Main` → `Settings` → `Main` → no sub-state).
+
+- `pause-menu.png`: "PAUSED" title and Resume / Settings / Quit, centered over
+  the dimmed asteroid; no crosshair; hotbar at the bottom.
+- `settings-menu.png`: "SETTINGS" with Field of View 90°, SFX Volume 100%,
+  Render Distance 10 chunks, Sensitivity 100% and the arrow buttons, then
+  "< Back". The pause buttons are gone; nothing overlaps.
+- `resumed.png`: no menu; the crosshair is back at the center over the
+  asteroid, so `PauseState::Playing` reached the crosshair.
 
 ## Scenarios → tests
 
@@ -26,6 +42,6 @@
 
 ## Not checked
 
-- Pause menu screenshots with the automation feature were not taken (usage limit); the menu's spawn/despawn moved from `OnEnter(Paused)` to `OnEnter(PauseMenuState::Main)` and is covered only by headless tests.
-- `items` without `crafting` was not run as its own lane.
+- No "before" screenshots from a baseline worktree: the change is not meant to alter what is drawn, so only the "after" run was checked.
+- Motion (the player at rest while paused) is covered by headless tests only.
 - MSRV 1.89 lane not run locally.
