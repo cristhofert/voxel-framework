@@ -243,11 +243,11 @@ mod tests {
 
         // Build a chunk with a variety of voxel types.
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(0, 0, 0, DefaultVoxel::Rock);
+        chunk.set(0, 0, 0, DefaultVoxel::Stone);
         chunk.set(1, 2, 3, DefaultVoxel::IronOre);
-        chunk.set(15, 15, 15, DefaultVoxel::SiliconCrystal);
-        chunk.set(8, 4, 12, DefaultVoxel::RareMineral);
-        chunk.set(7, 7, 7, DefaultVoxel::Rock);
+        chunk.set(15, 15, 15, DefaultVoxel::CoalOre);
+        chunk.set(8, 4, 12, DefaultVoxel::Sand);
+        chunk.set(7, 7, 7, DefaultVoxel::Stone);
 
         // Save and reload.
         save_chunk(&chunk, &path).expect("save_chunk failed");
@@ -326,11 +326,11 @@ mod tests {
         let dir = temp_dir();
         let path = dir.path().join("legacy.bin");
         let mut bytes = vec![DefaultVoxel::Air.to_byte(); CHUNK_VOLUME];
-        bytes[Chunk::<DefaultVoxel>::get_index(1, 2, 3)] = DefaultVoxel::Rock.to_byte();
+        bytes[Chunk::<DefaultVoxel>::get_index(1, 2, 3)] = DefaultVoxel::Stone.to_byte();
         fs::write(&path, &bytes).unwrap();
 
         let loaded = load_chunk::<DefaultVoxel>(&path).expect("legacy file should load");
-        assert_eq!(loaded.get(1, 2, 3), DefaultVoxel::Rock);
+        assert_eq!(loaded.get(1, 2, 3), DefaultVoxel::Stone);
         assert_eq!(loaded.get_state(1, 2, 3), 0);
     }
 
@@ -369,7 +369,7 @@ mod tests {
         // falls back to zero state instead of reading a partial state block.
         let dir = temp_dir();
         let path = dir.path().join("truncated.bin");
-        let mut bytes = vec![DefaultVoxel::Rock.to_byte(); CHUNK_VOLUME];
+        let mut bytes = vec![DefaultVoxel::Stone.to_byte(); CHUNK_VOLUME];
         bytes.extend(std::iter::repeat_n(9u8, CHUNK_VOLUME / 2));
         fs::write(&path, &bytes).unwrap();
 
@@ -383,7 +383,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("exposed.bin");
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(1, 2, 3, DefaultVoxel::Rock);
+        chunk.set(1, 2, 3, DefaultVoxel::Stone);
         chunk.set_exposed_faces(1, 2, 3, 0b10_0101);
         chunk.set_exposed_faces(15, 15, 15, 0b1);
 
@@ -393,7 +393,7 @@ mod tests {
         assert_eq!(loaded.exposed_faces(1, 2, 3), 0b10_0101);
         assert_eq!(loaded.exposed_faces(15, 15, 15), 0b1);
         assert_eq!(loaded.exposed_faces(0, 0, 0), 0);
-        assert_eq!(loaded.get(1, 2, 3), DefaultVoxel::Rock);
+        assert_eq!(loaded.get(1, 2, 3), DefaultVoxel::Stone);
         assert_eq!(
             std::fs::metadata(&path).unwrap().len() as usize,
             HEADER_LEN + CHUNK_VOLUME * 3 + 4
@@ -405,7 +405,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("plain.bin");
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(1, 2, 3, DefaultVoxel::Rock);
+        chunk.set(1, 2, 3, DefaultVoxel::Stone);
         // A record that was set and cleared again leaves nothing to write.
         chunk.set_exposed_faces(1, 2, 3, 0b1);
         chunk.set_exposed_faces(1, 2, 3, 0);
@@ -425,7 +425,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("exposed.bin");
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(1, 2, 3, DefaultVoxel::Rock);
+        chunk.set(1, 2, 3, DefaultVoxel::Stone);
         chunk.set_state(1, 2, 3, 5);
         chunk.set_exposed_faces(1, 2, 3, 0b11);
         save_chunk(&chunk, &path).unwrap();
@@ -435,7 +435,7 @@ mod tests {
         std::fs::write(&path, &bytes[..bytes.len() - 100]).unwrap();
         let loaded: Chunk<DefaultVoxel> = load_chunk(&path).unwrap();
         assert!(!loaded.has_exposed_faces());
-        assert_eq!(loaded.get(1, 2, 3), DefaultVoxel::Rock);
+        assert_eq!(loaded.get(1, 2, 3), DefaultVoxel::Stone);
         assert_eq!(loaded.get_state(1, 2, 3), 5);
 
         // A section with another marker.
@@ -495,23 +495,23 @@ mod tests {
         let dir = temp_dir();
         let path = dir.path().join("old.bin");
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(0, 0, 0, DefaultVoxel::Rock);
-        chunk.set(9, 1, 2, DefaultVoxel::RareMineral);
+        chunk.set(0, 0, 0, DefaultVoxel::Stone);
+        chunk.set(9, 1, 2, DefaultVoxel::Sand);
         chunk.set_state(9, 1, 2, 7);
         chunk.set_exposed_faces(9, 1, 2, 0b100);
 
         // Voxels, states and the exposed-face section.
         fs::write(&path, headerless_bytes(&chunk, true)).unwrap();
         let loaded: Chunk<DefaultVoxel> = load_chunk(&path).unwrap();
-        assert_eq!(loaded.get(0, 0, 0), DefaultVoxel::Rock);
-        assert_eq!(loaded.get(9, 1, 2), DefaultVoxel::RareMineral);
+        assert_eq!(loaded.get(0, 0, 0), DefaultVoxel::Stone);
+        assert_eq!(loaded.get(9, 1, 2), DefaultVoxel::Sand);
         assert_eq!(loaded.get_state(9, 1, 2), 7);
         assert_eq!(loaded.exposed_faces(9, 1, 2), 0b100);
 
         // Voxels and states.
         fs::write(&path, headerless_bytes(&chunk, false)).unwrap();
         let loaded: Chunk<DefaultVoxel> = load_chunk(&path).unwrap();
-        assert_eq!(loaded.get(9, 1, 2), DefaultVoxel::RareMineral);
+        assert_eq!(loaded.get(9, 1, 2), DefaultVoxel::Sand);
         assert_eq!(loaded.get_state(9, 1, 2), 7);
         assert!(!loaded.has_exposed_faces());
     }
@@ -560,14 +560,14 @@ mod tests {
         let dir = temp_dir();
         let path = dir.path().join(chunk_filename(IVec3::new(1, 2, 3)));
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(1, 1, 1, DefaultVoxel::Rock);
+        chunk.set(1, 1, 1, DefaultVoxel::Stone);
         save_chunk(&chunk, &path).unwrap();
         // What a crash between writing and renaming leaves next to it.
         let leftover = dir.path().join(".chunk_1_2_3.bin.1234.0.tmp");
         fs::write(&leftover, b"partial").unwrap();
 
         let loaded: Chunk<DefaultVoxel> = load_chunk(&path).unwrap();
-        assert_eq!(loaded.get(1, 1, 1), DefaultVoxel::Rock);
+        assert_eq!(loaded.get(1, 1, 1), DefaultVoxel::Stone);
 
         chunk.set(2, 2, 2, DefaultVoxel::IronOre);
         save_chunk(&chunk, &path).unwrap();

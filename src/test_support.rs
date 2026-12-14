@@ -48,7 +48,7 @@ mod tests {
 
     #[test]
     fn filled_chunk_is_fully_solid() {
-        assert!(filled_chunk(DefaultVoxel::Rock).is_fully_solid());
+        assert!(filled_chunk(DefaultVoxel::Stone).is_fully_solid());
     }
 
     #[test]
@@ -62,5 +62,47 @@ mod tests {
                 .expect("coord should be registered");
             assert!(world.entity(entity).get::<Chunk<DefaultVoxel>>().is_some());
         }
+    }
+}
+
+/// An item type with two live items that serialize to the same byte
+/// (`Ore` and `OreAlias`, byte 1), for tests of code that must compare items
+/// by equality and not by their byte.
+#[cfg(feature = "items")]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub(crate) enum SharedByteItem {
+    #[default]
+    Empty,
+    Ore,
+    OreAlias,
+    Coal,
+}
+
+#[cfg(feature = "items")]
+impl crate::items::ItemType for SharedByteItem {
+    fn name(&self) -> &'static str {
+        "shared byte"
+    }
+    fn color(&self) -> [f32; 4] {
+        [1.0; 4]
+    }
+    fn to_byte(&self) -> u8 {
+        match self {
+            Self::Empty => 0,
+            Self::Ore | Self::OreAlias => 1,
+            Self::Coal => 2,
+        }
+    }
+    fn from_byte(byte: u8) -> Self {
+        match byte {
+            1 => Self::Ore,
+            2 => Self::Coal,
+            _ => Self::Empty,
+        }
+    }
+    fn is_empty(&self) -> bool {
+        *self == Self::Empty
     }
 }

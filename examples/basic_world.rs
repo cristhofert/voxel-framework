@@ -18,7 +18,7 @@
 //! `SettingsPlugin`, which keeps the settings of this example, saves them
 //! under `custom` in `settings.json` and loads them at the next start (see `examples/automation/game_settings_change.json`).
 //! For example:
-//!   cargo run --example basic_world --features automation -- \
+//!   cargo run --example basic_world --features asteroid,automation -- \
 //!       --automation examples/automation/pause_menu.json
 //!
 //! Textures (32×32 PNGs from assets/basic_world/textures/):
@@ -34,6 +34,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use std::sync::Arc;
 use voxel_framework::audio::{SfxConfig, SfxEvent, SfxRequest};
+use voxel_framework::generator::asteroid::{AsteroidConfigToml, AsteroidVoxel};
 use voxel_framework::player::PlayerPlugin;
 use voxel_framework::prelude::*;
 
@@ -138,7 +139,13 @@ fn main() -> AppExit {
     }
 
     let world_config = load_world_config("basic_world");
-    let generator = world_config.build_asteroid_generator();
+    // The asteroid generator reads its own `[asteroids]` section of the
+    // example's TOML file.
+    let asteroids_path = format!("examples/{}.toml", world_config.world_name);
+    let generator = AsteroidConfigToml::from_file(&asteroids_path)
+        .inspect_err(|e| eprintln!("Could not read [asteroids] of '{asteroids_path}': {e}."))
+        .unwrap_or_default()
+        .build_generator();
     let spawn_pos = Vec3::from_array(world_config.spawn_position);
 
     let player_config = PlayerConfig {
@@ -193,22 +200,27 @@ fn main() -> AppExit {
     let storage = WorldStorage::new("worlds", world_config.world_name.as_str());
     let mut app = App::new();
     app.add_plugins(DefaultPlugins)
-        .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
-        .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
-        .add_plugins(PersistencePlugin::<DefaultVoxel>::new())
+        .add_plugins(VoxelPlugin::<AsteroidVoxel>::new())
+        .add_plugins(GeneratorPlugin::<AsteroidVoxel>::new())
+        .add_plugins(PersistencePlugin::<AsteroidVoxel>::new())
         .add_plugins(PauseMenuPlugin)
-        .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
+        .add_plugins(PlayerPlugin::<AsteroidVoxel>::new())
         .add_plugins(WorldManifestPlugin)
         // Applies `worlds/{name}/settings.json` at startup and writes it when
         // the player leaves the settings screen.
         .add_plugins(SettingsPlugin)
         .insert_resource(storage)
         .insert_resource(sfx_config)
-        .insert_resource(GeneratorResource::<DefaultVoxel> {
+        .insert_resource(GeneratorResource::<AsteroidVoxel> {
             generator: Arc::new(generator),
         })
         .insert_resource(world_config)
         .insert_resource(player_config)
+        // A starry sky for the asteroid field; the framework default is a
+        // plain daytime color.
+        .insert_resource(SkyboxConfig {
+            mode: SkyboxMode::Starfield(StarfieldConfig::default()),
+        })
         .add_systems(Startup, setup)
         .add_systems(Update, (play_sfx, assemble_texture_array));
 

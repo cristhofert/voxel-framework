@@ -6,7 +6,7 @@
 //! not a starting point for a game: `basic_world` is that.
 //!
 //! Run with:
-//!   cargo run --example visual_check -- --static-sky --particles
+//!   cargo run --example visual_check --features asteroid -- --static-sky --particles
 //!
 //! Flags (combine them freely):
 //!   --particles             `AmbientParticlesPlugin` with a visible field
@@ -44,6 +44,10 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
+use voxel_framework::generator::asteroid::{
+    AsteroidClass, AsteroidConfigToml, AsteroidGenerator, AsteroidMaterials, AsteroidMineral,
+    AsteroidVoxel, MineralPlacement,
+};
 use voxel_framework::interaction::mining::ToolStats;
 use voxel_framework::player::{Player, PlayerPlugin};
 use voxel_framework::prelude::*;
@@ -103,20 +107,21 @@ fn main() -> AppExit {
         unload_distance: 128.0,
         ..default()
     };
+    let asteroids = AsteroidConfigToml::default().to_config();
     let generator = if has_flag("--asteroid-classes") {
-        AsteroidGenerator::with_materials(world_config.asteroid_config(), asteroid_classes())
+        AsteroidGenerator::with_materials(asteroids, asteroid_classes())
     } else {
-        AsteroidGenerator::new(world_config.asteroid_config())
+        AsteroidGenerator::new(asteroids)
     };
 
     let mut app = App::new();
     app.add_plugins(DefaultPlugins)
-        .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
-        .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
-        .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
+        .add_plugins(VoxelPlugin::<AsteroidVoxel>::new())
+        .add_plugins(GeneratorPlugin::<AsteroidVoxel>::new())
+        .add_plugins(PlayerPlugin::<AsteroidVoxel>::new())
         .add_plugins(HotbarContentPlugin::<DefaultItem>::new())
         .add_plugins(PickupNotificationPlugin::<DefaultItem>::new())
-        .insert_resource(GeneratorResource::<DefaultVoxel> {
+        .insert_resource(GeneratorResource::<AsteroidVoxel> {
             generator: Arc::new(generator),
         })
         .insert_resource(PlayerConfig {
@@ -178,7 +183,7 @@ fn main() -> AppExit {
             tool_level: 1,
             ..default()
         })
-        .add_plugins(CrosshairTargetPlugin::<DefaultVoxel>::new());
+        .add_plugins(CrosshairTargetPlugin::<AsteroidVoxel>::new());
     }
 
     if has_flag("--mining-overlay") {
@@ -228,11 +233,15 @@ fn main() -> AppExit {
         app.add_systems(Startup, spawn_sun);
     }
 
-    if has_flag("--static-sky") {
-        app.insert_resource(SkyboxConfig {
-            mode: SkyboxMode::Static(static_sky()),
-        });
-    }
+    // The starfield unless `--static-sky`: the framework default is a plain
+    // daytime color, and the pictures of this example are of a starry sky.
+    app.insert_resource(SkyboxConfig {
+        mode: if has_flag("--static-sky") {
+            SkyboxMode::Static(static_sky())
+        } else {
+            SkyboxMode::Starfield(StarfieldConfig::default())
+        },
+    });
 
     let display = flag_value("--font-display");
     let text = flag_value("--font-text");
@@ -292,9 +301,9 @@ fn main() -> AppExit {
 
 /// Two classes: the default rock asteroid, and a silicon-crystal one with an
 /// iron-ore crust that the origin asteroid is forced to use.
-fn asteroid_classes() -> AsteroidMaterials<DefaultVoxel> {
-    let crystal = AsteroidClass::new(DefaultVoxel::SiliconCrystal).with_mineral(
-        AsteroidMineral::new(DefaultVoxel::IronOre, 0.0, 7)
+fn asteroid_classes() -> AsteroidMaterials<AsteroidVoxel> {
+    let crystal = AsteroidClass::new(AsteroidVoxel::SiliconCrystal).with_mineral(
+        AsteroidMineral::new(AsteroidVoxel::IronOre, 0.0, 7)
             .with_placement(MineralPlacement::RadialBand { min: 0.8, max: 1.2 }),
     );
     AsteroidMaterials::new(vec![AsteroidClass::default(), crystal]).with_origin_class(1)
@@ -360,13 +369,13 @@ fn spawn_sun(mut commands: Commands) {
 
 /// A hotbar with occupied and empty slots, so `empty_slot_alpha` shows.
 fn fill_container(mut commands: Commands, mut icons: ResMut<ItemIconPalette<DefaultItem>>) {
-    icons.register_voxel(DefaultItem::RockFragment, DefaultVoxel::Rock);
-    icons.register_voxel(DefaultItem::Crystal, DefaultVoxel::SiliconCrystal);
-    icons.register_voxel(DefaultItem::IronOre, DefaultVoxel::IronOre);
+    icons.register_voxel(DefaultItem::Cobblestone, AsteroidVoxel::Rock);
+    icons.register_voxel(DefaultItem::Coal, AsteroidVoxel::SiliconCrystal);
+    icons.register_voxel(DefaultItem::IronOre, AsteroidVoxel::IronOre);
     let mut container = PlayerInventory::<DefaultItem>::new();
     for (index, item, count) in [
-        (0, DefaultItem::RockFragment, 4),
-        (1, DefaultItem::Crystal, 12),
+        (0, DefaultItem::Cobblestone, 4),
+        (1, DefaultItem::Coal, 12),
         (4, DefaultItem::IronOre, 3),
     ] {
         container
@@ -376,7 +385,7 @@ fn fill_container(mut commands: Commands, mut icons: ResMut<ItemIconPalette<Defa
     commands.spawn(container);
 }
 
-/// `P` adds one rock fragment to the container and announces it, as a real
+/// `P` adds one cobblestone to the container and announces it, as a real
 /// pickup would.
 fn pick_up_on_key(
     keys: Res<ButtonInput<KeyCode>>,
@@ -389,7 +398,7 @@ fn pick_up_on_key(
     let Ok(mut container) = containers.single_mut() else {
         return;
     };
-    let item = DefaultItem::RockFragment;
+    let item = DefaultItem::Cobblestone;
     let count = 1 - container.add(item, 1);
     if count > 0 {
         picked.write(ItemPickedUp { item, count });
@@ -424,7 +433,7 @@ fn setup_mining_overlay(
 fn voxel_in_view(
     camera: &Query<&GlobalTransform, With<InteractionCamera>>,
     manager: &ChunkManager,
-    chunks: &Query<&Chunk<DefaultVoxel>>,
+    chunks: &Query<&Chunk<AsteroidVoxel>>,
 ) -> Option<RaycastHit> {
     let camera = camera.single().ok()?;
     raycast(
@@ -443,7 +452,7 @@ fn advance_mining_on_key(
     keys: Res<ButtonInput<KeyCode>>,
     camera: Query<&GlobalTransform, With<InteractionCamera>>,
     manager: Res<ChunkManager>,
-    chunks: Query<&Chunk<DefaultVoxel>>,
+    chunks: Query<&Chunk<AsteroidVoxel>>,
     mut state: ResMut<MiningState>,
 ) {
     if !keys.just_pressed(KeyCode::KeyM) {
@@ -496,7 +505,7 @@ fn place_light_on_key(
     keys: Res<ButtonInput<KeyCode>>,
     camera: Query<&GlobalTransform, With<InteractionCamera>>,
     manager: Res<ChunkManager>,
-    chunks: Query<&Chunk<DefaultVoxel>>,
+    chunks: Query<&Chunk<AsteroidVoxel>>,
     mut lights: ResMut<PlacedLights>,
 ) {
     if !keys.just_pressed(KeyCode::KeyL) {

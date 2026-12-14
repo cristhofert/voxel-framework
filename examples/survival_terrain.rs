@@ -126,7 +126,7 @@ fn apply_effects(
 
 /// Handles to the voxel textures pending assembly into a texture array.
 ///
-/// Layers (match `DefaultTerrainVoxel::texture_layer`):
+/// Layers (match `DefaultVoxel::texture_layer`):
 ///   0 — Air placeholder (grey)
 ///   1 — Grass  → grass_top.png
 ///   2 — Dirt   → dirt.png
@@ -149,7 +149,7 @@ struct PendingTextures {
 #[derive(Resource, Default)]
 struct LookedAtBlock {
     /// Voxel the camera crosshair is pointing at, or `None` if the ray missed.
-    voxel: Option<(DefaultTerrainVoxel, IVec3)>, // (type, world grid position)
+    voxel: Option<(DefaultVoxel, IVec3)>, // (type, world grid position)
 }
 
 /// Marker component for the block-info HUD text node.
@@ -199,11 +199,11 @@ fn hide_block_info_in_menus(
 /// Registers the shipped definitions of the terrain blocks and the items
 /// (hardness, mining levels and tools) and the shipped terrain drops.
 fn register_content(
-    mut blocks: ResMut<BlockRegistry<DefaultTerrainVoxel>>,
+    mut blocks: ResMut<BlockRegistry<DefaultVoxel>>,
     mut items: ResMut<ItemRegistry<DefaultItem>>,
     mut drops: ResMut<BlockDropRegistry<DefaultItem>>,
 ) {
-    for definition in DefaultTerrainVoxel::block_definitions() {
+    for definition in DefaultVoxel::block_definitions() {
         blocks.insert_or_replace(definition);
     }
     for definition in DefaultItem::item_definitions() {
@@ -217,8 +217,8 @@ fn register_content(
 fn update_block_info(
     camera_q: Query<&GlobalTransform, With<InteractionCamera>>,
     manager: Res<ChunkManager>,
-    blocks: Res<BlockRegistry<DefaultTerrainVoxel>>,
-    chunks: Query<&Chunk<DefaultTerrainVoxel>>,
+    blocks: Res<BlockRegistry<DefaultVoxel>>,
+    chunks: Query<&Chunk<DefaultVoxel>>,
     mut looked_at: ResMut<LookedAtBlock>,
     mut text_q: Query<&mut Text, With<BlockInfoText>>,
 ) {
@@ -354,30 +354,30 @@ fn main() -> AppExit {
     let mut app = App::new();
     app.add_plugins(DefaultPlugins)
         // ── Engine (terrain voxel type) ──────────────────────────────────────
-        .add_plugins(VoxelPlugin::<DefaultTerrainVoxel>::new())
-        .add_plugins(GeneratorPlugin::<DefaultTerrainVoxel>::new())
-        .add_plugins(PersistencePlugin::<DefaultTerrainVoxel>::new())
+        .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
+        .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
+        .add_plugins(PersistencePlugin::<DefaultVoxel>::new())
         // ── Storage: every saved file goes to `worlds/<name>/` ───────────────
         .insert_resource(WorldStorage::new(
             "worlds",
             world_config.world_name.as_str(),
         ))
         // ── Player (grounded with gravity) ───────────────────────────────────
-        .add_plugins(PlayerPlugin::<DefaultTerrainVoxel>::new())
+        .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
         // ── Saved settings: applied at startup, written on leaving Settings ──
         .add_plugins(SettingsPlugin)
         // ── Content: hardness, mining levels and tools come from these ───────
-        .add_plugins(VoxelContentPlugin::<DefaultTerrainVoxel>::new())
+        .add_plugins(VoxelContentPlugin::<DefaultVoxel>::new())
         .add_plugins(ItemContentPlugin::<DefaultItem>::new())
         // ── Mining & placement input (batteries-included) ────────────────────
-        .add_plugins(MiningInputPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
-        .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
+        .add_plugins(MiningInputPlugin::<DefaultVoxel, DefaultItem>::new())
+        .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new())
         // Draws each drop as a small cube in the item's color.
         .add_plugins(DropVisualPlugin::<DefaultItem>::new())
         // Right click places the block item in the selected hotbar slot and
         // uses one up; `DefaultItem::item_definitions()` says which voxel
         // each block item places.
-        .add_plugins(PlacementInputPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
+        .add_plugins(PlacementInputPlugin::<DefaultVoxel, DefaultItem>::new())
         // ── Crafting (C to open) ─────────────────────────────────────────────
         .add_plugins(CraftingPlugin::<DefaultItem>::new())
         .add_plugins(CraftingUiPlugin::<DefaultItem>::new())
@@ -388,8 +388,8 @@ fn main() -> AppExit {
         // ── Debug overlay (F3 toggle) ────────────────────────────────────────
         .add_plugins(DebugOverlayPlugin)
         // ── Mobs (patrol + chase + attack), spawned by day/night rules ──────
-        .add_plugins(MobPlugin::<DefaultTerrainVoxel>::new())
-        .add_plugins(MobSpawnerPlugin::<DefaultTerrainVoxel>::new())
+        .add_plugins(MobPlugin::<DefaultVoxel>::new())
+        .add_plugins(MobSpawnerPlugin::<DefaultVoxel>::new())
         // ── Audio (real bevy_audio playback) ────────────────────────────────
         .add_plugins(DefaultAudioPlugin)
         // ── World manifest (writes world.json on first run) ──────────────────
@@ -401,7 +401,7 @@ fn main() -> AppExit {
         .add_plugins(PauseMenuPlugin)
         // ── Resources ────────────────────────────────────────────────────────
         .insert_resource(sfx_config)
-        .insert_resource(GeneratorResource::<DefaultTerrainVoxel> {
+        .insert_resource(GeneratorResource::<DefaultVoxel> {
             generator: Arc::new(TerrainGenerator::new(TerrainConfig::default())),
         })
         .insert_resource(player_config)
@@ -517,53 +517,53 @@ fn setup_crafting(
 ) {
     // Sample recipes.
     registry.add(CraftingRecipe {
-        name: "Crystal Shard",
+        name: "Iron Ingot",
         ingredients: vec![CraftingIngredient {
             item: DefaultItem::IronOre,
             count: 4,
         }],
         outputs: vec![CraftingIngredient {
-            item: DefaultItem::Crystal,
+            item: DefaultItem::IronIngot,
             count: 1,
         }],
     });
     registry.add(CraftingRecipe {
-        name: "Rare Mineral",
+        name: "Iron Pickaxe",
         ingredients: vec![
             CraftingIngredient {
                 item: DefaultItem::IronOre,
                 count: 2,
             },
             CraftingIngredient {
-                item: DefaultItem::Crystal,
+                item: DefaultItem::IronIngot,
                 count: 1,
             },
         ],
         outputs: vec![CraftingIngredient {
-            item: DefaultItem::RareMineral,
+            item: DefaultItem::IronPickaxe,
             count: 1,
         }],
     });
     registry.add(CraftingRecipe {
-        name: "Rock Fragments",
+        name: "Planks",
         ingredients: vec![CraftingIngredient {
-            item: DefaultItem::RareMineral,
+            item: DefaultItem::Log,
             count: 1,
         }],
         outputs: vec![CraftingIngredient {
-            item: DefaultItem::RockFragment,
+            item: DefaultItem::Planks,
             count: 3,
         }],
     });
 
-    // Seed starting tools, some dirt to build with and a small rock stash so
+    // Seed starting tools, some dirt to build with and a small cobblestone stash so
     // the player can mine, place and try crafting immediately.  Resources
     // like IronOre must be earned by mining.
     if let Ok(mut container) = container_query.single_mut() {
         container.add(DefaultItem::WoodenPickaxe, 1);
         container.add(DefaultItem::Dirt, 16);
         container.add(DefaultItem::StonePickaxe, 1);
-        container.add(DefaultItem::RockFragment, 3);
+        container.add(DefaultItem::Cobblestone, 3);
     }
 }
 

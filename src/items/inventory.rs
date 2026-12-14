@@ -12,7 +12,7 @@
 
 use std::hash::Hash;
 
-use crate::voxel::{DefaultTerrainVoxel, VoxelType};
+use crate::voxel::{DefaultVoxel, VoxelType};
 use bevy::prelude::*;
 
 // ─── Container trait ─────────────────────────────────────────────────────────
@@ -857,7 +857,8 @@ pub struct ItemPickedUp<I: ItemType> {
 
 // ─── DefaultItem ─────────────────────────────────────────────────────────────
 
-/// Built-in item type covering common mineral pickups.
+/// Built-in demo item type: the block items of the default palette, a few
+/// materials and three pickaxes.
 ///
 /// `DefaultItem` is the item counterpart of [`crate::voxel::DefaultVoxel`]:
 /// it implements [`ItemType`] out of the box. Its definitions and the drops
@@ -874,7 +875,7 @@ pub struct ItemPickedUp<I: ItemType> {
 /// use voxel_framework::items::{DefaultItem, Inventory};
 ///
 /// let mut inv = Inventory::<DefaultItem>::new(9);
-/// inv.add(DefaultItem::Crystal, 3);
+/// inv.add(DefaultItem::Cobblestone, 3);
 /// ```
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
@@ -883,19 +884,19 @@ pub enum DefaultItem {
     /// Empty slot sentinel — not a real item; returned by [`Default`].
     #[default]
     Empty,
-    /// Dirt block; placeable Dirt voxel item (byte 2, matches DefaultTerrainVoxel::Dirt).
+    /// Dirt block; placeable Dirt voxel item (byte 2, matches DefaultVoxel::Dirt).
     Dirt,
-    /// Sand block; placeable Sand voxel item (byte 4, matches DefaultTerrainVoxel::Sand).
+    /// Sand block; placeable Sand voxel item (byte 4, matches DefaultVoxel::Sand).
     Sand,
-    /// Wood log block; placeable Wood voxel item (byte 5, matches DefaultTerrainVoxel::Wood).
+    /// Wood log block; placeable Wood voxel item (byte 5, matches DefaultVoxel::Wood).
     Wood,
-    /// Gravel block; placeable Gravel voxel item (byte 7, matches DefaultTerrainVoxel::Gravel).
+    /// Gravel block; placeable Gravel voxel item (byte 7, matches DefaultVoxel::Gravel).
     Gravel,
-    /// Snow block; placeable Snow voxel item (byte 8, matches DefaultTerrainVoxel::Snow).
+    /// Snow block; placeable Snow voxel item (byte 8, matches DefaultVoxel::Snow).
     Snow,
-    /// Coal ore block; placeable CoalOre voxel item (byte 10, matches DefaultTerrainVoxel::CoalOre).
+    /// Coal ore block; placeable CoalOre voxel item (byte 10, matches DefaultVoxel::CoalOre).
     CoalOre,
-    /// Iron ore block; placeable IronOre voxel item (byte 11, matches DefaultTerrainVoxel::IronOre).
+    /// Iron ore block; placeable IronOre voxel item (byte 11, matches DefaultVoxel::IronOre).
     IronOre,
     /// Cobblestone block; placeable Cobblestone voxel item (byte 12).
     Cobblestone,
@@ -913,20 +914,12 @@ pub enum DefaultItem {
     Log,
     /// Snowball; dropped from Snow voxels (byte 19).
     Snowball,
-    /// Fragment of common rock; drops from Stone voxels (byte 20).
-    RockFragment,
-    /// Silicon crystal shard; drops from crystal voxels (byte 21).
-    Crystal,
-    /// Rare mineral node; drops from high-value voxels (byte 22).
-    RareMineral,
     /// Wooden pickaxe — tool level 1, normal speed. Crafted from wood (byte 23).
     WoodenPickaxe,
-    /// Stone pickaxe — tool level 1, 2× speed. Crafted from rock fragments (byte 24).
+    /// Stone pickaxe — tool level 1, 2× speed. Crafted from cobblestone (byte 24).
     StonePickaxe,
     /// Iron pickaxe — tool level 2, 4× speed. Crafted from iron ore (byte 25).
     IronPickaxe,
-    /// Deprecated alias for IronOre block — maps to byte 11 on write, never returned by from_byte.
-    IronOreItem,
 }
 
 impl ItemType for DefaultItem {
@@ -940,7 +933,6 @@ impl ItemType for DefaultItem {
             DefaultItem::Snow => "Snow",
             DefaultItem::CoalOre => "Coal Ore",
             DefaultItem::IronOre => "Iron Ore",
-            DefaultItem::IronOreItem => "Iron Ore",
             DefaultItem::Cobblestone => "Cobblestone",
             DefaultItem::Sandstone => "Sandstone",
             DefaultItem::Planks => "Planks",
@@ -949,9 +941,6 @@ impl ItemType for DefaultItem {
             DefaultItem::IronIngot => "Iron Ingot",
             DefaultItem::Log => "Log",
             DefaultItem::Snowball => "Snowball",
-            DefaultItem::RockFragment => "Rock Fragment",
-            DefaultItem::Crystal => "Crystal",
-            DefaultItem::RareMineral => "Rare Mineral",
             DefaultItem::WoodenPickaxe => "Wooden Pickaxe",
             DefaultItem::StonePickaxe => "Stone Pickaxe",
             DefaultItem::IronPickaxe => "Iron Pickaxe",
@@ -969,19 +958,15 @@ impl ItemType for DefaultItem {
             | DefaultItem::Snow
             | DefaultItem::CoalOre
             | DefaultItem::IronOre
-            | DefaultItem::IronOreItem
             | DefaultItem::Cobblestone
             | DefaultItem::Sandstone
             | DefaultItem::Planks
-            | DefaultItem::Brick => DefaultTerrainVoxel::from_byte(self.to_byte()).color(),
+            | DefaultItem::Brick => DefaultVoxel::from_byte(self.to_byte()).color(),
             // Processed / dropped items — explicit colors.
             DefaultItem::Coal => [0.15, 0.15, 0.15, 1.0],
             DefaultItem::IronIngot => [0.75, 0.65, 0.55, 1.0],
             DefaultItem::Log => [0.40, 0.28, 0.12, 1.0],
             DefaultItem::Snowball => [0.92, 0.95, 1.00, 1.0],
-            DefaultItem::RockFragment => [0.35, 0.30, 0.28, 1.0],
-            DefaultItem::Crystal => [0.40, 0.50, 0.80, 1.0],
-            DefaultItem::RareMineral => [0.20, 0.85, 0.60, 1.0],
             // Tools.
             DefaultItem::WoodenPickaxe => [0.55, 0.35, 0.20, 1.0],
             DefaultItem::StonePickaxe => [0.50, 0.50, 0.50, 1.0],
@@ -992,7 +977,7 @@ impl ItemType for DefaultItem {
     fn to_byte(&self) -> u8 {
         match self {
             DefaultItem::Empty => 0,
-            // Block-items: bytes match DefaultTerrainVoxel::to_byte()
+            // Block-items: bytes match DefaultVoxel::to_byte()
             DefaultItem::Dirt => 2,
             DefaultItem::Sand => 4,
             DefaultItem::Wood => 5,
@@ -1000,7 +985,6 @@ impl ItemType for DefaultItem {
             DefaultItem::Snow => 8,
             DefaultItem::CoalOre => 10,
             DefaultItem::IronOre => 11,
-            DefaultItem::IronOreItem => 11, // deprecated alias; collapses to IronOre byte
             DefaultItem::Cobblestone => 12,
             DefaultItem::Sandstone => 13,
             DefaultItem::Planks => 14,
@@ -1010,9 +994,6 @@ impl ItemType for DefaultItem {
             DefaultItem::IronIngot => 17,
             DefaultItem::Log => 18,
             DefaultItem::Snowball => 19,
-            DefaultItem::RockFragment => 20,
-            DefaultItem::Crystal => 21,
-            DefaultItem::RareMineral => 22,
             DefaultItem::WoodenPickaxe => 23,
             DefaultItem::StonePickaxe => 24,
             DefaultItem::IronPickaxe => 25,
@@ -1021,7 +1002,7 @@ impl ItemType for DefaultItem {
 
     fn from_byte(b: u8) -> Self {
         match b {
-            // Block-items (bytes 2–15 mirror DefaultTerrainVoxel)
+            // Block-items (bytes 2–15 mirror DefaultVoxel)
             2 => DefaultItem::Dirt,
             4 => DefaultItem::Sand,
             5 => DefaultItem::Wood,
@@ -1038,13 +1019,11 @@ impl ItemType for DefaultItem {
             17 => DefaultItem::IronIngot,
             18 => DefaultItem::Log,
             19 => DefaultItem::Snowball,
-            20 => DefaultItem::RockFragment,
-            21 => DefaultItem::Crystal,
-            22 => DefaultItem::RareMineral,
             23 => DefaultItem::WoodenPickaxe,
             24 => DefaultItem::StonePickaxe,
             25 => DefaultItem::IronPickaxe,
-            // Bytes 0, 1, 3, 6, 9 and anything else → Empty
+            // Bytes 0, 1, 3, 6, 9, 20–22 (asteroid items until 0.15) and
+            // anything else → Empty
             _ => DefaultItem::Empty,
         }
     }
@@ -1060,6 +1039,17 @@ impl ItemType for DefaultItem {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_bytes_of_the_removed_asteroid_items_decode_to_empty() {
+        for byte in [20, 21, 22] {
+            assert_eq!(
+                DefaultItem::from_byte(byte),
+                DefaultItem::Empty,
+                "byte {byte}"
+            );
+        }
+    }
+
     // ── add ──────────────────────────────────────────────────────────────────
 
     #[test]
@@ -1073,9 +1063,9 @@ mod tests {
     #[test]
     fn test_inventory_add_stacks_same_type() {
         let mut inv = Inventory::<DefaultItem>::new(9);
-        inv.add(DefaultItem::Crystal, 3);
-        inv.add(DefaultItem::Crystal, 7);
-        assert_eq!(inv.count_of(DefaultItem::Crystal), 10);
+        inv.add(DefaultItem::Coal, 3);
+        inv.add(DefaultItem::Coal, 7);
+        assert_eq!(inv.count_of(DefaultItem::Coal), 10);
         // Should occupy only one slot.
         let filled = inv.slots.iter().filter(|s| s.is_some()).count();
         assert_eq!(filled, 1);
@@ -1252,19 +1242,19 @@ mod tests {
     #[test]
     fn test_inventory_remove() {
         let mut inv = Inventory::<DefaultItem>::new(9);
-        inv.add(DefaultItem::RockFragment, 10);
-        let removed = inv.remove(DefaultItem::RockFragment, 4);
+        inv.add(DefaultItem::Cobblestone, 10);
+        let removed = inv.remove(DefaultItem::Cobblestone, 4);
         assert_eq!(removed, 4);
-        assert_eq!(inv.count_of(DefaultItem::RockFragment), 6);
+        assert_eq!(inv.count_of(DefaultItem::Cobblestone), 6);
     }
 
     #[test]
     fn test_inventory_remove_more_than_held_returns_actual() {
         let mut inv = Inventory::<DefaultItem>::new(9);
-        inv.add(DefaultItem::RareMineral, 3);
-        let removed = inv.remove(DefaultItem::RareMineral, 10);
+        inv.add(DefaultItem::IronIngot, 3);
+        let removed = inv.remove(DefaultItem::IronIngot, 10);
         assert_eq!(removed, 3);
-        assert_eq!(inv.count_of(DefaultItem::RareMineral), 0);
+        assert_eq!(inv.count_of(DefaultItem::IronIngot), 0);
     }
 
     #[test]
@@ -1281,11 +1271,11 @@ mod tests {
     fn test_inventory_full() {
         let mut inv = Inventory::<DefaultItem>::new(2);
         inv.add(DefaultItem::IronOre, 1);
-        inv.add(DefaultItem::Crystal, 1);
+        inv.add(DefaultItem::Coal, 1);
         assert!(inv.is_full());
 
         // Adding more should return a leftover.
-        let leftover = inv.add(DefaultItem::RockFragment, 5);
+        let leftover = inv.add(DefaultItem::Cobblestone, 5);
         assert_eq!(leftover, 5);
     }
 
@@ -1316,9 +1306,9 @@ mod tests {
     #[test]
     fn container_component_delegates_correctly() {
         let mut cc = ContainerComponent::<DefaultItem>::new(9);
-        cc.add(DefaultItem::Crystal, 3);
-        assert_eq!(cc.count_of(DefaultItem::Crystal), 3);
-        assert_eq!(cc.0.count_of(DefaultItem::Crystal), 3);
+        cc.add(DefaultItem::Coal, 3);
+        assert_eq!(cc.count_of(DefaultItem::Coal), 3);
+        assert_eq!(cc.0.count_of(DefaultItem::Coal), 3);
     }
 
     #[test]
@@ -1338,11 +1328,11 @@ mod tests {
         assert_eq!(
             inv.try_exchange_atomic(
                 &[(DefaultItem::IronOre, 2), (DefaultItem::IronOre, 2)],
-                &[(DefaultItem::Crystal, 1), (DefaultItem::Crystal, 2)],
+                &[(DefaultItem::Coal, 1), (DefaultItem::Coal, 2)],
             ),
             Some(Ok(()))
         );
-        assert_eq!(inv.slots, vec![stack(DefaultItem::Crystal, 3)]);
+        assert_eq!(inv.slots, vec![stack(DefaultItem::Coal, 3)]);
         assert_eq!(inv.capacity(), 1);
     }
 
@@ -1353,7 +1343,7 @@ mod tests {
                 stack(DefaultItem::IronOre, 2),
                 None,
                 stack(DefaultItem::IronOre, 1),
-                stack(DefaultItem::Crystal, 7),
+                stack(DefaultItem::Coal, 7),
             ],
         };
         let requests = [
@@ -1369,7 +1359,7 @@ mod tests {
             ),
             (
                 vec![(DefaultItem::IronOre, 1)],
-                vec![(DefaultItem::Crystal, u32::MAX)],
+                vec![(DefaultItem::Coal, u32::MAX)],
                 ContainerExchangeError::CapacityExceeded,
             ),
             (
@@ -1379,7 +1369,7 @@ mod tests {
             ),
             (
                 vec![],
-                vec![(DefaultItem::Crystal, u32::MAX), (DefaultItem::Crystal, 1)],
+                vec![(DefaultItem::Coal, u32::MAX), (DefaultItem::Coal, 1)],
                 ContainerExchangeError::InvalidRequest,
             ),
             (
@@ -1407,7 +1397,7 @@ mod tests {
                 stack(DefaultItem::IronOre, 2),
                 None,
                 stack(DefaultItem::IronOre, 3),
-                stack(DefaultItem::Crystal, 4),
+                stack(DefaultItem::Coal, 4),
             ],
         };
         assert_eq!(
@@ -1415,7 +1405,7 @@ mod tests {
                 &[(DefaultItem::IronOre, 4)],
                 &[
                     (DefaultItem::IronOre, 2),
-                    (DefaultItem::Crystal, 1),
+                    (DefaultItem::Coal, 1),
                     (DefaultItem::IronOre, 3)
                 ],
             ),
@@ -1427,7 +1417,7 @@ mod tests {
                 None,
                 None,
                 stack(DefaultItem::IronOre, 6),
-                stack(DefaultItem::Crystal, 5)
+                stack(DefaultItem::Coal, 5)
             ]
         );
     }
@@ -1436,22 +1426,22 @@ mod tests {
     fn add_bounds_aggregate_headroom_and_returns_every_leftover() {
         let mut inv = Inventory {
             slots: vec![
-                stack(DefaultItem::Crystal, u32::MAX - 10),
+                stack(DefaultItem::Coal, u32::MAX - 10),
                 None,
-                stack(DefaultItem::Crystal, 5),
+                stack(DefaultItem::Coal, 5),
             ],
         };
-        assert_eq!(inv.add(DefaultItem::Crystal, 8), 3);
-        assert_eq!(inv.count_of(DefaultItem::Crystal), u32::MAX);
-        assert_eq!(inv.slots[0], stack(DefaultItem::Crystal, u32::MAX - 5));
-        assert_eq!(inv.slots[2], stack(DefaultItem::Crystal, 5));
+        assert_eq!(inv.add(DefaultItem::Coal, 8), 3);
+        assert_eq!(inv.count_of(DefaultItem::Coal), u32::MAX);
+        assert_eq!(inv.slots[0], stack(DefaultItem::Coal, u32::MAX - 5));
+        assert_eq!(inv.slots[2], stack(DefaultItem::Coal, 5));
         assert!(inv.slots[1].is_none());
         let before = inv.slots.clone();
-        assert_eq!(inv.add(DefaultItem::Crystal, u32::MAX), u32::MAX);
+        assert_eq!(inv.add(DefaultItem::Coal, u32::MAX), u32::MAX);
         assert_eq!(inv.slots, before);
         let mut full = Inventory::new(1);
         full.add(DefaultItem::IronOre, 1);
-        assert_eq!(full.add(DefaultItem::Crystal, u32::MAX), u32::MAX);
+        assert_eq!(full.add(DefaultItem::Coal, u32::MAX), u32::MAX);
     }
 
     #[test]
@@ -1480,7 +1470,7 @@ mod tests {
                 inv.try_exchange_atomic(&[], &[]),
                 Some(Err(ContainerExchangeError::InvalidContainer))
             );
-            assert_eq!(inv.add(DefaultItem::Crystal, 5), 5);
+            assert_eq!(inv.add(DefaultItem::Coal, 5), 5);
             assert_eq!(inv.slots, before);
         }
     }
@@ -1489,12 +1479,12 @@ mod tests {
     fn count_of_defensively_saturates_invalid_totals() {
         let inv = Inventory {
             slots: vec![
-                stack(DefaultItem::Crystal, u32::MAX),
-                stack(DefaultItem::Crystal, u32::MAX),
+                stack(DefaultItem::Coal, u32::MAX),
+                stack(DefaultItem::Coal, u32::MAX),
                 stack(DefaultItem::IronOre, 3),
             ],
         };
-        assert_eq!(inv.count_of(DefaultItem::Crystal), u32::MAX);
+        assert_eq!(inv.count_of(DefaultItem::Coal), u32::MAX);
         assert_eq!(inv.count_of(DefaultItem::IronOre), 3);
     }
 
@@ -1509,31 +1499,25 @@ mod tests {
         );
         assert_eq!(inv.add(DefaultItem::Empty, 0), 0);
         assert_eq!(inv.add(DefaultItem::Empty, 1), 1);
-        assert_eq!(inv.add(DefaultItem::Crystal, 1), 1);
+        assert_eq!(inv.add(DefaultItem::Coal, 1), 1);
         assert!(inv.slots.is_empty());
     }
 
     #[test]
     fn normalization_uses_equality_not_serialized_bytes_and_keeps_order() {
-        assert_eq!(
-            DefaultItem::IronOre.to_byte(),
-            DefaultItem::IronOreItem.to_byte()
-        );
-        assert_ne!(DefaultItem::IronOre, DefaultItem::IronOreItem);
+        use crate::test_support::SharedByteItem::*;
+        assert_eq!(Ore.to_byte(), OreAlias.to_byte());
+        assert_ne!(Ore, OreAlias);
         assert_eq!(
             normalize_quantities(&[
-                (DefaultItem::Empty, 0),
-                (DefaultItem::IronOreItem, 1),
-                (DefaultItem::Crystal, 0),
-                (DefaultItem::IronOre, 2),
-                (DefaultItem::IronOreItem, 3),
-                (DefaultItem::Crystal, 5),
+                (Empty, 0),
+                (OreAlias, 1),
+                (Coal, 0),
+                (Ore, 2),
+                (OreAlias, 3),
+                (Coal, 5),
             ]),
-            Ok(vec![
-                (DefaultItem::IronOreItem, 4),
-                (DefaultItem::IronOre, 2),
-                (DefaultItem::Crystal, 5)
-            ])
+            Ok(vec![(OreAlias, 4), (Ore, 2), (Coal, 5)])
         );
     }
 
@@ -1608,10 +1592,10 @@ mod tests {
         for (remove, add) in [
             (
                 vec![(DefaultItem::IronOre, 4)],
-                vec![(DefaultItem::Crystal, 3)],
+                vec![(DefaultItem::Coal, 3)],
             ),
             (vec![], vec![(DefaultItem::Wood, 1)]),
-            (vec![(DefaultItem::Crystal, 4)], vec![]),
+            (vec![(DefaultItem::Coal, 4)], vec![]),
             (vec![], vec![(DefaultItem::Empty, 1)]),
         ] {
             assert_eq!(
@@ -1644,10 +1628,10 @@ mod player_inventory_tests {
     }
 
     const DISTINCT: [DefaultItem; 9] = [
-        DefaultItem::RockFragment,
+        DefaultItem::Cobblestone,
         DefaultItem::IronOre,
-        DefaultItem::Crystal,
-        DefaultItem::RareMineral,
+        DefaultItem::Coal,
+        DefaultItem::IronIngot,
         DefaultItem::Dirt,
         DefaultItem::Sand,
         DefaultItem::Wood,
@@ -1682,9 +1666,9 @@ mod player_inventory_tests {
             assert_eq!(inventory.add(item, 1), 0);
         }
         assert!(inventory.is_full());
-        assert_eq!(inventory.add(DefaultItem::Coal, 3), 3);
+        assert_eq!(inventory.add(DefaultItem::Planks, 3), 3);
         assert!(inventory.equipment().is_none());
-        assert_eq!(inventory.count_of(DefaultItem::Coal), 0);
+        assert_eq!(inventory.count_of(DefaultItem::Planks), 0);
     }
 
     #[test]
@@ -1705,13 +1689,10 @@ mod player_inventory_tests {
             .set_hotbar_slot(2, Some(stack(DefaultItem::Wood, 5)))
             .unwrap();
         inventory
-            .set_equipment(Some(stack(DefaultItem::Crystal, 1)))
+            .set_equipment(Some(stack(DefaultItem::Coal, 1)))
             .unwrap();
         inventory.swap_equipment_with_hotbar(2).unwrap();
-        assert_eq!(
-            inventory.hotbar_slot(2),
-            Some(&stack(DefaultItem::Crystal, 1))
-        );
+        assert_eq!(inventory.hotbar_slot(2), Some(&stack(DefaultItem::Coal, 1)));
         assert_eq!(inventory.equipment(), Some(&stack(DefaultItem::Wood, 5)));
         // Swapping with an empty slot moves the stack.
         inventory.swap_equipment_with_hotbar(0).unwrap();

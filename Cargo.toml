@@ -41,6 +41,9 @@ items = ["dep:tempfile", "dep:windows-sys"]
 crafting = ["items"]
 # Hostile/passive mob entities (AI, pathing, damage). Independent of `items`.
 mobs = []
+# The asteroid generator, its palette `AsteroidVoxel` and its `[asteroids]`
+# configuration. Off by default: the default world is a neutral block world.
+asteroid = []
 # Internal profiling spans for hot paths (mesh gen, chunk load, occlusion, collision, raycast).
 # `tracing` itself is always a dependency (already a transitive dep of Bevy):
 # the framework logs through its macros, which reach the game's `LogPlugin`
@@ -102,7 +105,8 @@ tempfile = "=3.27.0"
 [[example]]
 name = "basic_world"
 path = "examples/basic_world.rs"
-required-features = ["items", "crafting"]
+# `asteroid` for its generator and palette.
+required-features = ["items", "crafting", "asteroid"]
 
 [[example]]
 name = "hotbar_icons"
@@ -143,7 +147,7 @@ path = "examples/terrain_materials.rs"
 [[example]]
 name = "visual_check"
 path = "examples/visual_check.rs"
-required-features = ["items"]
+required-features = ["items", "asteroid"]
 
 [[example]]
 name = "survival_terrain"

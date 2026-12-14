@@ -1,6 +1,6 @@
 //! Native inventory-backed hotbar without external images.
 //! cargo run --example hotbar_icons -- 800 600
-//! Keys 1-9 / wheel: select; A: add rock; C: clear selected slot.
+//! Keys 1-9 / wheel: select; A: add cobblestone; C: clear selected slot.
 //! The optional --verify flag asserts actual Bevy layout after startup.
 use bevy::prelude::*;
 use voxel_framework::prelude::*;
@@ -53,18 +53,18 @@ fn setup(
     layout: Res<HotbarLayout>,
 ) {
     commands.spawn(Camera2d);
-    // Explicit associations: fragment byte 20 is not Rock voxel byte 1.
-    icons.register_voxel(DefaultItem::RockFragment, DefaultVoxel::Rock);
-    icons.register_voxel(DefaultItem::Crystal, DefaultVoxel::SiliconCrystal);
-    icons.register_voxel(DefaultItem::RareMineral, DefaultVoxel::RareMineral);
+    // Explicit associations: coal byte 16 is not coal-ore voxel byte 10.
+    icons.register_voxel(DefaultItem::Cobblestone, DefaultVoxel::Cobblestone);
+    icons.register_voxel(DefaultItem::Coal, DefaultVoxel::CoalOre);
+    icons.register_voxel(DefaultItem::Log, DefaultVoxel::Wood);
     icons.register_voxel(DefaultItem::IronOre, DefaultVoxel::IronOre);
     // WoodenPickaxe is intentionally unregistered to demonstrate '?'.
     let mut container = PlayerInventory::<DefaultItem>::with_layout(&layout);
     for (index, item, count) in [
-        (0, DefaultItem::RockFragment, 1),
-        (1, DefaultItem::Crystal, 12),
+        (0, DefaultItem::Cobblestone, 1),
+        (1, DefaultItem::Coal, 12),
         (2, DefaultItem::WoodenPickaxe, 1),
-        (4, DefaultItem::RareMineral, 7),
+        (4, DefaultItem::Log, 7),
         (13, DefaultItem::IronOre, 3),
     ] {
         container
@@ -73,7 +73,7 @@ fn setup(
     }
     commands.spawn(container);
     commands.spawn((
-        Text::new("Material icons\n1-9 / wheel: select   A: add rock   C: clear slot"),
+        Text::new("Material icons\n1-9 / wheel: select   A: add cobblestone   C: clear slot"),
         TextFont {
             font_size: 20.0,
             ..default()
@@ -96,7 +96,7 @@ fn edit_inventory(
         return;
     };
     if keys.just_pressed(KeyCode::KeyA) {
-        container.add(DefaultItem::RockFragment, 1);
+        container.add(DefaultItem::Cobblestone, 1);
     }
     if keys.just_pressed(KeyCode::KeyC) {
         container.take_hotbar_slot(hotbar.selected());

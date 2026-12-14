@@ -208,7 +208,7 @@ mod tests {
         for x in 0..CHUNK_SIZE {
             for y in 0..CHUNK_SIZE {
                 for z in 0..CHUNK_SIZE {
-                    chunk.set(x, y, z, DefaultVoxel::Rock);
+                    chunk.set(x, y, z, DefaultVoxel::Stone);
                 }
             }
         }

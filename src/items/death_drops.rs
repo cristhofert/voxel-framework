@@ -10,7 +10,7 @@
 //!
 //! App::new()
 //!     .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
-//!     .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
+//!     .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new())
 //!     .add_plugins(DeathDropsPlugin::<DefaultItem>::new())
 //!     // A way back that takes longer than a minute needs longer drops.
 //!     .insert_resource(DeathDropsConfig {
@@ -159,7 +159,7 @@ mod tests {
             .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
             // `DropsPlugin` reads it; `MiningPlugin` registers it in a game.
             .add_message::<crate::interaction::VoxelBroken>()
-            .add_plugins(DropsPlugin::<crate::voxel::DefaultTerrainVoxel, DefaultItem>::new());
+            .add_plugins(DropsPlugin::<crate::voxel::DefaultVoxel, DefaultItem>::new());
         if death_drops {
             app.add_plugins(DeathDropsPlugin::<DefaultItem>::new());
         }
@@ -243,7 +243,7 @@ mod tests {
             .get_mut::<PlayerInventory<DefaultItem>>(player)
             .unwrap()
             .set_equipment(Some(crate::items::InventorySlot {
-                item: DefaultItem::Crystal,
+                item: DefaultItem::Coal,
                 count: 1,
             }))
             .unwrap();
@@ -253,7 +253,7 @@ mod tests {
         assert_eq!(
             drops(&mut app),
             vec![
-                (DefaultItem::Crystal, 1, DIED_AT),
+                (DefaultItem::Coal, 1, DIED_AT),
                 (DefaultItem::IronOre, 5, DIED_AT)
             ]
         );

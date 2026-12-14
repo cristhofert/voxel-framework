@@ -211,7 +211,7 @@ mod tests {
     use bevy::ecs::message::Messages;
     use bevy::ecs::system::SystemState;
 
-    const ROCK: DefaultVoxel = DefaultVoxel::Rock;
+    const ROCK: DefaultVoxel = DefaultVoxel::Stone;
     const AIR: DefaultVoxel = DefaultVoxel::Air;
     const LEFT: IVec3 = IVec3::new(-1, 0, 0);
 

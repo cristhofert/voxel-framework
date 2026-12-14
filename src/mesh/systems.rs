@@ -855,7 +855,7 @@ mod tests {
 
     fn single_voxel_chunk() -> Chunk<V> {
         let mut chunk = Chunk::<V>::new();
-        chunk.set(8, 8, 8, DefaultVoxel::Rock);
+        chunk.set(8, 8, 8, DefaultVoxel::Stone);
         chunk
     }
 
@@ -1215,7 +1215,7 @@ mod tests {
         world
             .get_mut::<Chunk<V>>(entity)
             .unwrap()
-            .set(2, 2, 2, DefaultVoxel::Rock);
+            .set(2, 2, 2, DefaultVoxel::Stone);
         clear_modified(&mut world);
         modify(&mut world, coord);
         run_mesh(&mut world);
@@ -1231,7 +1231,7 @@ mod tests {
         // A solid chunk surrounded by solid chunks on all six faces has no
         // visible face, so it must be marked empty instead of rendered.
         let center = IVec3::ZERO;
-        let mut chunks = vec![(center, filled_chunk(DefaultVoxel::Rock))];
+        let mut chunks = vec![(center, filled_chunk(DefaultVoxel::Stone))];
         for offset in [
             IVec3::X,
             IVec3::NEG_X,
@@ -1240,7 +1240,7 @@ mod tests {
             IVec3::Z,
             IVec3::NEG_Z,
         ] {
-            chunks.push((offset, filled_chunk(DefaultVoxel::Rock)));
+            chunks.push((offset, filled_chunk(DefaultVoxel::Stone)));
         }
         let mut world = mesh_world(chunks);
         modify(&mut world, center);
@@ -1369,7 +1369,7 @@ mod tests {
         assert!(!world.resource::<ChunkManager>().is_loaded(coord));
         let path = save_dir.join(chunk_persistence::chunk_filename(coord));
         let saved: Chunk<V> = chunk_persistence::load_chunk(&path).expect("chunk saved on unload");
-        assert_eq!(saved.get(8, 8, 8), DefaultVoxel::Rock);
+        assert_eq!(saved.get(8, 8, 8), DefaultVoxel::Stone);
         assert_eq!(saved.get(0, 0, 0), DefaultVoxel::Air);
     }
 

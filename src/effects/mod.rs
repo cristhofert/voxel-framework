@@ -26,21 +26,21 @@
 //! fn register_effects(mut effects: ResMut<EffectRegistry>) {
 //!     effects
 //!         .register(
-//!             EffectDefinition::new("low_oxygen")
-//!                 .named("Low Oxygen")
+//!             EffectDefinition::new("slowness")
+//!                 .named("Slowness")
 //!                 .duration_secs(10.0)
 //!                 .max_stacks(3)
-//!                 .tag("space_suit"),
+//!                 .tag("movement"),
 //!         )
 //!         .expect("effect id should be unique");
 //! }
 //!
-//! fn apply_low_oxygen(
+//! fn apply_slowness(
 //!     registry: Res<EffectRegistry>,
 //!     mut active: ResMut<ActiveEffectSet>,
 //!     mut applied: MessageWriter<EffectApplied>,
 //! ) {
-//!     apply_effect("low_oxygen", &registry, &mut active, &mut applied)
+//!     apply_effect("slowness", &registry, &mut active, &mut applied)
 //!         .expect("effect should exist");
 //! }
 //!
@@ -48,7 +48,7 @@
 //!     .add_plugins(MinimalPlugins)
 //!     .add_plugins(VoxelEffectsPlugin)
 //!     .add_systems(Startup, register_effects)
-//!     .add_systems(Update, apply_low_oxygen);
+//!     .add_systems(Update, apply_slowness);
 //! ```
 
 use std::collections::{BTreeMap, HashMap, HashSet};

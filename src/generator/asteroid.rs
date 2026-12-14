@@ -1,6 +1,10 @@
 //! Procedural asteroid generator, generic over the voxel palette.
 //!
-//! [`AsteroidGenerator::new`] builds the classic [`DefaultVoxel`] field.
+//! Available with the Cargo feature `asteroid`, which is off by default. The
+//! generator reads its own `[asteroids]` section of a TOML file through
+//! [`AsteroidConfigToml`].
+//!
+//! [`AsteroidGenerator::new`] builds the classic [`AsteroidVoxel`] field.
 //! [`AsteroidGenerator::with_materials`] takes an [`AsteroidMaterials`] set
 //! for any [`VoxelType`]: one or more [`AsteroidClass`]es, each with its own
 //! base voxel, ordered [`AsteroidMineral`] rules and optional radius range.
@@ -43,9 +47,128 @@ use bevy::math::{IVec3, Vec3};
 use crate::chunk::CHUNK_SIZE;
 use crate::chunk::Chunk;
 use crate::noise::{fbm, hash3};
-use crate::voxel::{DefaultVoxel, VoxelType};
+use crate::voxel::VoxelType;
 
 use super::ChunkGenerator;
+
+/// The five-material palette of the asteroid generator.
+///
+/// This was `DefaultVoxel` before 0.15. It is the default palette of
+/// [`AsteroidGenerator`], [`AsteroidClass::default`] and
+/// [`AsteroidMaterials::default`]. Worlds saved with the old `DefaultVoxel`
+/// load correctly with this type, because the bytes are the same.
+///
+/// # Byte mapping (persistence contract)
+///
+/// | Variant | `to_byte` |
+/// |---------|-----------|
+/// | `Air` | `0` |
+/// | `Rock` | `1` |
+/// | `IronOre` | `2` |
+/// | `SiliconCrystal` | `3` |
+/// | `RareMineral` | `4` |
+///
+/// Do not change these values; doing so breaks any saved chunk data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum AsteroidVoxel {
+    /// Empty space — not solid, produces no geometry.
+    ///
+    /// All voxels in a freshly allocated [`crate::chunk::Chunk`] start as
+    /// `Air`. Serializes to byte `0`.
+    #[default]
+    Air,
+    /// Common bulk rock — warm grey-brown (`#5966648`).
+    ///
+    /// The most abundant material in the asteroid generator.
+    /// sRGB RGBA: `[0.35, 0.30, 0.28, 1.0]`.
+    Rock,
+    /// Iron ore deposit — rusty orange.
+    ///
+    /// Appears as scattered veins inside rock masses.
+    /// sRGB RGBA: `[0.55, 0.35, 0.20, 1.0]`.
+    IronOre,
+    /// Silicon crystal vein — cool blue-violet.
+    ///
+    /// Typically rarer than iron ore; used as a crafting input.
+    /// sRGB RGBA: `[0.40, 0.50, 0.80, 1.0]`.
+    SiliconCrystal,
+    /// Rare mineral node — vivid teal-green.
+    ///
+    /// The rarest material; intended for high-value resource mechanics.
+    /// sRGB RGBA: `[0.20, 0.85, 0.60, 1.0]`.
+    RareMineral,
+}
+
+impl VoxelType for AsteroidVoxel {
+    #[inline]
+    fn name(&self) -> &'static str {
+        match self {
+            AsteroidVoxel::Air => "Air",
+            AsteroidVoxel::Rock => "Rock",
+            AsteroidVoxel::IronOre => "Iron Ore",
+            AsteroidVoxel::SiliconCrystal => "Silicon Crystal",
+            AsteroidVoxel::RareMineral => "Rare Mineral",
+        }
+    }
+
+    #[inline]
+    fn is_solid(&self) -> bool {
+        !matches!(self, AsteroidVoxel::Air)
+    }
+
+    #[inline]
+    fn color(&self) -> [f32; 4] {
+        match self {
+            AsteroidVoxel::Air => [0.0, 0.0, 0.0, 0.0],
+            AsteroidVoxel::Rock => [0.35, 0.30, 0.28, 1.0],
+            AsteroidVoxel::IronOre => [0.55, 0.35, 0.20, 1.0],
+            AsteroidVoxel::SiliconCrystal => [0.40, 0.50, 0.80, 1.0],
+            AsteroidVoxel::RareMineral => [0.20, 0.85, 0.60, 1.0],
+        }
+    }
+
+    #[inline]
+    fn to_byte(&self) -> u8 {
+        match self {
+            AsteroidVoxel::Air => 0,
+            AsteroidVoxel::Rock => 1,
+            AsteroidVoxel::IronOre => 2,
+            AsteroidVoxel::SiliconCrystal => 3,
+            AsteroidVoxel::RareMineral => 4,
+        }
+    }
+
+    #[inline]
+    fn from_byte(byte: u8) -> Self {
+        match byte {
+            0 => AsteroidVoxel::Air,
+            1 => AsteroidVoxel::Rock,
+            2 => AsteroidVoxel::IronOre,
+            3 => AsteroidVoxel::SiliconCrystal,
+            4 => AsteroidVoxel::RareMineral,
+            _ => AsteroidVoxel::Air,
+        }
+    }
+
+    /// Returns the texture array layer index for this voxel.
+    ///
+    /// Layers align with the loading order in `basic_world`:
+    /// - `0` = Air placeholder (grey)
+    /// - `1` = Rock (stone.png)
+    /// - `2` = IronOre (iron_ore.png)
+    /// - `3` = SiliconCrystal (crystal.png)
+    /// - `4` = RareMineral (rare_ore.png)
+    #[inline]
+    fn texture_layer(&self, _face_index: usize) -> u32 {
+        match self {
+            AsteroidVoxel::Air => 0,
+            AsteroidVoxel::Rock => 1,
+            AsteroidVoxel::IronOre => 2,
+            AsteroidVoxel::SiliconCrystal => 3,
+            AsteroidVoxel::RareMineral => 4,
+        }
+    }
+}
 
 /// Approximate volumetric distribution frequencies for each mineral type within
 /// a solid asteroid.
@@ -172,6 +295,101 @@ impl Default for AsteroidConfig {
     }
 }
 
+/// The `[asteroids]` section of a TOML file such as `world.toml`.
+///
+/// The generator reads its own section: `WorldConfig` ignores it. Every
+/// value is optional and the section itself may be absent.
+///
+/// | Key | Default | Description |
+/// |---|---|---|
+/// | `seed` | `42` | `u64` seed truncated to `u32` for the generator |
+/// | `count` | `20` | Number of asteroids to place |
+/// | `min_radius` | `15.0` | Minimum asteroid radius in world units |
+/// | `max_radius` | `40.0` | Maximum asteroid radius in world units |
+///
+/// ```rust,no_run
+/// use voxel_framework::generator::asteroid::AsteroidConfigToml;
+///
+/// let generator = AsteroidConfigToml::from_file("world.toml")
+///     .unwrap_or_default()
+///     .build_generator();
+/// ```
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct AsteroidConfigToml {
+    /// Seed for deterministic asteroid placement. Truncated to `u32` at runtime.
+    pub seed: u64,
+    /// Number of asteroids to generate. Default: `20`.
+    pub count: u32,
+    /// Minimum asteroid radius in world units. Default: `15.0`.
+    pub min_radius: f32,
+    /// Maximum asteroid radius in world units. Default: `40.0`.
+    pub max_radius: f32,
+}
+
+impl Default for AsteroidConfigToml {
+    fn default() -> Self {
+        Self {
+            seed: 42,
+            count: 20,
+            min_radius: 15.0,
+            max_radius: 40.0,
+        }
+    }
+}
+
+/// The part of a TOML document the asteroid generator reads.
+#[derive(serde::Deserialize, Default)]
+struct AsteroidsSection {
+    #[serde(default)]
+    asteroids: AsteroidConfigToml,
+}
+
+impl AsteroidConfigToml {
+    /// Reads the `[asteroids]` section of a whole TOML document; the defaults
+    /// when the document has no such section.
+    ///
+    /// # Errors
+    ///
+    /// The document is not valid TOML or a value has the wrong type.
+    pub fn from_toml_str(document: &str) -> Result<Self, toml::de::Error> {
+        toml::from_str::<AsteroidsSection>(document).map(|section| section.asteroids)
+    }
+
+    /// Reads the `[asteroids]` section of the TOML file at `path`.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read, or [`AsteroidConfigToml::from_toml_str`]
+    /// fails on its content.
+    pub fn from_file(
+        path: impl AsRef<std::path::Path>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let content = std::fs::read_to_string(path)?;
+        Ok(Self::from_toml_str(&content)?)
+    }
+
+    /// The runtime [`AsteroidConfig`]: the seed is truncated to `u32` and the
+    /// values the section does not hold (noise octaves, frequency, amplitude)
+    /// come from [`AsteroidConfig::default`].
+    pub fn to_config(&self) -> AsteroidConfig {
+        AsteroidConfig {
+            seed: self.seed as u32,
+            asteroid_count: self.count as usize,
+            min_radius: self.min_radius,
+            max_radius: self.max_radius,
+            ..AsteroidConfig::default()
+        }
+    }
+
+    /// An [`AsteroidGenerator`] with the default materials and
+    /// [`AsteroidConfigToml::to_config`]. For another material set use
+    /// [`AsteroidGenerator::with_materials`] with `to_config()`.
+    pub fn build_generator(&self) -> AsteroidGenerator {
+        AsteroidGenerator::new(self.to_config())
+    }
+}
+
 /// Number of FBM octaves used by every mineral noise field.
 const MINERAL_OCTAVES: u32 = 3;
 /// FBM lacunarity used by every mineral noise field.
@@ -182,7 +400,7 @@ const MINERAL_GAIN: f32 = 0.5;
 /// Sampling frequency of a mineral noise field when an [`AsteroidMineral`]
 /// does not override it.
 ///
-/// This is the frequency the built-in [`DefaultVoxel`] distribution uses.
+/// This is the frequency the built-in [`AsteroidVoxel`] distribution uses.
 pub const DEFAULT_MINERAL_NOISE_FREQUENCY: f32 = 5.0;
 
 /// Where inside an asteroid an [`AsteroidMineral`] may appear.
@@ -256,12 +474,12 @@ impl MineralPlacement {
 ///
 /// ```rust
 /// use voxel_framework::generator::asteroid::{AsteroidMineral, MineralPlacement};
-/// use voxel_framework::voxel::DefaultVoxel;
+/// use voxel_framework::generator::asteroid::AsteroidVoxel;
 ///
 /// // A rare deposit that only forms near the center.
-/// let core_ore = AsteroidMineral::new(DefaultVoxel::RareMineral, 0.45, 100)
+/// let core_ore = AsteroidMineral::new(AsteroidVoxel::RareMineral, 0.45, 100)
 ///     .with_placement(MineralPlacement::RadialBand { min: 0.0, max: 0.5 });
-/// assert_eq!(core_ore.voxel, DefaultVoxel::RareMineral);
+/// assert_eq!(core_ore.voxel, AsteroidVoxel::RareMineral);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AsteroidMineral<V: VoxelType> {
@@ -315,17 +533,17 @@ impl<V: VoxelType> AsteroidMineral<V> {
 /// the field is assigned exactly one class, chosen deterministically from the
 /// seed with probability proportional to [`weight`](Self::weight).
 ///
-/// `AsteroidClass::<DefaultVoxel>::default()` is the built-in class: rock
+/// `AsteroidClass::<AsteroidVoxel>::default()` is the built-in class: rock
 /// with rare mineral, silicon crystal and iron ore veins.
 ///
 /// ```rust
 /// use voxel_framework::generator::asteroid::{AsteroidClass, AsteroidMineral};
-/// use voxel_framework::voxel::DefaultVoxel;
+/// use voxel_framework::generator::asteroid::AsteroidVoxel;
 ///
 /// // Small, iron-dominated asteroids, three times as common as weight 1.0.
-/// let metallic = AsteroidClass::new(DefaultVoxel::IronOre)
+/// let metallic = AsteroidClass::new(AsteroidVoxel::IronOre)
 ///     .with_weight(3.0)
-///     .with_mineral(AsteroidMineral::new(DefaultVoxel::RareMineral, 0.40, 100))
+///     .with_mineral(AsteroidMineral::new(AsteroidVoxel::RareMineral, 0.40, 100))
 ///     .with_radius_range(12.0, 25.0);
 /// assert_eq!(metallic.minerals.len(), 1);
 /// ```
@@ -383,17 +601,17 @@ impl<V: VoxelType> AsteroidClass<V> {
     }
 }
 
-impl Default for AsteroidClass<DefaultVoxel> {
+impl Default for AsteroidClass<AsteroidVoxel> {
     /// The built-in class.  A generator using only this class produces chunks
     /// identical to those of [`AsteroidGenerator::new`].
     fn default() -> Self {
         Self {
             weight: 1.0,
-            base: DefaultVoxel::Rock,
+            base: AsteroidVoxel::Rock,
             minerals: vec![
-                AsteroidMineral::new(DefaultVoxel::RareMineral, 0.55, 100),
-                AsteroidMineral::new(DefaultVoxel::SiliconCrystal, 0.30, 200),
-                AsteroidMineral::new(DefaultVoxel::IronOre, 0.20, 300),
+                AsteroidMineral::new(AsteroidVoxel::RareMineral, 0.55, 100),
+                AsteroidMineral::new(AsteroidVoxel::SiliconCrystal, 0.30, 200),
+                AsteroidMineral::new(AsteroidVoxel::IronOre, 0.20, 300),
             ],
             radius_range: None,
         }
@@ -407,19 +625,19 @@ impl Default for AsteroidClass<DefaultVoxel> {
 /// data, so the generator stays `Send + Sync` and never needs the Bevy
 /// `World`.
 ///
-/// `AsteroidMaterials::<DefaultVoxel>::default()` holds the single built-in
+/// `AsteroidMaterials::<AsteroidVoxel>::default()` holds the single built-in
 /// class.
 ///
 /// ```rust
 /// use voxel_framework::generator::asteroid::{
 ///     AsteroidClass, AsteroidMaterials, AsteroidMineral,
 /// };
-/// use voxel_framework::voxel::DefaultVoxel;
+/// use voxel_framework::generator::asteroid::AsteroidVoxel;
 ///
 /// let materials = AsteroidMaterials::new(vec![
-///     AsteroidClass::<DefaultVoxel>::default().with_weight(4.0),
-///     AsteroidClass::new(DefaultVoxel::IronOre)
-///         .with_mineral(AsteroidMineral::new(DefaultVoxel::RareMineral, 0.35, 100)),
+///     AsteroidClass::<AsteroidVoxel>::default().with_weight(4.0),
+///     AsteroidClass::new(AsteroidVoxel::IronOre)
+///         .with_mineral(AsteroidMineral::new(AsteroidVoxel::RareMineral, 0.35, 100)),
 /// ])
 /// .with_origin_class(0);
 /// assert_eq!(materials.classes.len(), 2);
@@ -460,7 +678,7 @@ impl<V: VoxelType> AsteroidMaterials<V> {
     }
 }
 
-impl Default for AsteroidMaterials<DefaultVoxel> {
+impl Default for AsteroidMaterials<AsteroidVoxel> {
     /// The built-in material set: one default [`AsteroidClass`].
     fn default() -> Self {
         Self::single(AsteroidClass::default())
@@ -543,7 +761,7 @@ struct Asteroid {
 /// once at construction time; subsequent calls to [`ChunkGenerator::generate`]
 /// are read-only and safe to call concurrently from multiple worker threads.
 ///
-/// The type parameter defaults to [`DefaultVoxel`], and
+/// The type parameter defaults to [`AsteroidVoxel`], and
 /// [`AsteroidGenerator::new`] exists only for that palette, so existing code
 /// that writes `AsteroidGenerator` or `AsteroidGenerator::new(config)` keeps
 /// compiling and keeps producing the same chunks.
@@ -556,13 +774,13 @@ struct Asteroid {
 /// use std::sync::Arc;
 /// use voxel_framework::generator::GeneratorResource;
 /// use voxel_framework::generator::asteroid::{AsteroidConfig, AsteroidGenerator};
-/// use voxel_framework::voxel::DefaultVoxel;
+/// use voxel_framework::generator::asteroid::AsteroidVoxel;
 ///
 /// let config = AsteroidConfig { seed: 99, asteroid_count: 5, ..AsteroidConfig::default() };
 /// let generator = Arc::new(AsteroidGenerator::new(config));
 ///
 /// // Insert into Bevy as a resource:
-/// // app.insert_resource(GeneratorResource::<DefaultVoxel> { generator });
+/// // app.insert_resource(GeneratorResource::<AsteroidVoxel> { generator });
 /// ```
 ///
 /// A custom palette with two kinds of asteroid:
@@ -610,16 +828,16 @@ struct Asteroid {
 /// generator.generate(IVec3::ZERO, &mut chunk);
 /// assert!(!chunk.is_empty());
 /// ```
-pub struct AsteroidGenerator<V: VoxelType = DefaultVoxel> {
+pub struct AsteroidGenerator<V: VoxelType = AsteroidVoxel> {
     config: AsteroidConfig,
     materials: AsteroidMaterials<V>,
     asteroids: Vec<Asteroid>,
 }
 
-impl AsteroidGenerator<DefaultVoxel> {
-    /// Creates an [`AsteroidGenerator`] for [`DefaultVoxel`] from the given
+impl AsteroidGenerator<AsteroidVoxel> {
+    /// Creates an [`AsteroidGenerator`] for [`AsteroidVoxel`] from the given
     /// [`AsteroidConfig`], using the built-in material set
-    /// (`AsteroidMaterials::<DefaultVoxel>::default()`).
+    /// (`AsteroidMaterials::<AsteroidVoxel>::default()`).
     ///
     /// All `config.asteroid_count` asteroid centers and radii are computed
     /// immediately using [`hash3`]-based pseudo-random generation.  Construction
@@ -862,16 +1080,70 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_asteroid_palette_keeps_the_old_bytes() {
+        let expected = [
+            AsteroidVoxel::Air,
+            AsteroidVoxel::Rock,
+            AsteroidVoxel::IronOre,
+            AsteroidVoxel::SiliconCrystal,
+            AsteroidVoxel::RareMineral,
+        ];
+        for (byte, voxel) in expected.into_iter().enumerate() {
+            assert_eq!(AsteroidVoxel::from_byte(byte as u8), voxel, "byte {byte}");
+            assert_eq!(voxel.to_byte(), byte as u8);
+        }
+    }
+
+    #[test]
+    fn asteroid_block_definitions_keep_their_mining_data() {
+        let definitions = AsteroidVoxel::block_definitions();
+        assert_eq!(definitions.len(), 4);
+        let rare = definitions
+            .iter()
+            .find(|d| d.voxel() == AsteroidVoxel::RareMineral)
+            .unwrap();
+        assert_eq!((rare.hardness_value(), rare.mining_level_value()), (5.0, 2));
+    }
+
+    #[test]
+    fn the_asteroids_section_is_read_by_the_generator_config() {
+        let document = r#"
+seed = 99
+
+[asteroids]
+seed = 7
+count = 3
+"#;
+        let config = AsteroidConfigToml::from_toml_str(document)
+            .unwrap()
+            .to_config();
+        assert_eq!(config.seed, 7);
+        assert_eq!(config.asteroid_count, 3);
+        assert_eq!((config.min_radius, config.max_radius), (15.0, 40.0));
+    }
+
+    #[test]
+    fn a_document_without_an_asteroids_section_gives_the_defaults() {
+        assert_eq!(
+            AsteroidConfigToml::from_toml_str("seed = 1").unwrap(),
+            AsteroidConfigToml::default()
+        );
+        let example = include_str!("../../examples/basic_world.toml");
+        let section = AsteroidConfigToml::from_toml_str(example).unwrap();
+        assert_eq!((section.min_radius, section.max_radius), (40.0, 100.0));
+    }
+
+    #[test]
     fn deterministic_generation() {
         let config = AsteroidConfig::default();
         let generator = AsteroidGenerator::new(config.clone());
 
         let coord = IVec3::new(0, 0, 0);
 
-        let mut chunk_a = Chunk::<DefaultVoxel>::new();
+        let mut chunk_a = Chunk::<AsteroidVoxel>::new();
         generator.generate(coord, &mut chunk_a);
 
-        let mut chunk_b = Chunk::<DefaultVoxel>::new();
+        let mut chunk_b = Chunk::<AsteroidVoxel>::new();
         generator.generate(coord, &mut chunk_b);
 
         for x in 0..CHUNK_SIZE {
@@ -899,7 +1171,7 @@ mod tests {
 
         // Chunk very far from the origin asteroid (which is at Vec3::ZERO)
         let coord = IVec3::new(1000, 1000, 1000);
-        let mut chunk = Chunk::<DefaultVoxel>::new();
+        let mut chunk = Chunk::<AsteroidVoxel>::new();
         generator.generate(coord, &mut chunk);
 
         assert!(
@@ -920,7 +1192,7 @@ mod tests {
 
         // Chunk at origin — center of the first asteroid
         let coord = IVec3::new(0, 0, 0);
-        let mut chunk = Chunk::<DefaultVoxel>::new();
+        let mut chunk = Chunk::<AsteroidVoxel>::new();
         generator.generate(coord, &mut chunk);
 
         let solid_count = (0..CHUNK_SIZE)
@@ -961,18 +1233,18 @@ mod tests {
             for cy in -1..=1 {
                 for cz in -1..=1 {
                     let coord = IVec3::new(cx, cy, cz);
-                    let mut chunk = Chunk::<DefaultVoxel>::new();
+                    let mut chunk = Chunk::<AsteroidVoxel>::new();
                     generator.generate(coord, &mut chunk);
 
                     for x in 0..CHUNK_SIZE {
                         for y in 0..CHUNK_SIZE {
                             for z in 0..CHUNK_SIZE {
                                 match chunk.get(x, y, z) {
-                                    DefaultVoxel::Rock => has_rock = true,
-                                    DefaultVoxel::IronOre => has_iron = true,
-                                    DefaultVoxel::SiliconCrystal => has_silicon = true,
-                                    DefaultVoxel::RareMineral => has_rare = true,
-                                    DefaultVoxel::Air => {}
+                                    AsteroidVoxel::Rock => has_rock = true,
+                                    AsteroidVoxel::IronOre => has_iron = true,
+                                    AsteroidVoxel::SiliconCrystal => has_silicon = true,
+                                    AsteroidVoxel::RareMineral => has_rare = true,
+                                    AsteroidVoxel::Air => {}
                                 }
                             }
                         }
@@ -1045,7 +1317,7 @@ mod material_tests {
         asteroids
     }
 
-    fn legacy_determine_mineral(world_pos: Vec3, asteroid_seed: u32) -> DefaultVoxel {
+    fn legacy_determine_mineral(world_pos: Vec3, asteroid_seed: u32) -> AsteroidVoxel {
         let mineral_octaves = 3;
         let mineral_freq = 5.0;
         let lacunarity = 2.0;
@@ -1083,13 +1355,13 @@ mod material_tests {
         );
 
         if rare_noise > 0.55 {
-            DefaultVoxel::RareMineral
+            AsteroidVoxel::RareMineral
         } else if crystal_noise > 0.30 {
-            DefaultVoxel::SiliconCrystal
+            AsteroidVoxel::SiliconCrystal
         } else if iron_noise > 0.20 {
-            DefaultVoxel::IronOre
+            AsteroidVoxel::IronOre
         } else {
-            DefaultVoxel::Rock
+            AsteroidVoxel::Rock
         }
     }
 
@@ -1097,7 +1369,7 @@ mod material_tests {
         config: &AsteroidConfig,
         asteroids: &[LegacyAsteroid],
         coord: IVec3,
-        chunk: &mut Chunk<DefaultVoxel>,
+        chunk: &mut Chunk<AsteroidVoxel>,
     ) {
         let chunk_world = coord.as_vec3() * CHUNK_SIZE as f32;
 
@@ -1220,10 +1492,10 @@ mod material_tests {
 
         let mut solid = 0;
         for coord in pinned_coords(&legacy_asteroids) {
-            let mut expected = Chunk::<DefaultVoxel>::new();
+            let mut expected = Chunk::<AsteroidVoxel>::new();
             legacy_generate(config, &legacy_asteroids, coord, &mut expected);
 
-            let mut actual = Chunk::<DefaultVoxel>::new();
+            let mut actual = Chunk::<AsteroidVoxel>::new();
             generator.generate(coord, &mut actual);
 
             for_each_voxel(|x, y, z| {
@@ -1293,36 +1565,36 @@ mod material_tests {
         let config = AsteroidConfig::default();
         let generator = AsteroidGenerator::with_materials(
             config.clone(),
-            AsteroidMaterials::single(AsteroidClass::<DefaultVoxel>::default()),
+            AsteroidMaterials::single(AsteroidClass::<AsteroidVoxel>::default()),
         );
         assert_matches_legacy(&config, &generator);
     }
 
     #[test]
     fn default_class_matches_documented_distribution() {
-        let class = AsteroidClass::<DefaultVoxel>::default();
+        let class = AsteroidClass::<AsteroidVoxel>::default();
         assert_eq!(class.weight, 1.0);
-        assert_eq!(class.base, DefaultVoxel::Rock);
+        assert_eq!(class.base, AsteroidVoxel::Rock);
         assert_eq!(class.radius_range, None);
         assert_eq!(
             class.minerals,
             vec![
                 AsteroidMineral {
-                    voxel: DefaultVoxel::RareMineral,
+                    voxel: AsteroidVoxel::RareMineral,
                     threshold: 0.55,
                     seed_offset: 100,
                     noise_frequency: 5.0,
                     placement: MineralPlacement::Anywhere,
                 },
                 AsteroidMineral {
-                    voxel: DefaultVoxel::SiliconCrystal,
+                    voxel: AsteroidVoxel::SiliconCrystal,
                     threshold: 0.30,
                     seed_offset: 200,
                     noise_frequency: 5.0,
                     placement: MineralPlacement::Anywhere,
                 },
                 AsteroidMineral {
-                    voxel: DefaultVoxel::IronOre,
+                    voxel: AsteroidVoxel::IronOre,
                     threshold: 0.20,
                     seed_offset: 300,
                     noise_frequency: 5.0,
@@ -1331,7 +1603,7 @@ mod material_tests {
             ]
         );
 
-        let materials = AsteroidMaterials::<DefaultVoxel>::default();
+        let materials = AsteroidMaterials::<AsteroidVoxel>::default();
         assert_eq!(materials.classes, vec![class]);
         assert_eq!(materials.origin_class, None);
     }
@@ -1406,7 +1678,7 @@ mod material_tests {
     fn generator_is_send_sync_for_custom_palettes() {
         fn assert_generator<V: VoxelType, G: ChunkGenerator<V>>() {}
         assert_generator::<TestVoxel, AsteroidGenerator<TestVoxel>>();
-        assert_generator::<DefaultVoxel, AsteroidGenerator>();
+        assert_generator::<AsteroidVoxel, AsteroidGenerator>();
     }
 
     #[test]
@@ -1557,7 +1829,7 @@ mod material_tests {
             IVec3::new(0, -3, 0),
             IVec3::new(-2, 1, 1),
         ] {
-            let mut default_chunk = Chunk::<DefaultVoxel>::new();
+            let mut default_chunk = Chunk::<AsteroidVoxel>::new();
             default_generator.generate(coord, &mut default_chunk);
             let mut custom_chunk = Chunk::<TestVoxel>::new();
             custom_generator.generate(coord, &mut custom_chunk);

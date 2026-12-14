@@ -37,13 +37,13 @@
 //!     voxel::DefaultVoxel,
 //!     VoxelPlugin,
 //! };
-//! use voxel_framework::generator::asteroid::{AsteroidConfig, AsteroidGenerator};
+//! use voxel_framework::generator::terrain::{TerrainConfig, TerrainGenerator};
 //!
 //! App::new()
 //!     .add_plugins(DefaultPlugins)
 //!     .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
 //!     .insert_resource(GeneratorResource::<DefaultVoxel> {
-//!         generator: Arc::new(AsteroidGenerator::new(AsteroidConfig::default())),
+//!         generator: Arc::new(TerrainGenerator::new(TerrainConfig::default())),
 //!     })
 //!     .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
 //!     .add_plugins(MeshPlugin::<DefaultVoxel>::new())
@@ -53,6 +53,7 @@
 //! [`Arc`]: std::sync::Arc
 //! [`Task`]: bevy::tasks::Task
 
+#[cfg(feature = "asteroid")]
 pub mod asteroid;
 pub mod region;
 pub mod systems;
@@ -123,7 +124,7 @@ pub struct GeneratorSystems;
 ///             for x in 0..voxel_framework::chunk::CHUNK_SIZE {
 ///                 for y in 0..voxel_framework::chunk::CHUNK_SIZE {
 ///                     for z in 0..voxel_framework::chunk::CHUNK_SIZE {
-///                         chunk.set(x, y, z, DefaultVoxel::Rock);
+///                         chunk.set(x, y, z, DefaultVoxel::Stone);
 ///                     }
 ///                 }
 ///             }
@@ -153,12 +154,12 @@ pub trait ChunkGenerator<V: VoxelType>: Send + Sync + 'static {
 ///     generator::GeneratorResource,
 ///     voxel::DefaultVoxel,
 /// };
-/// use voxel_framework::generator::asteroid::{AsteroidConfig, AsteroidGenerator};
+/// use voxel_framework::generator::terrain::{TerrainConfig, TerrainGenerator};
 ///
 /// fn main() {
 ///     App::new()
 ///         .insert_resource(GeneratorResource::<DefaultVoxel> {
-///             generator: Arc::new(AsteroidGenerator::new(AsteroidConfig::default())),
+///             generator: Arc::new(TerrainGenerator::new(TerrainConfig::default())),
 ///         })
 ///         // ... add other plugins ...
 ///         .run();

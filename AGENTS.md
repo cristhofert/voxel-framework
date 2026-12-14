@@ -27,7 +27,8 @@ multiplayer/networking or long-term 1.0 save compatibility guarantees.
 `voxel-framework` is a **reusable Bevy 0.18 library**, not a game. There is no
 `main.rs`. Your game is a separate crate that depends on it and **composes its
 plugins**. It provides chunk storage, procedural generation, greedy meshing,
-world streaming, PBR rendering, mining/placement, and an optional 6DOF player.
+world streaming, PBR rendering, mining/placement, and an optional first-person
+player (grounded by default, free flight opt-in).
 
 Add it to your `Cargo.toml` (see the README Quick Start for git/tag forms) and:
 
@@ -45,8 +46,9 @@ example `voxel_framework::noise::fbm`.
 
 - **`VoxelType`** (trait, `src/voxel.rs`) — every voxel palette implements it:
   is-solid, render color, and byte (de)serialization for persistence. The
-  built-in **`DefaultVoxel`** enum (Air, Rock, IronOre, SiliconCrystal,
-  RareMineral) works out of the box.
+  built-in **`DefaultVoxel`** enum (Air, Grass, Dirt, Stone, Sand, Wood, …, a
+  neutral block world) works out of the box. The asteroid generator and its
+  palette `AsteroidVoxel` are behind the optional `asteroid` feature.
 - **`Chunk<V>`** (`src/chunk/`) — the storage unit: a **16×16×16** flat `Vec<V>`
   indexed `x*256 + y*16 + z`. Identified by a `ChunkCoord` (an `IVec3` where one
   unit = `CHUNK_SIZE` = 16 world units).
@@ -95,7 +97,7 @@ App::new()
     .add_plugins(VoxelCorePlugin::<DefaultVoxel>::new())
     .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
     .insert_resource(GeneratorResource::<DefaultVoxel> {
-        generator: std::sync::Arc::new(AsteroidGenerator::new(AsteroidConfig::default())),
+        generator: std::sync::Arc::new(TerrainGenerator::new(TerrainConfig::default())),
     })
     .run();
 ```
@@ -109,7 +111,7 @@ App::new()
     .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
     .add_plugins(PersistencePlugin::<DefaultVoxel>::new())
     .insert_resource(GeneratorResource::<DefaultVoxel> {
-        generator: std::sync::Arc::new(AsteroidGenerator::new(AsteroidConfig::default())),
+        generator: std::sync::Arc::new(TerrainGenerator::new(TerrainConfig::default())),
     })
     .run();
 ```
@@ -350,6 +352,7 @@ does nothing:
 | `tracing` | no | Internal profiling spans on hot paths |
 | `tracy` | no (implies `tracing`) | Route spans to a Tracy client |
 | `automation` | no | Scripted steps, screenshots and a localhost-only remote endpoint for tests |
+| `asteroid` | no | The asteroid generator, its palette `AsteroidVoxel` and `AsteroidConfigToml` |
 
 ## Commands
 
@@ -363,8 +366,8 @@ does nothing:
 | `cargo run --example hud` | Headless; feature-independent | Inspect neutral retained HUD definitions, same-frame publication, and updates |
 | `cargo run --example terrain_materials` | Graphical; display required; feature-independent | See one voxel type drawn with a game-registered material |
 | `cargo run --example ui_styling` | Graphical; display required; feature-independent | See the loading screen layout and the HUD text shadow over bright terrain |
-| `cargo run --example visual_check -- --static-sky` | Graphical; display required; requires `items` (enabled by default) | Turn on one optional presentation feature per flag (particles, static sky, lighting, crosshair styles, mining overlay, hotbar style, fonts, camera response) |
-| `cargo run --example basic_world` | Graphical; display required; requires `items` and `crafting` (enabled by default) | Run the small playable asteroid example |
+| `cargo run --example visual_check --features asteroid -- --static-sky` | Graphical; display required; requires `items` (enabled by default) and `asteroid` | Turn on one optional presentation feature per flag (particles, static sky, lighting, crosshair styles, mining overlay, hotbar style, fonts, camera response) |
+| `cargo run --example basic_world --features asteroid` | Graphical; display required; requires `items`, `crafting` (enabled by default) and `asteroid` | Run the small playable asteroid example |
 | `cargo run --example survival_terrain` | Graphical; display required; requires `items`, `crafting`, and `mobs` (enabled by default) | Run the larger integration example |
 
 ## Where to look next

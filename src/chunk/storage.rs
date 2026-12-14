@@ -441,7 +441,7 @@ mod tests {
     #[test]
     fn changing_a_voxel_or_state_marks_the_chunk_dirty() {
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(1, 2, 3, DefaultVoxel::Rock);
+        chunk.set(1, 2, 3, DefaultVoxel::Stone);
         assert!(chunk.is_dirty());
 
         let mut chunk = Chunk::<DefaultVoxel>::new();
@@ -460,11 +460,11 @@ mod tests {
     #[test]
     fn mark_clean_and_mark_dirty_override_the_flag() {
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(0, 0, 0, DefaultVoxel::Rock);
+        chunk.set(0, 0, 0, DefaultVoxel::Stone);
         chunk.mark_clean();
         assert!(!chunk.is_dirty());
         // Still clean when the same value is written again.
-        chunk.set(0, 0, 0, DefaultVoxel::Rock);
+        chunk.set(0, 0, 0, DefaultVoxel::Stone);
         assert!(!chunk.is_dirty());
         chunk.mark_dirty();
         assert!(chunk.is_dirty());
@@ -476,11 +476,11 @@ mod tests {
         chunk.set(3, 7, 11, DefaultVoxel::IronOre);
         assert_eq!(chunk.get(3, 7, 11), DefaultVoxel::IronOre);
 
-        chunk.set(0, 0, 0, DefaultVoxel::RareMineral);
-        assert_eq!(chunk.get(0, 0, 0), DefaultVoxel::RareMineral);
+        chunk.set(0, 0, 0, DefaultVoxel::Sand);
+        assert_eq!(chunk.get(0, 0, 0), DefaultVoxel::Sand);
 
-        chunk.set(15, 15, 15, DefaultVoxel::SiliconCrystal);
-        assert_eq!(chunk.get(15, 15, 15), DefaultVoxel::SiliconCrystal);
+        chunk.set(15, 15, 15, DefaultVoxel::CoalOre);
+        assert_eq!(chunk.get(15, 15, 15), DefaultVoxel::CoalOre);
     }
 
     #[test]
@@ -489,7 +489,7 @@ mod tests {
         for x in 0..CHUNK_SIZE {
             for y in 0..CHUNK_SIZE {
                 for z in 0..CHUNK_SIZE {
-                    chunk.set(x, y, z, DefaultVoxel::Rock);
+                    chunk.set(x, y, z, DefaultVoxel::Stone);
                 }
             }
         }
@@ -510,12 +510,12 @@ mod tests {
         // Fill the top face (y=15) with Rock
         for x in 0..CHUNK_SIZE {
             for z in 0..CHUNK_SIZE {
-                chunk.set(x, 15, z, DefaultVoxel::Rock);
+                chunk.set(x, 15, z, DefaultVoxel::Stone);
             }
         }
         let slice = chunk.border_slice(0); // +Y face
         for v in &slice {
-            assert_eq!(*v, DefaultVoxel::Rock);
+            assert_eq!(*v, DefaultVoxel::Stone);
         }
         // -Y face should still be air
         let bottom = chunk.border_slice(1);

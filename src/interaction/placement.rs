@@ -37,7 +37,7 @@
 //!     let place_pressed = true; // replace with real input
 //!     if place_pressed {
 //!         try_place_voxel(
-//!             IVec3::ZERO, (8, 8, 8), DefaultVoxel::Rock,
+//!             IVec3::ZERO, (8, 8, 8), DefaultVoxel::Stone,
 //!             IVec3::Y, // face the block was placed against
 //!             &mut state, &config, &manager,
 //!             &mut chunks, &mut placed, &mut modified,
@@ -186,7 +186,7 @@ fn voxel_world_pos(chunk_coord: IVec3, local: (usize, usize, usize)) -> Vec3 {
 ///     mut modified: MessageWriter<ChunkModified>,
 /// ) {
 ///     let placed_ok = try_place_voxel(
-///         IVec3::ZERO, (8, 8, 8), DefaultVoxel::Rock,
+///         IVec3::ZERO, (8, 8, 8), DefaultVoxel::Stone,
 ///         IVec3::Y, // face normal: placed on top surface
 ///         &mut state, &config, &manager,
 ///         &mut chunks, &mut placed, &mut modified,
@@ -329,7 +329,7 @@ impl Plugin for PlacementPlugin {
 /// use bevy::prelude::*;
 /// use voxel_framework::{VoxelPlugin, generator::{GeneratorPlugin, GeneratorResource}};
 /// use voxel_framework::interaction::placement::PlacementInputPlugin;
-/// use voxel_framework::voxel::DefaultTerrainVoxel;
+/// use voxel_framework::voxel::DefaultVoxel;
 /// use voxel_framework::content::{ItemContentPlugin, ItemRegistry};
 /// use voxel_framework::items::DefaultItem;
 ///
@@ -342,9 +342,9 @@ impl Plugin for PlacementPlugin {
 ///
 /// App::new()
 ///     .add_plugins(DefaultPlugins)
-///     .add_plugins(VoxelPlugin::<DefaultTerrainVoxel>::new())
+///     .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
 ///     .add_plugins(ItemContentPlugin::<DefaultItem>::new())
-///     .add_plugins(PlacementInputPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
+///     .add_plugins(PlacementInputPlugin::<DefaultVoxel, DefaultItem>::new())
 ///     .add_systems(Startup, register_items)
 ///     .run();
 /// ```
@@ -560,7 +560,7 @@ mod tests {
         let ok = try_place_voxel(
             chunk,
             local,
-            DefaultVoxel::Rock,
+            DefaultVoxel::Stone,
             normal,
             state,
             &default_config(),
@@ -603,7 +603,7 @@ mod tests {
         ));
 
         let chunk = chunk_at_origin(&world);
-        assert_eq!(chunk.get(8, 8, 8), DefaultVoxel::Rock);
+        assert_eq!(chunk.get(8, 8, 8), DefaultVoxel::Stone);
         assert_eq!(
             chunk.get_state(8, 8, 8),
             crate::chunk::face_to_state(IVec3::Y)
@@ -737,7 +737,7 @@ mod held_item_tests {
     use crate::chunk::Chunk;
     use crate::content::{ItemDefinition, ItemRegistry};
     use crate::items::{DefaultItem, HotbarState};
-    use crate::voxel::DefaultTerrainVoxel as V;
+    use crate::voxel::DefaultVoxel as V;
 
     /// A wall of stone at `z = 4` in front of a camera at `camera_z` looking
     /// down -Z, the right button pressed, the cooldown over, and a player

@@ -9,7 +9,7 @@ use voxel_framework::prelude::*;
 fn main() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
-        .add_plugins(VoxelContentPlugin::<DefaultTerrainVoxel>::new())
+        .add_plugins(VoxelContentPlugin::<DefaultVoxel>::new())
         .add_plugins(ItemContentPlugin::<DefaultItem>::new())
         .add_plugins(BlockDropContentPlugin::<DefaultItem>::new())
         .add_systems(Startup, (register_blocks, register_items, register_drops));
@@ -17,7 +17,7 @@ fn main() {
     app.update();
 
     let world = app.world();
-    let blocks = world.resource::<BlockRegistry<DefaultTerrainVoxel>>();
+    let blocks = world.resource::<BlockRegistry<DefaultVoxel>>();
     let items = world.resource::<ItemRegistry<DefaultItem>>();
     let drops = world.resource::<BlockDropRegistry<DefaultItem>>();
 
@@ -60,7 +60,7 @@ fn main() {
     for seed in [1, 2, 3] {
         println!(
             "breaking sand (seed {seed}) drops {:?}",
-            drops.drops_for_voxel(DefaultTerrainVoxel::Sand, blocks, seed)
+            drops.drops_for_voxel(DefaultVoxel::Sand, blocks, seed)
         );
     }
 
@@ -70,10 +70,10 @@ fn main() {
     );
 }
 
-fn register_blocks(mut blocks: ResMut<BlockRegistry<DefaultTerrainVoxel>>) {
+fn register_blocks(mut blocks: ResMut<BlockRegistry<DefaultVoxel>>) {
     blocks
         .register(
-            BlockDefinition::new("moon_regolith", DefaultTerrainVoxel::Sand)
+            BlockDefinition::new("moon_regolith", DefaultVoxel::Sand)
                 .named("Moon Regolith")
                 .tag("terrain")
                 .attribute("hardness", 0.8)
@@ -84,7 +84,7 @@ fn register_blocks(mut blocks: ResMut<BlockRegistry<DefaultTerrainVoxel>>) {
 
     blocks
         .register(
-            BlockDefinition::new("dream_glass", DefaultTerrainVoxel::Water)
+            BlockDefinition::new("dream_glass", DefaultVoxel::Water)
                 .named("Dream Glass")
                 .tag("ritual_material")
                 .attribute("mana_conductivity", 12.0)
@@ -105,7 +105,7 @@ fn register_items(mut items: ResMut<ItemRegistry<DefaultItem>>) {
 
     items
         .register(
-            ItemDefinition::new("dream_glass_shard", DefaultItem::Crystal)
+            ItemDefinition::new("dream_glass_shard", DefaultItem::Snowball)
                 .named("Dream Glass Shard")
                 .tag("ritual_material")
                 .attribute("mana_conductivity", 12.0),
@@ -122,6 +122,6 @@ fn register_drops(mut drops: ResMut<BlockDropRegistry<DefaultItem>>) {
 
     drops.register_drop(
         "dream_glass",
-        BlockDropDefinition::fixed(DefaultItem::Crystal, 1).with_chance(0.35),
+        BlockDropDefinition::fixed(DefaultItem::Snowball, 1).with_chance(0.35),
     );
 }

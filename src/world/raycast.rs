@@ -323,7 +323,7 @@ mod tests {
     fn test_raycast_hits_solid_voxel() {
         // Place a single solid voxel at local (8,8,8) → world center ~(8.5, 8.5, 8.5)
         let (mut world, manager) = setup_world_with_chunk(|chunk| {
-            chunk.set(8, 8, 8, DefaultVoxel::Rock);
+            chunk.set(8, 8, 8, DefaultVoxel::Stone);
         });
 
         // Ray starts far on +X axis, aimed toward the solid voxel
@@ -362,7 +362,7 @@ mod tests {
         // Solid voxel at local (4,8,8) → world ~(4.5, 8.5, 8.5)
         // Ray coming from +X (right side), so the hit face normal should point +X
         let (mut world, manager) = setup_world_with_chunk(|chunk| {
-            chunk.set(4, 8, 8, DefaultVoxel::Rock);
+            chunk.set(4, 8, 8, DefaultVoxel::Stone);
         });
 
         // Approach from the right: origin at x=20, shoot in -X direction
@@ -388,7 +388,7 @@ mod tests {
     fn chunk_with(voxels: &[(usize, usize, usize)]) -> Chunk<DefaultVoxel> {
         let mut chunk = Chunk::new();
         for &(x, y, z) in voxels {
-            chunk.set(x, y, z, DefaultVoxel::Rock);
+            chunk.set(x, y, z, DefaultVoxel::Stone);
         }
         chunk
     }

@@ -1,13 +1,18 @@
-//! Six-degrees-of-freedom (6DOF) player controller for zero-gravity environments.
+//! First-person player controller.
 //!
-//! This module implements a first-person camera-player that moves freely in all
-//! six directions with no gravity, no floor constraint, and no pitch clamp — the
-//! equivalent of an astronaut or jetpack pilot. The camera entity IS the player:
-//! there is no separate hierarchy between the logical player and the rendered
-//! view.
+//! The camera entity IS the player: there is no separate hierarchy between the
+//! logical player and the rendered view. [`PlayerMode`] selects the movement
+//! model:
+//!
+//! - [`PlayerMode::Grounded`] (default) — walks on the ground with gravity and
+//!   jump; pitch is clamped to ±89°.
+//! - [`PlayerMode::FreeFlightSixDof`] — opt-in free flight in all six
+//!   directions with no gravity and no pitch clamp; Q/E roll.
+//! - [`PlayerMode::FreeFlightAnchored`] — opt-in free flight with a level,
+//!   world-axis-anchored horizon.
 //!
 //! Collisions are resolved against loaded voxel chunks using a capsule-vs-AABB
-//! algorithm that correctly handles any 6DOF orientation, including full roll and
+//! algorithm that correctly handles any orientation, including full roll and
 //! inverted pitch.
 //!
 //! # Physics model
@@ -300,16 +305,16 @@ pub struct PlayerCrouching(pub bool);
 ///
 /// # Variants
 ///
-/// - [`PlayerMode::FreeFlightSixDof`] — classic 6DOF, no gravity.  Default.
-/// - [`PlayerMode::FreeFlightAnchored`] — free flight with a world-axis-anchored horizon.
 /// - [`PlayerMode::Grounded`] — gravity + jump, WASD on the XZ plane, pitch
-///   clamped to ±89°.  Suitable for games that walk on terrain.
+///   clamped to ±89°.  Default: `Grounded { gravity: 20.0, jump_speed: 8.0 }`.
+/// - [`PlayerMode::FreeFlightSixDof`] — 6DOF flight, no gravity.  Opt-in.
+/// - [`PlayerMode::FreeFlightAnchored`] — free flight with a world-axis-anchored
+///   horizon.  Opt-in.
 #[derive(Debug, Clone)]
 pub enum PlayerMode {
     /// Six-degrees-of-freedom flight. No gravity, no pitch clamp, Q/E roll.
     ///
-    /// This is the default mode and matches the original behaviour of the
-    /// player controller.  All six movement axes (forward, back, left, right,
+    /// Opt-in; it was the default mode before 0.15.  All six movement axes (forward, back, left, right,
     /// up, down) are relative to the camera's current orientation.
     FreeFlightSixDof {
         /// How Q/E roll input is applied.
@@ -345,8 +350,9 @@ pub enum PlayerMode {
 
 impl Default for PlayerMode {
     fn default() -> Self {
-        PlayerMode::FreeFlightSixDof {
-            roll_mode: RollMode::Continuous,
+        PlayerMode::Grounded {
+            gravity: 20.0,
+            jump_speed: 8.0,
         }
     }
 }
@@ -795,8 +801,9 @@ pub struct PlayerConfig {
     pub fov_degrees: f32,
     /// Movement model used by the player systems.
     ///
-    /// Defaults to [`PlayerMode::FreeFlightSixDof`] for backwards compatibility.
-    /// Set to [`PlayerMode::Grounded`] for gravity-based gameplay.
+    /// Defaults to [`PlayerMode::Grounded`] (gravity 20, jump speed 8). Set
+    /// [`PlayerMode::FreeFlightSixDof`] or [`PlayerMode::FreeFlightAnchored`]
+    /// for free flight.
     pub mode: PlayerMode,
     /// Duration in seconds for a single snap-roll step animation (one hop to
     /// the next world-aligned up candidate).
@@ -2522,6 +2529,18 @@ impl<V: VoxelType> Plugin for PlayerPlugin<V> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_default_player_walks_on_the_ground() {
+        assert!(matches!(
+            PlayerMode::default(),
+            PlayerMode::Grounded { gravity, jump_speed } if gravity == 20.0 && jump_speed == 8.0
+        ));
+        assert!(matches!(
+            PlayerConfig::default().mode,
+            PlayerMode::Grounded { .. }
+        ));
+    }
+
     use super::*;
 
     #[test]
@@ -2540,9 +2559,7 @@ mod tests {
         assert_eq!(c.fov_degrees, 90.0);
         assert!(matches!(
             c.mode,
-            PlayerMode::FreeFlightSixDof {
-                roll_mode: RollMode::Continuous
-            }
+            PlayerMode::Grounded { gravity, jump_speed } if gravity == 20.0 && jump_speed == 8.0
         ));
         assert!((c.snap_roll_duration_secs - 0.5).abs() < f32::EPSILON);
         assert_eq!(c.snap_roll_easing, SnapRollEasing::EaseOutCubic);
@@ -2665,13 +2682,9 @@ mod tests {
 
     #[test]
     fn continuous_mode_unchanged() {
+        assert_eq!(RollMode::default(), RollMode::Continuous);
         let player = Player::default();
-        assert!(matches!(
-            player.mode,
-            PlayerMode::FreeFlightSixDof {
-                roll_mode: RollMode::Continuous
-            }
-        ));
+        assert!(matches!(player.mode, PlayerMode::Grounded { .. }));
         assert!(player.snap_anim.is_none());
     }
 
@@ -3180,21 +3193,14 @@ mod tests {
     }
 
     #[test]
-    fn player_mode_defaults_to_sixdof() {
+    fn player_mode_defaults_to_grounded() {
         let p = Player::default();
-        assert!(matches!(
-            p.mode,
-            PlayerMode::FreeFlightSixDof {
-                roll_mode: RollMode::Continuous
-            }
-        ));
+        assert!(matches!(p.mode, PlayerMode::Grounded { .. }));
         assert_eq!(p.anchor_up, Vec3::Y);
         assert!(p.pending_anchor.is_none());
         assert!(matches!(
             PlayerConfig::default().mode,
-            PlayerMode::FreeFlightSixDof {
-                roll_mode: RollMode::Continuous
-            }
+            PlayerMode::Grounded { .. }
         ));
     }
 
@@ -4438,7 +4444,7 @@ mod tests {
             player_resolve_collision::<DefaultVoxel>.after(player_move::<DefaultVoxel>),
         );
         app.world_mut().spawn((
-            crate::test_support::filled_chunk(DefaultVoxel::Rock),
+            crate::test_support::filled_chunk(DefaultVoxel::Stone),
             Transform::default(),
         ));
         {
@@ -4502,7 +4508,7 @@ mod tests {
             player_resolve_collision::<DefaultVoxel>.after(player_move::<DefaultVoxel>),
         );
         app.world_mut().spawn((
-            crate::test_support::filled_chunk(DefaultVoxel::Rock),
+            crate::test_support::filled_chunk(DefaultVoxel::Stone),
             Transform::default(),
         ));
         // In front of the chunk's -X face, level with its middle.
@@ -4642,7 +4648,7 @@ mod tests {
         }
         app.add_systems(Update, player_resolve_collision::<DefaultVoxel>);
         app.world_mut().spawn((
-            crate::test_support::filled_chunk(DefaultVoxel::Rock),
+            crate::test_support::filled_chunk(DefaultVoxel::Stone),
             Transform::default(),
         ));
         let player = app

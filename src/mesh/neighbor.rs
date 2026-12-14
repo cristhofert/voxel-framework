@@ -97,7 +97,7 @@ pub fn generate_chunk_mesh_with_neighbors<V: VoxelType>(
 /// };
 ///
 /// let mut chunk = Chunk::<DefaultVoxel>::new();
-/// chunk.set(1, 1, 1, DefaultVoxel::Rock);
+/// chunk.set(1, 1, 1, DefaultVoxel::Stone);
 /// let neighbors = ChunkNeighbors::<DefaultVoxel>::default();
 /// let meshes = generate_chunk_material_meshes(&chunk, &neighbors, 1);
 /// // `DefaultVoxel` keeps every voxel on the default material.
@@ -125,7 +125,7 @@ pub fn generate_chunk_material_meshes<V: VoxelType>(
 /// };
 ///
 /// let mut chunk = Chunk::<DefaultVoxel>::new();
-/// chunk.set(1, 1, 1, DefaultVoxel::Rock);
+/// chunk.set(1, 1, 1, DefaultVoxel::Stone);
 /// let neighbors = ChunkNeighbors::<DefaultVoxel>::default();
 /// let config = MeshConfig {
 ///     edge_chamfer: Some(0.15),
@@ -336,7 +336,7 @@ mod tests {
 
     fn single(cell: (usize, usize, usize)) -> Chunk<DefaultVoxel> {
         let mut chunk = Chunk::new();
-        chunk.set(cell.0, cell.1, cell.2, DefaultVoxel::Rock);
+        chunk.set(cell.0, cell.1, cell.2, DefaultVoxel::Stone);
         chunk
     }
 
@@ -545,7 +545,7 @@ mod tests {
     #[test]
     fn no_chamfer_by_default() {
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(5, 5, 5, DefaultVoxel::Rock);
+        chunk.set(5, 5, 5, DefaultVoxel::Stone);
         let neighbors = ChunkNeighbors::default();
 
         let off = generate_chunk_material_meshes_with_config(
@@ -567,7 +567,7 @@ mod tests {
     #[test]
     fn lone_voxel_is_chamfered_on_every_edge_and_stays_closed() {
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(5, 5, 5, DefaultVoxel::Rock);
+        chunk.set(5, 5, 5, DefaultVoxel::Stone);
         let mesh = chamfered(&chunk, &ChunkNeighbors::default());
 
         // Per face: the face, four strips and four corner pieces.
@@ -591,7 +591,7 @@ mod tests {
         let mut chunk = Chunk::<DefaultVoxel>::new();
         for x in 2..10 {
             for z in 2..10 {
-                chunk.set(x, 4, z, DefaultVoxel::Rock);
+                chunk.set(x, 4, z, DefaultVoxel::Stone);
             }
         }
         let mesh = chamfered(&chunk, &ChunkNeighbors::default());
@@ -610,9 +610,9 @@ mod tests {
     fn chamfer_ending_against_another_voxel_is_capped() {
         // Stairs: the top edges of the low step end against the high step.
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(4, 4, 4, DefaultVoxel::Rock);
-        chunk.set(5, 4, 4, DefaultVoxel::Rock);
-        chunk.set(5, 5, 4, DefaultVoxel::Rock);
+        chunk.set(4, 4, 4, DefaultVoxel::Stone);
+        chunk.set(5, 4, 4, DefaultVoxel::Stone);
+        chunk.set(5, 5, 4, DefaultVoxel::Stone);
         let mesh = chamfered(&chunk, &ChunkNeighbors::default());
 
         let volume = assert_closed(&mesh);
@@ -632,7 +632,7 @@ mod tests {
                         let voxel = if hash % 7 == 0 {
                             DefaultVoxel::IronOre
                         } else {
-                            DefaultVoxel::Rock
+                            DefaultVoxel::Stone
                         };
                         chunk.set(x, y, z, voxel);
                         count += 1;
@@ -653,7 +653,7 @@ mod tests {
         for x in 0..CHUNK_SIZE {
             for y in 0..CHUNK_SIZE {
                 for z in 0..CHUNK_SIZE {
-                    chunk.set(x, y, z, DefaultVoxel::Rock);
+                    chunk.set(x, y, z, DefaultVoxel::Stone);
                 }
             }
         }
@@ -668,9 +668,9 @@ mod tests {
         // A slab on the chunk floor, continued by a solid chunk below: its
         // bottom edges are not convex.
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(5, 0, 5, DefaultVoxel::Rock);
+        chunk.set(5, 0, 5, DefaultVoxel::Stone);
         let mut neighbors = ChunkNeighbors::default();
-        neighbors.faces[1] = Some([DefaultVoxel::Rock; CHUNK_SIZE * CHUNK_SIZE]);
+        neighbors.faces[1] = Some([DefaultVoxel::Stone; CHUNK_SIZE * CHUNK_SIZE]);
         let mesh = chamfered(&chunk, &neighbors);
 
         // Five faces. The top has four chamfered sides and four corners; each
@@ -691,7 +691,7 @@ mod tests {
     #[test]
     fn coarse_lod_is_not_chamfered() {
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(4, 4, 4, DefaultVoxel::Rock);
+        chunk.set(4, 4, 4, DefaultVoxel::Stone);
         let neighbors = ChunkNeighbors::default();
 
         let sharp = generate_chunk_mesh_with_neighbors(&chunk, &neighbors, 2);
@@ -747,7 +747,7 @@ mod tests {
     #[test]
     fn every_vertex_reports_no_exposed_face_by_default() {
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(5, 5, 5, DefaultVoxel::Rock);
+        chunk.set(5, 5, 5, DefaultVoxel::Stone);
         let mesh = generate_chunk_mesh_with_neighbors(&chunk, &ChunkNeighbors::default(), 1);
 
         let vertices = exposed_by_vertex(&mesh);
@@ -758,7 +758,7 @@ mod tests {
     #[test]
     fn only_the_recorded_face_is_reported_as_exposed() {
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(5, 5, 5, DefaultVoxel::Rock);
+        chunk.set(5, 5, 5, DefaultVoxel::Stone);
         // Face 2 is +X.
         chunk.set_exposed_faces(5, 5, 5, 1 << 2);
         let mesh = generate_chunk_mesh_with_neighbors(&chunk, &ChunkNeighbors::default(), 1);
@@ -773,7 +773,7 @@ mod tests {
     fn exposed_and_original_faces_do_not_merge() {
         let mut chunk = Chunk::<DefaultVoxel>::new();
         for x in 2..6 {
-            chunk.set(x, 5, 5, DefaultVoxel::Rock);
+            chunk.set(x, 5, 5, DefaultVoxel::Stone);
         }
         let neighbors = ChunkNeighbors::default();
         let merged = generate_chunk_mesh_with_neighbors(&chunk, &neighbors, 1);
@@ -795,7 +795,7 @@ mod tests {
     #[test]
     fn chamfer_vertices_carry_the_flag_of_their_face() {
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(5, 5, 5, DefaultVoxel::Rock);
+        chunk.set(5, 5, 5, DefaultVoxel::Stone);
         chunk.set_exposed_faces(5, 5, 5, 1 << 0);
         let mesh = chamfered(&chunk, &ChunkNeighbors::default());
 

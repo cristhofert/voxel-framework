@@ -172,15 +172,15 @@ classDiagram
     }
 
     VoxelType <|.. DefaultVoxel
-    VoxelType <|.. DefaultTerrainVoxel
+    VoxelType <|.. AsteroidVoxel
     Chunk~V~ --> VoxelType
     Chunk~V~ --> ChunkCoord
     ChunkGenerator~V~ --> Chunk~V~
     ChunkManager --> Chunk~V~
 ```
 
-The framework is generic over `V: VoxelType`. `DefaultVoxel` and
-`DefaultTerrainVoxel` are built-in palettes, but consumer games can provide
+The framework is generic over `V: VoxelType`. `DefaultVoxel` (the neutral
+default) and `AsteroidVoxel` (feature `asteroid`) are built-in palettes, but consumer games can provide
 their own palette as long as they preserve the `VoxelType` invariants.
 
 ## Runtime pipeline: streaming, generation, persistence, mesh, render, occlusion

@@ -1,4 +1,4 @@
-//! Procedural heightmap terrain generator for [`DefaultTerrainVoxel`].
+//! Procedural heightmap terrain generator for [`DefaultVoxel`].
 //!
 //! `TerrainGenerator` uses fractal Brownian motion (FBM) noise to build a
 //! classic layered terrain: grass on top, dirt below, stone underneath, and
@@ -13,14 +13,14 @@
 //!     VoxelPlugin,
 //!     generator::{GeneratorPlugin, GeneratorResource},
 //!     generator::terrain::{TerrainConfig, TerrainGenerator},
-//!     voxel::DefaultTerrainVoxel,
+//!     voxel::DefaultVoxel,
 //! };
 //!
 //! App::new()
 //!     .add_plugins(DefaultPlugins)
-//!     .add_plugins(VoxelPlugin::<DefaultTerrainVoxel>::new())
-//!     .add_plugins(GeneratorPlugin::<DefaultTerrainVoxel>::new())
-//!     .insert_resource(GeneratorResource::<DefaultTerrainVoxel> {
+//!     .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
+//!     .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
+//!     .insert_resource(GeneratorResource::<DefaultVoxel> {
 //!         generator: Arc::new(TerrainGenerator::new(TerrainConfig::default())),
 //!     })
 //!     .run();
@@ -30,7 +30,7 @@ use bevy::math::IVec3;
 
 use crate::chunk::{CHUNK_SIZE, Chunk};
 use crate::noise::{fbm, hash3};
-use crate::voxel::DefaultTerrainVoxel;
+use crate::voxel::DefaultVoxel;
 
 use super::ChunkGenerator;
 
@@ -63,7 +63,7 @@ pub struct TerrainConfig {
     /// **Default: `5.0`.**
     pub sand_level: f32,
     /// World Y up to which air voxels at or below the surface are filled with
-    /// [`DefaultTerrainVoxel::Water`].
+    /// [`DefaultVoxel::Water`].
     ///
     /// Columns whose surface height is at or below this level get their
     /// above-surface air replaced with water up to `water_level`. Set to a
@@ -109,7 +109,7 @@ impl Default for TerrainConfig {
 /// | Next 4 layers | `Dirt` (or `Sand` below `sand_level`) |
 /// | Anything deeper | `Stone` |
 ///
-/// The generator implements [`ChunkGenerator<DefaultTerrainVoxel>`] and can be
+/// The generator implements [`ChunkGenerator<DefaultVoxel>`] and can be
 /// stored in a [`crate::generator::GeneratorResource`].
 pub struct TerrainGenerator {
     config: TerrainConfig,
@@ -151,12 +151,12 @@ impl Biome {
 
     /// Returns the surface and sub-surface voxel for this biome.
     /// `(surface_top, sub_surface)` — top layer and the 4 layers below it.
-    fn surface_voxels(self) -> (DefaultTerrainVoxel, DefaultTerrainVoxel) {
+    fn surface_voxels(self) -> (DefaultVoxel, DefaultVoxel) {
         match self {
-            Biome::Desert => (DefaultTerrainVoxel::Sand, DefaultTerrainVoxel::Sand),
-            Biome::Plains => (DefaultTerrainVoxel::Grass, DefaultTerrainVoxel::Dirt),
-            Biome::Forest => (DefaultTerrainVoxel::Grass, DefaultTerrainVoxel::Dirt),
-            Biome::Snow => (DefaultTerrainVoxel::Snow, DefaultTerrainVoxel::Gravel),
+            Biome::Desert => (DefaultVoxel::Sand, DefaultVoxel::Sand),
+            Biome::Plains => (DefaultVoxel::Grass, DefaultVoxel::Dirt),
+            Biome::Forest => (DefaultVoxel::Grass, DefaultVoxel::Dirt),
+            Biome::Snow => (DefaultVoxel::Snow, DefaultVoxel::Gravel),
         }
     }
 
@@ -194,7 +194,7 @@ fn sample_biome(wx: f32, wz: f32, seed: u32) -> Biome {
 /// base at local Y `trunk_base_ly`. Only voxels whose local Y falls within
 /// `[0, CHUNK_SIZE)` are written; out-of-range positions are silently skipped.
 /// Leaves do not overwrite non-air voxels so trunks and solid terrain win.
-fn place_tree(chunk: &mut Chunk<DefaultTerrainVoxel>, lx: usize, lz: usize, trunk_base_ly: usize) {
+fn place_tree(chunk: &mut Chunk<DefaultVoxel>, lx: usize, lz: usize, trunk_base_ly: usize) {
     const TRUNK_HEIGHT: usize = 4;
     const CROWN_RADIUS: i32 = 2;
     const CROWN_HEIGHT: usize = 4;
@@ -203,7 +203,7 @@ fn place_tree(chunk: &mut Chunk<DefaultTerrainVoxel>, lx: usize, lz: usize, trun
     for h in 0..TRUNK_HEIGHT {
         let ly = trunk_base_ly + h;
         if lx < CHUNK_SIZE && lz < CHUNK_SIZE && ly < CHUNK_SIZE {
-            chunk.set(lx, ly, lz, DefaultTerrainVoxel::Wood);
+            chunk.set(lx, ly, lz, DefaultVoxel::Wood);
         }
     }
 
@@ -226,17 +226,17 @@ fn place_tree(chunk: &mut Chunk<DefaultTerrainVoxel>, lx: usize, lz: usize, trun
                 if cx < CHUNK_SIZE
                     && cy < CHUNK_SIZE
                     && cz < CHUNK_SIZE
-                    && chunk.get(cx, cy, cz) == DefaultTerrainVoxel::Air
+                    && chunk.get(cx, cy, cz) == DefaultVoxel::Air
                 {
-                    chunk.set(cx, cy, cz, DefaultTerrainVoxel::Leaves);
+                    chunk.set(cx, cy, cz, DefaultVoxel::Leaves);
                 }
             }
         }
     }
 }
 
-impl ChunkGenerator<DefaultTerrainVoxel> for TerrainGenerator {
-    fn generate(&self, coord: IVec3, chunk: &mut Chunk<DefaultTerrainVoxel>) {
+impl ChunkGenerator<DefaultVoxel> for TerrainGenerator {
+    fn generate(&self, coord: IVec3, chunk: &mut Chunk<DefaultVoxel>) {
         let cfg = &self.config;
         let chunk_world_y = coord.y * CHUNK_SIZE as i32;
 
@@ -262,13 +262,13 @@ impl ChunkGenerator<DefaultTerrainVoxel> for TerrainGenerator {
 
                 // Override surface voxels based on biome (sand_level still applies).
                 let (top_voxel, sub_voxel) = if surface_y <= cfg.sand_level {
-                    (DefaultTerrainVoxel::Sand, DefaultTerrainVoxel::Sand)
+                    (DefaultVoxel::Sand, DefaultVoxel::Sand)
                 } else {
                     biome.surface_voxels()
                 };
 
                 let can_have_trees = cfg.trees_enabled
-                    && top_voxel == DefaultTerrainVoxel::Grass
+                    && top_voxel == DefaultVoxel::Grass
                     && biome.tree_density().is_some();
 
                 for ly in 0..CHUNK_SIZE {
@@ -277,16 +277,16 @@ impl ChunkGenerator<DefaultTerrainVoxel> for TerrainGenerator {
                     let voxel = if wy >= surface_y {
                         // Above terrain surface — fill with water if below water level.
                         if wy < cfg.water_level {
-                            DefaultTerrainVoxel::Water
+                            DefaultVoxel::Water
                         } else {
-                            DefaultTerrainVoxel::Air
+                            DefaultVoxel::Air
                         }
                     } else if wy >= surface_y - 1.0 {
                         top_voxel
                     } else if wy >= surface_y - 5.0 {
                         sub_voxel
                     } else {
-                        DefaultTerrainVoxel::Stone
+                        DefaultVoxel::Stone
                     };
 
                     chunk.set(lx, ly, lz, voxel);
@@ -370,7 +370,7 @@ mod tests {
                 for z in 0..CHUNK_SIZE {
                     assert_eq!(
                         chunk.get(x, y, z),
-                        DefaultTerrainVoxel::Stone,
+                        DefaultVoxel::Stone,
                         "deep chunk voxel ({x},{y},{z}) should be Stone"
                     );
                 }
@@ -389,7 +389,7 @@ mod tests {
                 for z in 0..CHUNK_SIZE {
                     assert_eq!(
                         chunk.get(x, y, z),
-                        DefaultTerrainVoxel::Air,
+                        DefaultVoxel::Air,
                         "high chunk voxel ({x},{y},{z}) should be Air"
                     );
                 }

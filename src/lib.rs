@@ -12,8 +12,9 @@
 //! - **[`voxel::VoxelType`]** — a trait that every voxel palette must implement.
 //!   It describes whether a voxel is solid, what color it renders as, and how
 //!   it serializes to and from a single byte for persistence. The built-in
-//!   [`voxel::DefaultVoxel`] palette covers five material types (Air, Rock,
-//!   IronOre, SiliconCrystal, RareMineral) and is ready to use out of the box.
+//!   [`voxel::DefaultVoxel`] palette covers the materials of a neutral block
+//!   world (grass, dirt, stone, sand, wood, ores, …) and is ready to use out of
+//!   the box.
 //!
 //! - **[`chunk::Chunk<V>`]** — the fundamental storage unit. A 16×16×16 flat
 //!   array of voxels stored on the heap. All generation, meshing, and I/O
@@ -103,14 +104,14 @@
 //!
 //! ## Quick Start
 //!
-//! A minimal working world using the built-in asteroid generator:
+//! A minimal working world using the built-in terrain generator:
 //!
 //! ```rust,no_run
 //! use bevy::prelude::*;
 //! use voxel_framework::{
 //!     VoxelPlugin,
 //!     generator::{GeneratorPlugin, GeneratorResource},
-//!     generator::asteroid::{AsteroidConfig, AsteroidGenerator},
+//!     generator::terrain::{TerrainConfig, TerrainGenerator},
 //!     voxel::DefaultVoxel,
 //! };
 //! use std::sync::Arc;
@@ -120,7 +121,7 @@
 //!     .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
 //!     .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
 //!     .insert_resource(GeneratorResource::<DefaultVoxel> {
-//!         generator: Arc::new(AsteroidGenerator::new(AsteroidConfig::default())),
+//!         generator: Arc::new(TerrainGenerator::new(TerrainConfig::default())),
 //!     })
 //!     .run();
 //! ```
@@ -246,7 +247,7 @@ use world::{WorldConfigPlugin, WorldPlugin};
 /// ```rust,no_run
 /// use bevy::prelude::*;
 /// use voxel_framework::{VoxelCorePlugin, generator::{GeneratorPlugin, GeneratorResource}};
-/// use voxel_framework::generator::asteroid::{AsteroidConfig, AsteroidGenerator};
+/// use voxel_framework::generator::terrain::{TerrainConfig, TerrainGenerator};
 /// use voxel_framework::voxel::DefaultVoxel;
 /// use std::sync::Arc;
 ///
@@ -255,7 +256,7 @@ use world::{WorldConfigPlugin, WorldPlugin};
 ///     .add_plugins(VoxelCorePlugin::<DefaultVoxel>::new())
 ///     .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
 ///     .insert_resource(GeneratorResource::<DefaultVoxel> {
-///         generator: Arc::new(AsteroidGenerator::new(AsteroidConfig::default())),
+///         generator: Arc::new(TerrainGenerator::new(TerrainConfig::default())),
 ///     })
 ///     .run();
 /// ```
@@ -304,15 +305,14 @@ impl<V: VoxelType> Plugin for VoxelCorePlugin<V> {
 /// switch to explicit catalog plugins when they need finer control.
 ///
 /// The generic parameter `V` selects the voxel type. Defaults to
-/// [`DefaultVoxel`] — `VoxelPlugin::default()` produces an asteroid-palette
-/// world, `VoxelPlugin::<DefaultTerrainVoxel>::new()` produces a terrain world.
+/// [`DefaultVoxel`], the neutral block palette.
 ///
 /// # Included beyond [`VoxelCorePlugin`]
 ///
 /// | Plugin | Responsibility |
 /// |--------|----------------|
 /// | [`FragmentPlugin`] | Floating voxel debris entities ejected on mining |
-/// | [`SkyboxPlugin`] | Procedural starfield and skybox rendering |
+/// | [`SkyboxPlugin`] | Sky background (a plain daytime color by default) |
 /// | [`SfxPlugin`] | Positional audio effects for mining and placement |
 #[cfg_attr(
     feature = "items",
@@ -334,14 +334,14 @@ impl<V: VoxelType> Plugin for VoxelCorePlugin<V> {
 /// use bevy::prelude::*;
 /// use voxel_framework::{VoxelPlugin, generator::{GeneratorPlugin, GeneratorResource}};
 /// use voxel_framework::generator::terrain::{TerrainConfig, TerrainGenerator};
-/// use voxel_framework::voxel::DefaultTerrainVoxel;
+/// use voxel_framework::voxel::DefaultVoxel;
 /// use std::sync::Arc;
 ///
 /// App::new()
 ///     .add_plugins(DefaultPlugins)
-///     .add_plugins(VoxelPlugin::<DefaultTerrainVoxel>::new())
-///     .add_plugins(GeneratorPlugin::<DefaultTerrainVoxel>::new())
-///     .insert_resource(GeneratorResource::<DefaultTerrainVoxel> {
+///     .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
+///     .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
+///     .insert_resource(GeneratorResource::<DefaultVoxel> {
 ///         generator: Arc::new(TerrainGenerator::new(TerrainConfig::default())),
 ///     })
 ///     .run();

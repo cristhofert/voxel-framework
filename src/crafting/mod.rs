@@ -33,9 +33,9 @@
 //!
 //! fn register_recipes(mut registry: ResMut<CraftingRegistry<DefaultItem>>) {
 //!     registry.add(CraftingRecipe {
-//!         name: "Crystal from Ore",
+//!         name: "Coal from Ore",
 //!         ingredients: vec![CraftingIngredient { item: DefaultItem::IronOre, count: 4 }],
-//!         outputs:     vec![CraftingIngredient { item: DefaultItem::Crystal,  count: 1 }],
+//!         outputs:     vec![CraftingIngredient { item: DefaultItem::Coal,  count: 1 }],
 //!     });
 //! }
 //! ```
@@ -545,7 +545,7 @@ impl<I: ItemType> Plugin for CraftingPlugin<I> {
 ///     registry.add(CraftingRecipe {
 ///         name: "Iron Block",
 ///         ingredients: vec![CraftingIngredient { item: DefaultItem::IronOre, count: 9 }],
-///         outputs:     vec![CraftingIngredient { item: DefaultItem::Crystal,  count: 1 }],
+///         outputs:     vec![CraftingIngredient { item: DefaultItem::Coal,  count: 1 }],
 ///     });
 /// }
 /// ```
@@ -593,30 +593,30 @@ mod tests {
     fn make_registry() -> CraftingRegistry<DefaultItem> {
         let mut r = CraftingRegistry::default();
         r.add(CraftingRecipe {
-            name: "Crystal from Ore",
+            name: "Coal from Ore",
             ingredients: vec![CraftingIngredient {
                 item: DefaultItem::IronOre,
                 count: 4,
             }],
             outputs: vec![CraftingIngredient {
-                item: DefaultItem::Crystal,
+                item: DefaultItem::Coal,
                 count: 1,
             }],
         });
         r.add(CraftingRecipe {
-            name: "Rare from Ore+Crystal",
+            name: "Ingot from Ore+Coal",
             ingredients: vec![
                 CraftingIngredient {
                     item: DefaultItem::IronOre,
                     count: 2,
                 },
                 CraftingIngredient {
-                    item: DefaultItem::Crystal,
+                    item: DefaultItem::Coal,
                     count: 1,
                 },
             ],
             outputs: vec![CraftingIngredient {
-                item: DefaultItem::RareMineral,
+                item: DefaultItem::IronIngot,
                 count: 1,
             }],
         });
@@ -655,7 +655,7 @@ mod tests {
         let result = try_craft(&registry, &mut inv, 0);
         assert_eq!(result, Ok(()));
         assert_eq!(inv.count_of(DefaultItem::IronOre), 1); // 5 - 4
-        assert_eq!(inv.count_of(DefaultItem::Crystal), 1);
+        assert_eq!(inv.count_of(DefaultItem::Coal), 1);
     }
 
     #[test]
@@ -685,13 +685,13 @@ mod tests {
         let registry = make_registry();
         let mut inv = Inventory::new(9);
         inv.add(DefaultItem::IronOre, 2);
-        inv.add(DefaultItem::Crystal, 1);
+        inv.add(DefaultItem::Coal, 1);
 
         let result = try_craft(&registry, &mut inv, 1);
         assert_eq!(result, Ok(()));
         assert_eq!(inv.count_of(DefaultItem::IronOre), 0);
-        assert_eq!(inv.count_of(DefaultItem::Crystal), 0);
-        assert_eq!(inv.count_of(DefaultItem::RareMineral), 1);
+        assert_eq!(inv.count_of(DefaultItem::Coal), 0);
+        assert_eq!(inv.count_of(DefaultItem::IronIngot), 1);
     }
 
     #[test]
@@ -702,7 +702,7 @@ mod tests {
         inv.add(DefaultItem::IronOre, 5); // one remains after consumption
 
         // Now inventory is full (1 slot used).
-        // Crystal is a new type — needs a free slot, but none available.
+        // Coal is a new type — needs a free slot, but none available.
         let result = try_craft(&registry, &mut inv, 0);
         assert_eq!(result, Err(CraftingError::InventoryFull));
         // Ingredients not consumed.
@@ -729,7 +729,7 @@ mod tests {
     fn duplicate_ingredients_require_aggregate_and_failure_preserves_layout() {
         let registry = registry_for(
             &[(DefaultItem::IronOre, 2), (DefaultItem::IronOre, 2)],
-            &[(DefaultItem::Crystal, 1)],
+            &[(DefaultItem::Coal, 1)],
         );
         let mut inv = Inventory::new(2);
         inv.add(DefaultItem::IronOre, 3);
@@ -744,20 +744,20 @@ mod tests {
         assert!(can_craft(&registry, &inv, 0));
         assert_eq!(try_craft(&registry, &mut inv, 0), Ok(()));
         assert_eq!(inv.count_of(DefaultItem::IronOre), 0);
-        assert_eq!(inv.count_of(DefaultItem::Crystal), 1);
+        assert_eq!(inv.count_of(DefaultItem::Coal), 1);
     }
 
     #[test]
     fn full_builtin_consumption_frees_slot_for_duplicate_outputs() {
         let registry = registry_for(
             &[(DefaultItem::IronOre, 4)],
-            &[(DefaultItem::Crystal, 1), (DefaultItem::Crystal, 2)],
+            &[(DefaultItem::Coal, 1), (DefaultItem::Coal, 2)],
         );
         let mut inv = Inventory::new(1);
         inv.add(DefaultItem::IronOre, 4);
         assert!(can_craft(&registry, &inv, 0));
         assert_eq!(try_craft(&registry, &mut inv, 0), Ok(()));
-        assert_eq!(inv.count_of(DefaultItem::Crystal), 3);
+        assert_eq!(inv.count_of(DefaultItem::Coal), 3);
         assert_eq!(inv.capacity(), 1);
     }
 
@@ -768,27 +768,27 @@ mod tests {
             &[
                 (DefaultItem::IronOre, 2),
                 (DefaultItem::IronOre, 2),
-                (DefaultItem::Crystal, 3),
+                (DefaultItem::Coal, 3),
             ],
         );
         let mut inv = Inventory::new(2);
         inv.add(DefaultItem::IronOre, u32::MAX);
-        inv.add(DefaultItem::Crystal, 1);
+        inv.add(DefaultItem::Coal, 1);
         assert_eq!(try_craft(&registry, &mut inv, 0), Ok(()));
         assert_eq!(inv.count_of(DefaultItem::IronOre), u32::MAX);
-        assert_eq!(inv.count_of(DefaultItem::Crystal), 4);
+        assert_eq!(inv.count_of(DefaultItem::Coal), 4);
     }
 
     #[test]
     fn projected_overflow_or_late_capacity_failure_is_atomic_builtin() {
         for outputs in [
-            vec![(DefaultItem::Crystal, 1)],
+            vec![(DefaultItem::Coal, 1)],
             vec![(DefaultItem::Wood, 1), (DefaultItem::Sand, 1)],
         ] {
             let registry = registry_for(&[(DefaultItem::IronOre, 1)], &outputs);
             let mut inv = Inventory::new(3);
             inv.add(DefaultItem::IronOre, 2);
-            inv.add(DefaultItem::Crystal, u32::MAX);
+            inv.add(DefaultItem::Coal, u32::MAX);
             let before = inv.slots().to_vec();
             assert!(can_craft(&registry, &inv, 0));
             assert_eq!(
@@ -830,7 +830,7 @@ mod tests {
             assert!(can_craft(&registry, &inv, 0));
             assert_eq!(try_craft(&registry, &mut inv, 0), Ok(()));
         }
-        let registry = registry_for(&[], &[(DefaultItem::Crystal, 1)]);
+        let registry = registry_for(&[], &[(DefaultItem::Coal, 1)]);
         assert!(can_craft(&registry, &inv, 0));
         assert_eq!(
             try_craft(&registry, &mut inv, 0),
@@ -843,7 +843,7 @@ mod tests {
         let registry = registry_for(&[], &[]);
         let mut inv = Inventory::<DefaultItem>::new(1);
         inv.slots_mut_for_test()[0] = Some(crate::items::InventorySlot {
-            item: DefaultItem::Crystal,
+            item: DefaultItem::Coal,
             count: 0,
         });
         let before = inv.clone();
@@ -919,19 +919,19 @@ mod tests {
         assert_eq!(legacy.inventory.slots(), before);
         let registry = registry_for(
             &[(DefaultItem::IronOre, 2), (DefaultItem::IronOre, 2)],
-            &[(DefaultItem::Crystal, 1), (DefaultItem::Crystal, 2)],
+            &[(DefaultItem::Coal, 1), (DefaultItem::Coal, 2)],
         );
         assert_eq!(try_craft(&registry, &mut legacy, 0), Ok(()));
         assert_eq!(legacy.removes, vec![(DefaultItem::IronOre, 4)]);
-        assert_eq!(legacy.adds, vec![(DefaultItem::Crystal, 3)]);
-        assert_eq!(legacy.count_of(DefaultItem::Crystal), 3);
+        assert_eq!(legacy.adds, vec![(DefaultItem::Coal, 3)]);
+        assert_eq!(legacy.count_of(DefaultItem::Coal), 3);
     }
 
     #[test]
     fn legacy_preflight_is_conservative_and_ingredients_remain_aggregate() {
         let registry = registry_for(
             &[(DefaultItem::IronOre, 2), (DefaultItem::IronOre, 2)],
-            &[(DefaultItem::Crystal, 1)],
+            &[(DefaultItem::Coal, 1)],
         );
         let mut legacy = LegacyContainer::new(1);
         legacy.inventory.add(DefaultItem::IronOre, 3);
@@ -957,7 +957,7 @@ mod tests {
     fn legacy_short_removal_stops_before_later_inputs_or_any_outputs() {
         let registry = registry_for(
             &[(DefaultItem::IronOre, 4), (DefaultItem::Wood, 1)],
-            &[(DefaultItem::Crystal, 1)],
+            &[(DefaultItem::Coal, 1)],
         );
         let mut legacy = LegacyContainer::new(3);
         legacy.inventory.add(DefaultItem::IronOre, 4);
@@ -977,7 +977,7 @@ mod tests {
     fn legacy_partial_add_stops_before_later_outputs_without_false_success() {
         let registry = registry_for(
             &[(DefaultItem::IronOre, 4)],
-            &[(DefaultItem::Crystal, 3), (DefaultItem::Wood, 1)],
+            &[(DefaultItem::Coal, 3), (DefaultItem::Wood, 1)],
         );
         let mut legacy = LegacyContainer::new(3);
         legacy.inventory.add(DefaultItem::IronOre, 4);
@@ -987,17 +987,17 @@ mod tests {
             Err(CraftingError::InventoryFull)
         );
         assert_eq!(legacy.removes, vec![(DefaultItem::IronOre, 4)]);
-        assert_eq!(legacy.adds, vec![(DefaultItem::Crystal, 3)]);
+        assert_eq!(legacy.adds, vec![(DefaultItem::Coal, 3)]);
         assert_eq!(legacy.count_of(DefaultItem::IronOre), 0);
-        assert_eq!(legacy.count_of(DefaultItem::Crystal), 1);
+        assert_eq!(legacy.count_of(DefaultItem::Coal), 1);
         assert_eq!(legacy.count_of(DefaultItem::Wood), 0);
     }
 
     #[test]
     fn legacy_numeric_and_capacity_preflight_fail_without_mutation() {
-        let registry = registry_for(&[], &[(DefaultItem::Crystal, 1)]);
+        let registry = registry_for(&[], &[(DefaultItem::Coal, 1)]);
         let mut legacy = LegacyContainer::new(1);
-        legacy.inventory.add(DefaultItem::Crystal, u32::MAX);
+        legacy.inventory.add(DefaultItem::Coal, u32::MAX);
         let before = legacy.inventory.slots().to_vec();
         assert_eq!(
             try_craft(&registry, &mut legacy, 0),
@@ -1020,22 +1020,22 @@ mod tests {
             &[(DefaultItem::IronOre, 4)],
             &[
                 (DefaultItem::IronOre, 1),
-                (DefaultItem::Crystal, 2),
+                (DefaultItem::Coal, 2),
                 (DefaultItem::IronOre, 3),
-                (DefaultItem::Crystal, 1),
+                (DefaultItem::Coal, 1),
             ],
         );
         let mut legacy = LegacyContainer::new(2);
         legacy.inventory.add(DefaultItem::IronOre, u32::MAX);
-        legacy.inventory.add(DefaultItem::Crystal, 1);
+        legacy.inventory.add(DefaultItem::Coal, 1);
         assert_eq!(try_craft(&registry, &mut legacy, 0), Ok(()));
         assert_eq!(legacy.removes, vec![(DefaultItem::IronOre, 4)]);
         assert_eq!(
             legacy.adds,
-            vec![(DefaultItem::IronOre, 4), (DefaultItem::Crystal, 3)]
+            vec![(DefaultItem::IronOre, 4), (DefaultItem::Coal, 3)]
         );
         assert_eq!(legacy.count_of(DefaultItem::IronOre), u32::MAX);
-        assert_eq!(legacy.count_of(DefaultItem::Crystal), 4);
+        assert_eq!(legacy.count_of(DefaultItem::Coal), 4);
     }
 
     struct OptedInContainer {
@@ -1093,9 +1093,9 @@ mod tests {
         let registry = registry_for(
             &[(DefaultItem::IronOre, 2), (DefaultItem::IronOre, 2)],
             &[
-                (DefaultItem::Crystal, 1),
+                (DefaultItem::Coal, 1),
                 (DefaultItem::Empty, 0),
-                (DefaultItem::Crystal, 2),
+                (DefaultItem::Coal, 2),
             ],
         );
         assert_eq!(try_craft(&registry, &mut container, 0), Ok(()));
@@ -1103,12 +1103,12 @@ mod tests {
             container.exchanges,
             vec![(
                 vec![(DefaultItem::IronOre, 4)],
-                vec![(DefaultItem::Crystal, 3)]
+                vec![(DefaultItem::Coal, 3)]
             )]
         );
         assert!(container.legacy.removes.is_empty());
         assert!(container.legacy.adds.is_empty());
-        assert_eq!(container.count_of(DefaultItem::Crystal), 3);
+        assert_eq!(container.count_of(DefaultItem::Coal), 3);
     }
 
     #[test]
@@ -1158,7 +1158,7 @@ mod tests {
 
     #[test]
     fn component_crafting_matches_resource_atomicity() {
-        let registry = registry_for(&[(DefaultItem::IronOre, 4)], &[(DefaultItem::Crystal, 1)]);
+        let registry = registry_for(&[(DefaultItem::IronOre, 4)], &[(DefaultItem::Coal, 1)]);
         for count in [3, 4, 5] {
             let mut inv = Inventory::new(1);
             inv.add(DefaultItem::IronOre, count);
@@ -1248,7 +1248,7 @@ mod tests {
             &[],
             &[
                 (DefaultItem::Wood, 1),
-                (DefaultItem::Crystal, 1),
+                (DefaultItem::Coal, 1),
                 (DefaultItem::Wood, 2),
                 (DefaultItem::Sand, 1),
             ],
@@ -1264,7 +1264,7 @@ mod tests {
             actual,
             vec![
                 (DefaultItem::Wood, 3),
-                (DefaultItem::Crystal, 1),
+                (DefaultItem::Coal, 1),
                 (DefaultItem::Sand, 1)
             ]
         );

@@ -11,8 +11,10 @@
 //! example `voxel_framework::noise::fbm` or `voxel_framework::skybox::sky_brightness`.
 
 // Voxel types
+#[allow(deprecated)]
+pub use crate::voxel::DefaultTerrainVoxel;
 pub use crate::voxel::{
-    DefaultTerrainVoxel, DefaultVoxel, MovementModifier, TerrainMaterialId, VoxelPalette, VoxelType,
+    DefaultVoxel, MovementModifier, TerrainMaterialId, VoxelPalette, VoxelType,
 };
 
 // Author-defined content
@@ -58,10 +60,6 @@ pub use crate::chunk::{
 pub use crate::mesh::{ChunkMeshBudget, MeshConfig, MeshSystems, PendingChunkMeshes};
 
 // Generator
-pub use crate::generator::asteroid::{
-    AsteroidClass, AsteroidMaterials, AsteroidMineral, MineralPlacement,
-};
-pub use crate::generator::asteroid::{AsteroidConfig, AsteroidGenerator, MineralFrequencies};
 pub use crate::generator::terrain::{TerrainConfig, TerrainGenerator};
 pub use crate::generator::{
     ChunkGenerator, GeneratorPlugin, GeneratorResource, MultiGenerator, MultiGeneratorPlugin,
@@ -209,7 +207,7 @@ pub use crate::ui::{
     HudMode, RegisterVisorSettingExt, VisorHudConfig, VisorHudParam, VisorHudZone,
 };
 
-// Player (6DOF jetpack / grounded)
+// Player (grounded / free flight)
 pub use crate::player::camera_response::{
     CameraResponse, CameraResponseConfig, camera_response_apply, camera_response_restore,
 };

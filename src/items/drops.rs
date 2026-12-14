@@ -30,9 +30,9 @@
 //! ```rust,no_run
 //! use bevy::prelude::*;
 //! use voxel_framework::items::{DefaultItem, DropsPlugin};
-//! use voxel_framework::voxel::DefaultTerrainVoxel;
+//! use voxel_framework::voxel::DefaultVoxel;
 //!
-//! App::new().add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
+//! App::new().add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new());
 //! ```
 
 use std::marker::PhantomData;
@@ -121,7 +121,7 @@ pub const DROP_LIFETIME_SECS: f32 = 60.0;
 /// use voxel_framework::prelude::*;
 ///
 /// App::new()
-///     .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
+///     .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new())
 ///     // Every item lying in the world stays for ten minutes.
 ///     .insert_resource(DropLifetime::new(600.0));
 /// ```
@@ -421,22 +421,22 @@ fn magnet_system<I: ItemType>(
 ///     BlockRegistry, VoxelContentPlugin,
 /// };
 /// use voxel_framework::items::{DefaultItem, DropsPlugin};
-/// use voxel_framework::voxel::DefaultTerrainVoxel;
+/// use voxel_framework::voxel::DefaultVoxel;
 ///
 /// fn register_drops(
-///     mut blocks: ResMut<BlockRegistry<DefaultTerrainVoxel>>,
+///     mut blocks: ResMut<BlockRegistry<DefaultVoxel>>,
 ///     mut drops: ResMut<BlockDropRegistry<DefaultItem>>,
 /// ) {
 ///     blocks
-///         .register(BlockDefinition::new("stone", DefaultTerrainVoxel::Stone))
+///         .register(BlockDefinition::new("stone", DefaultVoxel::Stone))
 ///         .unwrap();
 ///     drops.register_drop("stone", BlockDropDefinition::fixed(DefaultItem::Cobblestone, 1));
 /// }
 ///
 /// App::new()
-///     .add_plugins(VoxelContentPlugin::<DefaultTerrainVoxel>::new())
+///     .add_plugins(VoxelContentPlugin::<DefaultVoxel>::new())
 ///     .add_plugins(BlockDropContentPlugin::<DefaultItem>::new())
-///     .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new())
+///     .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new())
 ///     .add_systems(Startup, register_drops);
 /// ```
 pub struct DropsPlugin<V: VoxelType, I: ItemType> {
@@ -476,15 +476,15 @@ pub(crate) mod tests {
     use super::*;
     use crate::content::{BlockDefinition, BlockDropDefinition, DropCount};
     use crate::items::DefaultItem;
-    use crate::voxel::DefaultTerrainVoxel;
+    use crate::voxel::DefaultVoxel;
 
     /// Defines the terrain voxel of `byte` as a block (if it is not one yet)
     /// whose drop is `min..=max` of `item`.
     pub(crate) fn drop_rule(app: &mut App, byte: u8, item: DefaultItem, min: u32, max: u32) {
-        let voxel = DefaultTerrainVoxel::from_byte(byte);
+        let voxel = DefaultVoxel::from_byte(byte);
         let id = voxel.name().to_lowercase();
         let world = app.world_mut();
-        let mut blocks = world.get_resource_or_init::<BlockRegistry<DefaultTerrainVoxel>>();
+        let mut blocks = world.get_resource_or_init::<BlockRegistry<DefaultVoxel>>();
         if blocks.get(&id).is_none() {
             blocks
                 .register(BlockDefinition::new(id.clone(), voxel))
@@ -511,13 +511,13 @@ pub(crate) mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
-            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
+            .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new());
         drop_rule(&mut app, 7, DefaultItem::Coal, 1, 1);
         // Dirt (byte 2) is not a block; sand (byte 4) is a block without
         // drops. Both bytes are also item bytes.
         app.world_mut()
-            .resource_mut::<BlockRegistry<DefaultTerrainVoxel>>()
-            .register(BlockDefinition::new("sand", DefaultTerrainVoxel::Sand))
+            .resource_mut::<BlockRegistry<DefaultVoxel>>()
+            .register(BlockDefinition::new("sand", DefaultVoxel::Sand))
             .unwrap();
         app.world_mut().write_message(broken_voxel(Vec3::ZERO, 2));
         app.world_mut().write_message(broken_voxel(Vec3::ONE, 4));
@@ -532,7 +532,7 @@ pub(crate) mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
-            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
+            .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new());
         app.world_mut().write_message(broken_voxel(Vec3::ZERO, 2));
 
         app.update();
@@ -548,10 +548,10 @@ pub(crate) mod tests {
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
             .insert_resource(drops)
-            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
-        let mut blocks = BlockRegistry::<DefaultTerrainVoxel>::default();
+            .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new());
+        let mut blocks = BlockRegistry::<DefaultVoxel>::default();
         blocks
-            .register(BlockDefinition::new("gravel", DefaultTerrainVoxel::Gravel))
+            .register(BlockDefinition::new("gravel", DefaultVoxel::Gravel))
             .unwrap();
         app.insert_resource(blocks);
         app.world_mut().write_message(broken_voxel(Vec3::ZERO, 7));
@@ -580,7 +580,7 @@ pub(crate) mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
-            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
+            .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new());
         drop_rule(&mut app, 7, DefaultItem::Coal, 2, 2);
         app.world_mut()
             .write_message(broken_voxel(Vec3::new(1.0, 2.0, 3.0), 7));
@@ -627,7 +627,7 @@ pub(crate) mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
-            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
+            .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new());
         drop_rule(&mut app, 7, DefaultItem::Coal, 2, 2);
         app
     }
@@ -776,7 +776,7 @@ pub(crate) mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
-            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
+            .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new());
         let player = app
             .world_mut()
             .spawn((
@@ -825,7 +825,7 @@ pub(crate) mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
-            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
+            .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new());
         let mut inventory = crate::items::PlayerInventory::<DefaultItem>::new();
         if full {
             // Every hotbar slot holds another item: the drop has no room.
@@ -873,14 +873,14 @@ pub(crate) mod tests {
             let mut app = App::new();
             app.init_resource::<Time>()
                 .add_message::<VoxelBroken>()
-                .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
+                .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new());
             for _ in 0..collectors {
                 app.world_mut().spawn((ItemCollector, Transform::default()));
             }
             let mut entities = Vec::new();
             for positioned in [false, true] {
                 let mut entity = app.world_mut().spawn(DroppedItem {
-                    item: DefaultItem::RockFragment,
+                    item: DefaultItem::Cobblestone,
                     count: 3,
                     velocity: Vec3::ZERO,
                     lifetime: 0.2,
@@ -916,8 +916,8 @@ pub(crate) mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
-            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
-        drop_rule(&mut app, 1, DefaultItem::RockFragment, 1, 1);
+            .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new());
+        drop_rule(&mut app, 1, DefaultItem::Cobblestone, 1, 1);
         let position = Vec3::new(18.5, -12.5, 36.5);
         app.world_mut().write_message(VoxelBroken {
             chunk_coord: IVec3::new(1, -1, 2),
@@ -932,7 +932,7 @@ pub(crate) mod tests {
         let mut query = world.query::<(&DroppedItem<DefaultItem>, Option<&Transform>)>();
         let drops: Vec<_> = query.iter(world).collect();
         assert_eq!(drops.len(), 1);
-        assert_eq!(drops[0].0.item, DefaultItem::RockFragment);
+        assert_eq!(drops[0].0.item, DefaultItem::Cobblestone);
         assert_eq!(drops[0].0.count, 1);
         assert_eq!(
             drops[0]
@@ -948,7 +948,7 @@ pub(crate) mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
-            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
+            .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new());
         let player = app
             .world_mut()
             .spawn((
@@ -961,7 +961,7 @@ pub(crate) mod tests {
             world
                 .spawn((
                     DroppedItem {
-                        item: DefaultItem::RockFragment,
+                        item: DefaultItem::Cobblestone,
                         count: 1,
                         velocity: Vec3::ZERO,
                         lifetime: 60.0,
@@ -1005,11 +1005,11 @@ pub(crate) mod tests {
             app.world()
                 .get::<crate::items::PlayerInventory<DefaultItem>>(player)
                 .unwrap()
-                .count_of(DefaultItem::RockFragment),
+                .count_of(DefaultItem::Cobblestone),
             1
         );
         assert_eq!(pickups.len(), 1);
-        assert_eq!(pickups[0].item, DefaultItem::RockFragment);
+        assert_eq!(pickups[0].item, DefaultItem::Cobblestone);
         assert_eq!(pickups[0].count, 1);
         assert_eq!(
             app.world().get::<Transform>(distant).unwrap().translation,
@@ -1029,8 +1029,8 @@ pub(crate) mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
-            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
-        let item = DefaultItem::RockFragment;
+            .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new());
+        let item = DefaultItem::Cobblestone;
         let mut container = crate::items::PlayerInventory::<DefaultItem>::with_hotbar_slots(1);
         // Published inventories use u32 aggregate quantities: leave room for one.
         assert_eq!(container.add(item, u32::MAX - 1), 0);
@@ -1110,7 +1110,7 @@ pub(crate) mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
-            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
+            .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new());
         let mut container = crate::items::PlayerInventory::<DefaultItem>::with_hotbar_slots(1);
         assert_eq!(container.add(DefaultItem::IronOre, 1), 0);
         let player = app
@@ -1121,7 +1121,7 @@ pub(crate) mod tests {
             .world_mut()
             .spawn((
                 DroppedItem {
-                    item: DefaultItem::RockFragment,
+                    item: DefaultItem::Cobblestone,
                     count: 3,
                     velocity: Vec3::ZERO,
                     lifetime: 60.0,
@@ -1139,14 +1139,14 @@ pub(crate) mod tests {
                 .world()
                 .get::<DroppedItem<DefaultItem>>(drop)
                 .expect("full inventory must retain the unaccepted drop");
-            assert_eq!(retained.item, DefaultItem::RockFragment);
+            assert_eq!(retained.item, DefaultItem::Cobblestone);
             assert_eq!(retained.count, 3);
             let inventory = &app
                 .world()
                 .get::<crate::items::PlayerInventory<DefaultItem>>(player)
                 .unwrap();
             assert_eq!(inventory.count_of(DefaultItem::IronOre), 1);
-            assert_eq!(inventory.count_of(DefaultItem::RockFragment), 0);
+            assert_eq!(inventory.count_of(DefaultItem::Cobblestone), 0);
             assert_eq!(
                 app.world_mut()
                     .resource_mut::<Messages<ItemPickedUp<DefaultItem>>>()
@@ -1173,7 +1173,7 @@ pub(crate) mod tests {
                 .world()
                 .get::<crate::items::PlayerInventory<DefaultItem>>(player)
                 .unwrap();
-            assert_eq!(inventory.count_of(DefaultItem::RockFragment), 3);
+            assert_eq!(inventory.count_of(DefaultItem::Cobblestone), 3);
             assert_eq!(inventory.count_of(DefaultItem::IronOre), 0);
             let pickups: Vec<_> = app
                 .world_mut()
@@ -1182,7 +1182,7 @@ pub(crate) mod tests {
                 .collect();
             assert_eq!(pickups.len(), expected_messages);
             if let Some(pickup) = pickups.first() {
-                assert_eq!(pickup.item, DefaultItem::RockFragment);
+                assert_eq!(pickup.item, DefaultItem::Cobblestone);
                 assert_eq!(pickup.count, 3);
             }
         }

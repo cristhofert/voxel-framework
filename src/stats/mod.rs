@@ -35,28 +35,28 @@
 //! fn register_stats(mut stats: ResMut<StatRegistry>) {
 //!     stats
 //!         .register(
-//!             StatDefinition::new("oxygen", 100.0)
-//!                 .named("Suit Oxygen")
+//!             StatDefinition::new("stamina", 100.0)
+//!                 .named("Stamina")
 //!                 .bounds(0.0, 100.0)
 //!                 .threshold(15.0)
-//!                 .tag("survival")
+//!                 .tag("movement")
 //!                 .attribute("ui_hint", "bar"),
 //!         )
 //!         .expect("stat id should be unique");
 //! }
 //!
-//! fn drain_oxygen(
+//! fn drain_stamina(
 //!     registry: Res<StatRegistry>,
 //!     mut values: ResMut<StatSet>,
 //!     mut changed: MessageWriter<StatChanged>,
 //! ) {
-//!     drain_stat("oxygen", 1.0, &registry, &mut values, &mut changed)
-//!         .expect("oxygen should exist");
+//!     drain_stat("stamina", 1.0, &registry, &mut values, &mut changed)
+//!         .expect("stamina should exist");
 //! }
 //!
 //! fn react(mut changed: MessageReader<StatChanged>) {
 //!     for change in changed.read() {
-//!         if change.id.as_str() == "oxygen" && change.reached_min() {
+//!         if change.id.as_str() == "stamina" && change.reached_min() {
 //!             // Sent once, by the change that emptied the stat.
 //!         }
 //!     }
@@ -66,7 +66,7 @@
 //!     .add_plugins(MinimalPlugins)
 //!     .add_plugins(VoxelStatsPlugin)
 //!     .add_systems(Startup, register_stats)
-//!     .add_systems(Update, (drain_oxygen, react).chain());
+//!     .add_systems(Update, (drain_stamina, react).chain());
 //! ```
 
 use std::collections::{BTreeMap, HashMap, HashSet};

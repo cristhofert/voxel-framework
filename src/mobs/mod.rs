@@ -11,12 +11,12 @@
 //! use bevy::prelude::*;
 //! use voxel_framework::VoxelPlugin;
 //! use voxel_framework::mobs::{MobPlugin, MobConfig, spawn_mob};
-//! use voxel_framework::voxel::DefaultTerrainVoxel;
+//! use voxel_framework::voxel::DefaultVoxel;
 //!
 //! App::new()
 //!     .add_plugins(DefaultPlugins)
-//!     .add_plugins(VoxelPlugin::<DefaultTerrainVoxel>::new())
-//!     .add_plugins(MobPlugin::<DefaultTerrainVoxel>::new())
+//!     .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
+//!     .add_plugins(MobPlugin::<DefaultVoxel>::new())
 //!     .add_systems(Startup, |
 //!         mut commands: Commands,
 //!         mut meshes: ResMut<Assets<Mesh>>,
@@ -676,12 +676,12 @@ fn mob_despawn_system(
 /// use bevy::prelude::*;
 /// use voxel_framework::VoxelPlugin;
 /// use voxel_framework::mobs::MobPlugin;
-/// use voxel_framework::voxel::DefaultTerrainVoxel;
+/// use voxel_framework::voxel::DefaultVoxel;
 ///
 /// App::new()
 ///     .add_plugins(DefaultPlugins)
-///     .add_plugins(VoxelPlugin::<DefaultTerrainVoxel>::new())
-///     .add_plugins(MobPlugin::<DefaultTerrainVoxel>::new())
+///     .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
+///     .add_plugins(MobPlugin::<DefaultVoxel>::new())
 ///     .run();
 /// ```
 pub struct MobPlugin<V: VoxelType> {
@@ -910,7 +910,7 @@ mod tests {
     /// Solid chunk at the origin with a loaded, empty chunk above it.
     fn floor_world() -> World {
         world_with_chunks([
-            (IVec3::ZERO, filled_chunk(DefaultVoxel::Rock)),
+            (IVec3::ZERO, filled_chunk(DefaultVoxel::Stone)),
             (IVec3::Y, Chunk::<DefaultVoxel>::new()),
         ])
     }
@@ -940,7 +940,7 @@ mod tests {
         for x in 8..16 {
             for y in 0..16 {
                 for z in 0..16 {
-                    wall.set(x, y, z, DefaultVoxel::Rock);
+                    wall.set(x, y, z, DefaultVoxel::Stone);
                 }
             }
         }
@@ -1100,7 +1100,7 @@ mod tests {
         // itself, the real resolver, and a chunk away from the origin.
         let base = IVec3::new(20, 3, -15);
         let mut world = world_with_chunks([
-            (base, filled_chunk(DefaultVoxel::Rock)),
+            (base, filled_chunk(DefaultVoxel::Stone)),
             (base + IVec3::Y, Chunk::<DefaultVoxel>::new()),
         ]);
         world.insert_resource(Time::<()>::default());
@@ -1135,7 +1135,7 @@ mod tests {
         assert_eq!(world.get::<Transform>(entity).unwrap().translation, start);
 
         // Once the floor arrives the mob stands on it.
-        let floor = world.spawn(filled_chunk(DefaultVoxel::Rock)).id();
+        let floor = world.spawn(filled_chunk(DefaultVoxel::Stone)).id();
         world
             .resource_mut::<ChunkManager>()
             .register(IVec3::ZERO, floor);
@@ -1167,7 +1167,7 @@ mod tests {
     #[test]
     fn physics_system_moves_mobs_on_a_world_with_no_chunk_above() {
         // A finite world: one solid chunk and nothing registered above it.
-        let mut world = world_with_chunks([(IVec3::ZERO, filled_chunk(DefaultVoxel::Rock))]);
+        let mut world = world_with_chunks([(IVec3::ZERO, filled_chunk(DefaultVoxel::Stone))]);
         world.insert_resource(Time::<()>::default());
         let entity = spawn_bare_mob(
             &mut world,

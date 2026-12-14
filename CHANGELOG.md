@@ -306,6 +306,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ChunkModified` when the voxel already held the value and now also sends
   it for the touching border neighbours; mining and placement no longer send
   it for neighbours that are not loaded (#208).
+- **Breaking:** neutral defaults; the asteroid generator is optional (#177).
+  - `DefaultVoxel` is now the neutral block palette that was
+    `DefaultTerrainVoxel` (Air 0, Grass 1, Dirt 2, Stone 3, Sand 4, Wood 5,
+    Leaves 6, Gravel 7, Snow 8, Water 9, CoalOre 10, IronOre 11,
+    Cobblestone 12, Sandstone 13, Planks 14, Brick 15), and so the default
+    `V` of `VoxelCorePlugin`, `VoxelPlugin` and `VoxelContentPlugin`.
+    `DefaultTerrainVoxel` remains as a deprecated alias. The former
+    five-material `DefaultVoxel` is `AsteroidVoxel` in `generator::asteroid`,
+    with the same bytes and its `block_definitions()`.
+  - New Cargo feature `asteroid`, off by default, for `generator::asteroid`:
+    `AsteroidGenerator` (default palette `AsteroidVoxel`, same output for the
+    same configuration), its material types, `AsteroidVoxel` and
+    `AsteroidConfigToml`. The prelude no longer re-exports asteroid types.
+    The `basic_world` and `visual_check` examples require the feature:
+    `cargo run --example basic_world --features asteroid`.
+  - `WorldConfig` loses `asteroids`, `build_asteroid_generator()` and
+    `asteroid_config()`; the asteroid generator reads its own `[asteroids]`
+    section with `AsteroidConfigToml::from_file` / `from_toml_str`, then
+    `build_generator()` or `to_config()`. A `world.toml` that still has
+    `[asteroids]` parses; `WorldConfig` ignores the section. `world.json`
+    no longer holds `asteroids` either; a file that has it still reads,
+    with the field ignored.
+  - `PlayerMode::default()` (and so `PlayerConfig::default()`) is
+    `Grounded { gravity: 20.0, jump_speed: 8.0 }`; free flight is opt-in.
+  - `SkyboxMode::default()` is `Color(DEFAULT_SKY_COLOR)`, a light daytime
+    blue (new constant in `skybox`), instead of the starfield.
+  - `DefaultItem` loses `RockFragment`, `Crystal`, `RareMineral` and the
+    deprecated `IronOreItem`; bytes 20–22 now load as `Empty`.
+  - Neutral doc examples for stats, effects and the player.
+
+  Migration:
+  - Kept the asteroid palette (`VoxelPlugin` without a type parameter, or
+    `DefaultVoxel::Rock` / `SiliconCrystal` / `RareMineral`): enable
+    `asteroid` and name `AsteroidVoxel` wherever the old `DefaultVoxel` was,
+    or define an own `VoxelType`. `DefaultTerrainVoxel` → `DefaultVoxel`.
+  - **Saved worlds:** chunks store voxel bytes. A world saved with the old
+    `DefaultVoxel` loads correctly only with `AsteroidVoxel`; with the new
+    `DefaultVoxel` bytes 1–4 read as Grass, Dirt, Stone and Sand. Saved item
+    slots of the removed `DefaultItem` variants load empty.
+  - 6DOF default: `PlayerConfig { mode: PlayerMode::FreeFlightSixDof {
+    roll_mode: RollMode::Continuous }, ..default() }`.
+  - `[asteroids]` / `build_asteroid_generator()`: feature `asteroid`, then
+    `AsteroidConfigToml::from_file("world.toml")?.build_generator()`;
+    `world_config.asteroid_config()` → `AsteroidConfigToml::...to_config()`.
+  - Starfield default: insert `SkyboxConfig { mode:
+    SkyboxMode::Starfield(StarfieldConfig::default()) }`.
+  - Removed `DefaultItem` variants: an own `ItemType`.
+
 - **Breaking:** the player's health is a stat and effects belong to the
   game. `PlayerHealth` is removed: the health is the stat
   `PlayerConfig::health_stat` (default `"health"`) in the `StatSet` that every

@@ -1257,8 +1257,8 @@ mod tests {
     /// A chunk with one voxel at (5, 5, 5) and one occluder.
     fn voxel_with_occluder(occluder: [usize; 3]) -> Chunk<DefaultVoxel> {
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(5, 5, 5, DefaultVoxel::Rock);
-        chunk.set(occluder[0], occluder[1], occluder[2], DefaultVoxel::Rock);
+        chunk.set(5, 5, 5, DefaultVoxel::Stone);
+        chunk.set(occluder[0], occluder[1], occluder[2], DefaultVoxel::Stone);
         chunk
     }
 
@@ -1315,7 +1315,7 @@ mod tests {
     #[test]
     fn a_lone_voxel_has_no_ambient_occlusion() {
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(5, 5, 5, DefaultVoxel::Rock);
+        chunk.set(5, 5, 5, DefaultVoxel::Stone);
         let mesh = generate_chunk_mesh(&chunk, 1);
         for (normal, plane) in [
             ([0.0, 1.0, 0.0], 6.0),
@@ -1346,7 +1346,7 @@ mod tests {
         for x in 0..CHUNK_SIZE {
             for y in 0..CHUNK_SIZE {
                 for z in 0..CHUNK_SIZE {
-                    chunk.set(x, y, z, DefaultVoxel::Rock);
+                    chunk.set(x, y, z, DefaultVoxel::Stone);
                 }
             }
         }
@@ -1367,7 +1367,7 @@ mod tests {
     #[test]
     fn single_voxel_produces_six_faces() {
         let mut chunk = Chunk::<DefaultVoxel>::new();
-        chunk.set(0, 0, 0, DefaultVoxel::Rock);
+        chunk.set(0, 0, 0, DefaultVoxel::Stone);
         let mesh = generate_chunk_mesh(&chunk, 1);
 
         assert_eq!(
@@ -1393,7 +1393,7 @@ mod tests {
             for y in 0..CHUNK_SIZE {
                 for z in 0..CHUNK_SIZE {
                     if (x + y + z) % 2 == 0 {
-                        chunk.set(x, y, z, DefaultVoxel::Rock);
+                        chunk.set(x, y, z, DefaultVoxel::Stone);
                     } else {
                         chunk.set(x, y, z, DefaultVoxel::IronOre);
                     }

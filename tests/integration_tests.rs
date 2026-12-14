@@ -16,7 +16,8 @@ use bevy::prelude::{
 
 use voxel_framework::chunk::persistence::{chunk_filename, save_chunk};
 use voxel_framework::chunk::{CHUNK_SIZE, Chunk};
-use voxel_framework::generator::asteroid::{AsteroidConfig, AsteroidGenerator};
+#[cfg(feature = "asteroid")]
+use voxel_framework::generator::asteroid::{AsteroidConfig, AsteroidGenerator, AsteroidVoxel};
 use voxel_framework::generator::{ChunkGenerator, GeneratorPlugin};
 use voxel_framework::interaction::{
     MiningConfig, MiningPlugin, MiningProgress, MiningState, VoxelBroken, tick_mining,
@@ -62,7 +63,8 @@ fn fill_chunk(voxel: DefaultVoxel) -> Chunk<DefaultVoxel> {
     chunk
 }
 
-fn solid_count(chunk: &Chunk<DefaultVoxel>) -> usize {
+#[cfg(feature = "asteroid")]
+fn solid_count<V: VoxelType>(chunk: &Chunk<V>) -> usize {
     (0..CHUNK_SIZE)
         .flat_map(|x| (0..CHUNK_SIZE).flat_map(move |y| (0..CHUNK_SIZE).map(move |z| (x, y, z))))
         .filter(|&(x, y, z)| chunk.is_solid_at(x, y, z))
@@ -130,13 +132,13 @@ impl ChunkGenerator<DefaultVoxel> for CountingGenerator {
 
 #[test]
 fn chunk_fill_and_read() {
-    let chunk = fill_chunk(DefaultVoxel::Rock);
+    let chunk = fill_chunk(DefaultVoxel::Stone);
     for x in 0..CHUNK_SIZE {
         for y in 0..CHUNK_SIZE {
             for z in 0..CHUNK_SIZE {
                 assert_eq!(
                     chunk.get(x, y, z),
-                    DefaultVoxel::Rock,
+                    DefaultVoxel::Stone,
                     "expected Rock at ({x}, {y}, {z})"
                 );
             }
@@ -146,7 +148,7 @@ fn chunk_fill_and_read() {
 
 #[test]
 fn chunk_is_fully_solid_after_fill() {
-    let chunk = fill_chunk(DefaultVoxel::Rock);
+    let chunk = fill_chunk(DefaultVoxel::Stone);
     assert!(
         chunk.is_fully_solid(),
         "fully filled chunk must report is_fully_solid"
@@ -180,7 +182,7 @@ fn empty_chunk_produces_no_geometry() {
 #[test]
 fn single_voxel_produces_6_faces() {
     let mut chunk = Chunk::<DefaultVoxel>::new();
-    chunk.set(0, 0, 0, DefaultVoxel::Rock);
+    chunk.set(0, 0, 0, DefaultVoxel::Stone);
     let mesh = generate_chunk_mesh(&chunk, 1);
 
     // 4 vertices per face × 6 faces = 24 vertices
@@ -201,7 +203,7 @@ fn single_voxel_produces_6_faces() {
 fn full_chunk_only_has_outer_faces() {
     // Greedy meshing merges the entire surface of a uniform solid chunk into
     // one quad per face direction — 6 quads total.
-    let chunk = fill_chunk(DefaultVoxel::Rock);
+    let chunk = fill_chunk(DefaultVoxel::Stone);
     let mesh = generate_chunk_mesh(&chunk, 1);
 
     assert_eq!(
@@ -226,7 +228,7 @@ fn lod_1_produces_coarser_mesh_than_lod_0() {
         for y in 0..CHUNK_SIZE {
             for z in 0..CHUNK_SIZE {
                 let voxel = if (x + y + z) % 2 == 0 {
-                    DefaultVoxel::Rock
+                    DefaultVoxel::Stone
                 } else {
                     DefaultVoxel::IronOre
                 };
@@ -249,15 +251,16 @@ fn lod_1_produces_coarser_mesh_than_lod_0() {
 
 // ── 3. Generator determinism ──────────────────────────────────────────────────
 
+#[cfg(feature = "asteroid")]
 #[test]
 fn asteroid_generator_is_deterministic() {
     let generator = AsteroidGenerator::new(AsteroidConfig::default());
     let coord = bevy::math::IVec3::new(0, 0, 0);
 
-    let mut chunk_a = Chunk::<DefaultVoxel>::new();
+    let mut chunk_a = Chunk::<AsteroidVoxel>::new();
     generator.generate(coord, &mut chunk_a);
 
-    let mut chunk_b = Chunk::<DefaultVoxel>::new();
+    let mut chunk_b = Chunk::<AsteroidVoxel>::new();
     generator.generate(coord, &mut chunk_b);
 
     for x in 0..CHUNK_SIZE {
@@ -273,6 +276,7 @@ fn asteroid_generator_is_deterministic() {
     }
 }
 
+#[cfg(feature = "asteroid")]
 #[test]
 fn asteroid_generator_different_coords_can_differ() {
     // The first asteroid is always at the origin, so chunks at different
@@ -281,10 +285,10 @@ fn asteroid_generator_different_coords_can_differ() {
     // far one should be all-air, which differs from the near one).
     let generator = AsteroidGenerator::new(AsteroidConfig::default());
 
-    let mut chunk_near = Chunk::<DefaultVoxel>::new();
+    let mut chunk_near = Chunk::<AsteroidVoxel>::new();
     generator.generate(bevy::math::IVec3::new(0, 0, 0), &mut chunk_near);
 
-    let mut chunk_far = Chunk::<DefaultVoxel>::new();
+    let mut chunk_far = Chunk::<AsteroidVoxel>::new();
     generator.generate(bevy::math::IVec3::new(1000, 1000, 1000), &mut chunk_far);
 
     let near_has_solid = solid_count(&chunk_near) > 0;
@@ -308,6 +312,7 @@ fn asteroid_generator_different_coords_can_differ() {
     );
 }
 
+#[cfg(feature = "asteroid")]
 #[test]
 fn asteroid_generator_produces_solid_voxels() {
     // The first asteroid is always centered at the world origin. A config with
@@ -320,7 +325,7 @@ fn asteroid_generator_produces_solid_voxels() {
     };
     let generator = AsteroidGenerator::new(config);
 
-    let mut chunk = Chunk::<DefaultVoxel>::new();
+    let mut chunk = Chunk::<AsteroidVoxel>::new();
     generator.generate(bevy::math::IVec3::new(0, 0, 0), &mut chunk);
 
     assert!(
@@ -495,7 +500,7 @@ fn generator_plugin_restores_persisted_chunk_instead_of_generating() {
     let save_dir = chunks_of(temp.path());
 
     let mut saved_chunk = Chunk::<DefaultVoxel>::new();
-    saved_chunk.set(0, 0, 0, DefaultVoxel::RareMineral);
+    saved_chunk.set(0, 0, 0, DefaultVoxel::Sand);
     let file = save_dir.join(chunk_filename(coord));
     save_chunk(&saved_chunk, &file).expect("save test chunk");
     // Keep only the voxel bytes, without the 5-byte header (`VXCH` and the
@@ -529,7 +534,7 @@ fn generator_plugin_restores_persisted_chunk_instead_of_generating() {
     );
     assert_eq!(
         loaded_voxel(&app, coord, (0, 0, 0)),
-        Some(DefaultVoxel::RareMineral)
+        Some(DefaultVoxel::Sand)
     );
     assert_eq!(
         app.world().resource::<ModifiedSeen>().0,
@@ -585,10 +590,10 @@ fn unreadable_persisted_chunk_falls_back_to_the_generator() {
 #[test]
 fn neighbor_mesh_culls_border_face_against_solid_adjacent_chunk() {
     let mut chunk = Chunk::<DefaultVoxel>::new();
-    chunk.set(CHUNK_SIZE - 1, 0, 0, DefaultVoxel::Rock);
+    chunk.set(CHUNK_SIZE - 1, 0, 0, DefaultVoxel::Stone);
 
     let mut right_neighbor = Chunk::<DefaultVoxel>::new();
-    right_neighbor.set(0, 0, 0, DefaultVoxel::Rock);
+    right_neighbor.set(0, 0, 0, DefaultVoxel::Stone);
 
     let mut neighbors = ChunkNeighbors::<DefaultVoxel>::default();
     // Current +X face sees the right neighbor's -X border.
@@ -697,7 +702,7 @@ fn chunk_lifecycle_generate_modify_autosave_and_reload_from_disk() {
         let (manager, mut chunks, mut modified) = state.get_mut(app.world_mut());
         assert!(voxel_framework::world::set_voxel_at(
             Vec3::new(5.5, 6.5, 7.5),
-            DefaultVoxel::RareMineral,
+            DefaultVoxel::Sand,
             &manager,
             &mut chunks,
             &mut modified,
@@ -720,7 +725,7 @@ fn chunk_lifecycle_generate_modify_autosave_and_reload_from_disk() {
     );
     assert_eq!(
         loaded_voxel(&app, coord, (5, 6, 7)),
-        Some(DefaultVoxel::RareMineral)
+        Some(DefaultVoxel::Sand)
     );
     assert_eq!(
         loaded_voxel(&app, coord, (0, 0, 0)),
@@ -744,8 +749,8 @@ mod load_pacing_probe {
     use voxel_framework::generator::{GeneratorPlugin, GeneratorResource};
     use voxel_framework::mesh::{ChunkMeshBudget, MeshPlugin, PendingChunkMeshes};
     use voxel_framework::render::material::ChunkMaterialHandle;
-    use voxel_framework::voxel::{DefaultTerrainVoxel, DefaultVoxel, VoxelType};
-    use voxel_framework::world::{ChunkManager, OcclusionPlugin, WorldConfig, WorldPlugin};
+    use voxel_framework::voxel::{DefaultVoxel, VoxelType};
+    use voxel_framework::world::{ChunkManager, OcclusionPlugin, WorldPlugin};
 
     #[derive(Clone, Copy, Debug)]
     struct Variant {
@@ -882,16 +887,20 @@ mod load_pacing_probe {
                 "terrain",
                 160.0,
                 variant,
-                GeneratorResource::<DefaultTerrainVoxel> {
+                GeneratorResource::<DefaultVoxel> {
                     generator: Arc::new(TerrainGenerator::new(TerrainConfig::default())),
                 },
             );
+            #[cfg(feature = "asteroid")]
             probe(
                 "asteroids",
                 160.0,
                 variant,
-                GeneratorResource::<DefaultVoxel> {
-                    generator: Arc::new(WorldConfig::default().build_asteroid_generator()),
+                GeneratorResource::<voxel_framework::generator::asteroid::AsteroidVoxel> {
+                    generator: Arc::new(
+                        voxel_framework::generator::asteroid::AsteroidConfigToml::default()
+                            .build_generator(),
+                    ),
                 },
             );
         }

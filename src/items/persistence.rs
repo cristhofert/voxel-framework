@@ -1144,6 +1144,7 @@ pub fn load_player_inventory<I: ItemType>(
 mod tests {
     use super::*;
     use crate::items::DefaultItem;
+    use crate::test_support::SharedByteItem;
 
     fn inventory_of<I: ItemType>(slots: Vec<Option<InventorySlot<I>>>) -> Inventory<I> {
         let mut inventory = Inventory::new(slots.len());
@@ -1160,7 +1161,7 @@ mod tests {
             }),
             None,
             Some(InventorySlot {
-                item: DefaultItem::Crystal,
+                item: DefaultItem::Coal,
                 count: 3,
             }),
             Some(InventorySlot {
@@ -1266,15 +1267,15 @@ mod tests {
         }
     }
 
-    fn aliased_inventory(count: u32) -> Inventory<DefaultItem> {
+    fn aliased_inventory(count: u32) -> Inventory<SharedByteItem> {
         inventory_of(vec![
             Some(InventorySlot {
-                item: DefaultItem::IronOre,
+                item: SharedByteItem::Ore,
                 count,
             }),
             None,
             Some(InventorySlot {
-                item: DefaultItem::IronOreItem,
+                item: SharedByteItem::OreAlias,
                 count: 1,
             }),
         ])
@@ -1285,18 +1286,18 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("inventory.json");
         let inventory = aliased_inventory(u32::MAX - 1);
-        assert_ne!(DefaultItem::IronOre, DefaultItem::IronOreItem);
+        assert_ne!(SharedByteItem::Ore, SharedByteItem::OreAlias);
         assert_eq!(
-            DefaultItem::IronOre.to_byte(),
-            DefaultItem::IronOreItem.to_byte()
+            SharedByteItem::Ore.to_byte(),
+            SharedByteItem::OreAlias.to_byte()
         );
         assert!(inventory.validate_integrity().is_ok());
         save_inventory(&inventory, path.to_str().unwrap()).unwrap();
-        let loaded = load_inventory::<DefaultItem>(path.to_str().unwrap()).unwrap();
+        let loaded = load_inventory::<SharedByteItem>(path.to_str().unwrap()).unwrap();
         let mut expected = inventory;
-        expected.slots_mut_for_test()[2].as_mut().unwrap().item = DefaultItem::IronOre;
+        expected.slots_mut_for_test()[2].as_mut().unwrap().item = SharedByteItem::Ore;
         assert_layout(&loaded, &expected);
-        assert_eq!(loaded.count_of(DefaultItem::IronOre), u32::MAX);
+        assert_eq!(loaded.count_of(SharedByteItem::Ore), u32::MAX);
         assert_eq!(entries(directory.path()), vec![path]);
     }
 
@@ -1952,7 +1953,7 @@ mod player_inventory_tests {
             .set_hotbar_slot(4, Some(stack(DefaultItem::IronPickaxe, 1)))
             .unwrap();
         inventory
-            .set_equipment(Some(stack(DefaultItem::Crystal, 2)))
+            .set_equipment(Some(stack(DefaultItem::Snowball, 2)))
             .unwrap();
         save_player_inventory(&inventory, path.to_str().unwrap()).unwrap();
 
@@ -1995,10 +1996,10 @@ mod player_inventory_tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("old.json");
         let items = [
-            DefaultItem::RockFragment,
+            DefaultItem::Cobblestone,
             DefaultItem::IronOre,
-            DefaultItem::Crystal,
-            DefaultItem::RareMineral,
+            DefaultItem::Log,
+            DefaultItem::IronIngot,
             DefaultItem::Dirt,
             DefaultItem::Sand,
             DefaultItem::Wood,

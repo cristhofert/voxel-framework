@@ -11,10 +11,13 @@
 //!
 //! ## The `DefaultVoxel` palette
 //!
-//! [`DefaultVoxel`] is the built-in five-material palette used by the reference
-//! implementation and all bundled generators. It is the `V` parameter used by
-//! [`crate::VoxelCorePlugin`] and [`crate::VoxelPlugin`]. You can swap it for a
-//! custom type wherever the framework is generic over `V: VoxelType`.
+//! [`DefaultVoxel`] is the built-in palette of a neutral block world (grass,
+//! dirt, stone, sand, wood, ores, …). It is the default `V` parameter of
+//! [`crate::VoxelCorePlugin`] and [`crate::VoxelPlugin`] and the palette of
+//! [`crate::generator::terrain::TerrainGenerator`]. You can swap it for a
+//! custom type wherever the framework is generic over `V: VoxelType`. The
+//! asteroid generator has its own palette, `AsteroidVoxel`, behind the
+//! `asteroid` feature.
 //!
 //! ## Serialization contract
 //!
@@ -101,7 +104,7 @@ impl TerrainMaterialId {
 ///
 /// # See also
 ///
-/// - [`DefaultVoxel`] — built-in five-material implementation.
+/// - [`DefaultVoxel`] — the built-in implementation.
 /// - [`VoxelPalette`] — runtime RGBA overrides keyed by `VoxelType`.
 ///
 /// [`air`]: VoxelType::air
@@ -284,138 +287,15 @@ impl Default for MovementModifier {
     }
 }
 
-/// The built-in five-material voxel palette used by all bundled systems.
+/// The built-in voxel palette of a neutral block world.
 ///
-/// `DefaultVoxel` is the concrete `VoxelType` implementation that the bundled
-/// plugins and generators operate on. It covers the five materials defined in
-/// the framework's reference specification and is ready to use without any
-/// additional configuration.
-///
-/// When you want a custom material set, implement [`VoxelType`] on your own
-/// enum and substitute it wherever the framework is generic over `V: VoxelType`.
-///
-/// # Byte mapping (persistence contract)
-///
-/// | Variant | `to_byte` |
-/// |---------|-----------|
-/// | `Air` | `0` |
-/// | `Rock` | `1` |
-/// | `IronOre` | `2` |
-/// | `SiliconCrystal` | `3` |
-/// | `RareMineral` | `4` |
-///
-/// Do not change these values; doing so breaks any saved chunk data.
-///
-/// # See also
-///
-/// - [`VoxelType`] — the trait this enum implements.
-/// - [`VoxelPalette`] — runtime RGBA overrides for individual variants.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum DefaultVoxel {
-    /// Empty space — not solid, produces no geometry.
-    ///
-    /// All voxels in a freshly allocated [`crate::chunk::Chunk`] start as
-    /// `Air`. Serializes to byte `0`.
-    #[default]
-    Air,
-    /// Common bulk rock — warm grey-brown (`#5966648`).
-    ///
-    /// The most abundant material in asteroid and terrain generators.
-    /// sRGB RGBA: `[0.35, 0.30, 0.28, 1.0]`.
-    Rock,
-    /// Iron ore deposit — rusty orange.
-    ///
-    /// Appears as scattered veins inside rock masses.
-    /// sRGB RGBA: `[0.55, 0.35, 0.20, 1.0]`.
-    IronOre,
-    /// Silicon crystal vein — cool blue-violet.
-    ///
-    /// Typically rarer than iron ore; used as a crafting input.
-    /// sRGB RGBA: `[0.40, 0.50, 0.80, 1.0]`.
-    SiliconCrystal,
-    /// Rare mineral node — vivid teal-green.
-    ///
-    /// The rarest material; intended for high-value resource mechanics.
-    /// sRGB RGBA: `[0.20, 0.85, 0.60, 1.0]`.
-    RareMineral,
-}
-
-impl VoxelType for DefaultVoxel {
-    #[inline]
-    fn name(&self) -> &'static str {
-        match self {
-            DefaultVoxel::Air => "Air",
-            DefaultVoxel::Rock => "Rock",
-            DefaultVoxel::IronOre => "Iron Ore",
-            DefaultVoxel::SiliconCrystal => "Silicon Crystal",
-            DefaultVoxel::RareMineral => "Rare Mineral",
-        }
-    }
-
-    #[inline]
-    fn is_solid(&self) -> bool {
-        !matches!(self, DefaultVoxel::Air)
-    }
-
-    #[inline]
-    fn color(&self) -> [f32; 4] {
-        match self {
-            DefaultVoxel::Air => [0.0, 0.0, 0.0, 0.0],
-            DefaultVoxel::Rock => [0.35, 0.30, 0.28, 1.0],
-            DefaultVoxel::IronOre => [0.55, 0.35, 0.20, 1.0],
-            DefaultVoxel::SiliconCrystal => [0.40, 0.50, 0.80, 1.0],
-            DefaultVoxel::RareMineral => [0.20, 0.85, 0.60, 1.0],
-        }
-    }
-
-    #[inline]
-    fn to_byte(&self) -> u8 {
-        match self {
-            DefaultVoxel::Air => 0,
-            DefaultVoxel::Rock => 1,
-            DefaultVoxel::IronOre => 2,
-            DefaultVoxel::SiliconCrystal => 3,
-            DefaultVoxel::RareMineral => 4,
-        }
-    }
-
-    #[inline]
-    fn from_byte(byte: u8) -> Self {
-        match byte {
-            0 => DefaultVoxel::Air,
-            1 => DefaultVoxel::Rock,
-            2 => DefaultVoxel::IronOre,
-            3 => DefaultVoxel::SiliconCrystal,
-            4 => DefaultVoxel::RareMineral,
-            _ => DefaultVoxel::Air,
-        }
-    }
-
-    /// Returns the texture array layer index for this voxel.
-    ///
-    /// Layers align with the loading order in `basic_world`:
-    /// - `0` = Air placeholder (grey)
-    /// - `1` = Rock (stone.png)
-    /// - `2` = IronOre (iron_ore.png)
-    /// - `3` = SiliconCrystal (crystal.png)
-    /// - `4` = RareMineral (rare_ore.png)
-    #[inline]
-    fn texture_layer(&self, _face_index: usize) -> u32 {
-        match self {
-            DefaultVoxel::Air => 0,
-            DefaultVoxel::Rock => 1,
-            DefaultVoxel::IronOre => 2,
-            DefaultVoxel::SiliconCrystal => 3,
-            DefaultVoxel::RareMineral => 4,
-        }
-    }
-}
-
-/// Built-in terrain voxel palette for grounded block worlds (grass, dirt, stone, water).
-///
-/// `DefaultTerrainVoxel` is a ten-material palette tuned for procedural
-/// heightmap terrain. Use it with [`crate::generator::terrain::TerrainGenerator`]
-/// and [`crate::VoxelPlugin::<DefaultTerrainVoxel>::new()`].
+/// `DefaultVoxel` is the default `V` of [`crate::VoxelCorePlugin`] and
+/// [`crate::VoxelPlugin`] and the palette of
+/// [`crate::generator::terrain::TerrainGenerator`]. Before 0.15 this type was
+/// named `DefaultTerrainVoxel`, and `DefaultVoxel` was the five-material
+/// asteroid palette, now `AsteroidVoxel` behind the `asteroid` feature: a
+/// world saved with the old `DefaultVoxel` must be loaded with
+/// `AsteroidVoxel`.
 ///
 /// # Byte mapping (persistence contract)
 ///
@@ -440,7 +320,7 @@ impl VoxelType for DefaultVoxel {
 ///
 /// Do not change these values; doing so breaks any saved chunk data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum DefaultTerrainVoxel {
+pub enum DefaultVoxel {
     /// Empty space — not solid, produces no geometry.
     #[default]
     Air,
@@ -507,132 +387,132 @@ pub enum DefaultTerrainVoxel {
     Brick,
 }
 
-impl VoxelType for DefaultTerrainVoxel {
+impl VoxelType for DefaultVoxel {
     #[inline]
     fn name(&self) -> &'static str {
         match self {
-            DefaultTerrainVoxel::Air => "Air",
-            DefaultTerrainVoxel::Grass => "Grass",
-            DefaultTerrainVoxel::Dirt => "Dirt",
-            DefaultTerrainVoxel::Stone => "Stone",
-            DefaultTerrainVoxel::Sand => "Sand",
-            DefaultTerrainVoxel::Wood => "Wood",
-            DefaultTerrainVoxel::Leaves => "Leaves",
-            DefaultTerrainVoxel::Gravel => "Gravel",
-            DefaultTerrainVoxel::Snow => "Snow",
-            DefaultTerrainVoxel::Water => "Water",
-            DefaultTerrainVoxel::CoalOre => "Coal Ore",
-            DefaultTerrainVoxel::IronOre => "Iron Ore",
-            DefaultTerrainVoxel::Cobblestone => "Cobblestone",
-            DefaultTerrainVoxel::Sandstone => "Sandstone",
-            DefaultTerrainVoxel::Planks => "Planks",
-            DefaultTerrainVoxel::Brick => "Brick",
+            DefaultVoxel::Air => "Air",
+            DefaultVoxel::Grass => "Grass",
+            DefaultVoxel::Dirt => "Dirt",
+            DefaultVoxel::Stone => "Stone",
+            DefaultVoxel::Sand => "Sand",
+            DefaultVoxel::Wood => "Wood",
+            DefaultVoxel::Leaves => "Leaves",
+            DefaultVoxel::Gravel => "Gravel",
+            DefaultVoxel::Snow => "Snow",
+            DefaultVoxel::Water => "Water",
+            DefaultVoxel::CoalOre => "Coal Ore",
+            DefaultVoxel::IronOre => "Iron Ore",
+            DefaultVoxel::Cobblestone => "Cobblestone",
+            DefaultVoxel::Sandstone => "Sandstone",
+            DefaultVoxel::Planks => "Planks",
+            DefaultVoxel::Brick => "Brick",
         }
     }
 
     #[inline]
     fn is_solid(&self) -> bool {
-        !matches!(self, DefaultTerrainVoxel::Air | DefaultTerrainVoxel::Water)
+        !matches!(self, DefaultVoxel::Air | DefaultVoxel::Water)
     }
 
     #[inline]
     fn color(&self) -> [f32; 4] {
         match self {
-            DefaultTerrainVoxel::Air => [0.0, 0.0, 0.0, 0.0],
-            DefaultTerrainVoxel::Grass => [0.30, 0.60, 0.20, 1.0],
-            DefaultTerrainVoxel::Dirt => [0.50, 0.35, 0.20, 1.0],
-            DefaultTerrainVoxel::Stone => [0.50, 0.50, 0.50, 1.0],
-            DefaultTerrainVoxel::Sand => [0.85, 0.80, 0.50, 1.0],
-            DefaultTerrainVoxel::Wood => [0.45, 0.30, 0.18, 1.0],
-            DefaultTerrainVoxel::Leaves => [0.20, 0.55, 0.15, 1.0],
-            DefaultTerrainVoxel::Gravel => [0.55, 0.52, 0.50, 1.0],
-            DefaultTerrainVoxel::Snow => [0.92, 0.95, 0.98, 1.0],
-            DefaultTerrainVoxel::Water => [0.15, 0.40, 0.75, 0.7],
-            DefaultTerrainVoxel::CoalOre => [0.30, 0.30, 0.30, 1.0],
-            DefaultTerrainVoxel::IronOre => [0.60, 0.45, 0.35, 1.0],
-            DefaultTerrainVoxel::Cobblestone => [0.40, 0.40, 0.40, 1.0],
-            DefaultTerrainVoxel::Sandstone => [0.80, 0.72, 0.45, 1.0],
-            DefaultTerrainVoxel::Planks => [0.65, 0.48, 0.28, 1.0],
-            DefaultTerrainVoxel::Brick => [0.65, 0.28, 0.20, 1.0],
+            DefaultVoxel::Air => [0.0, 0.0, 0.0, 0.0],
+            DefaultVoxel::Grass => [0.30, 0.60, 0.20, 1.0],
+            DefaultVoxel::Dirt => [0.50, 0.35, 0.20, 1.0],
+            DefaultVoxel::Stone => [0.50, 0.50, 0.50, 1.0],
+            DefaultVoxel::Sand => [0.85, 0.80, 0.50, 1.0],
+            DefaultVoxel::Wood => [0.45, 0.30, 0.18, 1.0],
+            DefaultVoxel::Leaves => [0.20, 0.55, 0.15, 1.0],
+            DefaultVoxel::Gravel => [0.55, 0.52, 0.50, 1.0],
+            DefaultVoxel::Snow => [0.92, 0.95, 0.98, 1.0],
+            DefaultVoxel::Water => [0.15, 0.40, 0.75, 0.7],
+            DefaultVoxel::CoalOre => [0.30, 0.30, 0.30, 1.0],
+            DefaultVoxel::IronOre => [0.60, 0.45, 0.35, 1.0],
+            DefaultVoxel::Cobblestone => [0.40, 0.40, 0.40, 1.0],
+            DefaultVoxel::Sandstone => [0.80, 0.72, 0.45, 1.0],
+            DefaultVoxel::Planks => [0.65, 0.48, 0.28, 1.0],
+            DefaultVoxel::Brick => [0.65, 0.28, 0.20, 1.0],
         }
     }
 
     #[inline]
     fn to_byte(&self) -> u8 {
         match self {
-            DefaultTerrainVoxel::Air => 0,
-            DefaultTerrainVoxel::Grass => 1,
-            DefaultTerrainVoxel::Dirt => 2,
-            DefaultTerrainVoxel::Stone => 3,
-            DefaultTerrainVoxel::Sand => 4,
-            DefaultTerrainVoxel::Wood => 5,
-            DefaultTerrainVoxel::Leaves => 6,
-            DefaultTerrainVoxel::Gravel => 7,
-            DefaultTerrainVoxel::Snow => 8,
-            DefaultTerrainVoxel::Water => 9,
-            DefaultTerrainVoxel::CoalOre => 10,
-            DefaultTerrainVoxel::IronOre => 11,
-            DefaultTerrainVoxel::Cobblestone => 12,
-            DefaultTerrainVoxel::Sandstone => 13,
-            DefaultTerrainVoxel::Planks => 14,
-            DefaultTerrainVoxel::Brick => 15,
+            DefaultVoxel::Air => 0,
+            DefaultVoxel::Grass => 1,
+            DefaultVoxel::Dirt => 2,
+            DefaultVoxel::Stone => 3,
+            DefaultVoxel::Sand => 4,
+            DefaultVoxel::Wood => 5,
+            DefaultVoxel::Leaves => 6,
+            DefaultVoxel::Gravel => 7,
+            DefaultVoxel::Snow => 8,
+            DefaultVoxel::Water => 9,
+            DefaultVoxel::CoalOre => 10,
+            DefaultVoxel::IronOre => 11,
+            DefaultVoxel::Cobblestone => 12,
+            DefaultVoxel::Sandstone => 13,
+            DefaultVoxel::Planks => 14,
+            DefaultVoxel::Brick => 15,
         }
     }
 
     #[inline]
     fn from_byte(byte: u8) -> Self {
         match byte {
-            1 => DefaultTerrainVoxel::Grass,
-            2 => DefaultTerrainVoxel::Dirt,
-            3 => DefaultTerrainVoxel::Stone,
-            4 => DefaultTerrainVoxel::Sand,
-            5 => DefaultTerrainVoxel::Wood,
-            6 => DefaultTerrainVoxel::Leaves,
-            7 => DefaultTerrainVoxel::Gravel,
-            8 => DefaultTerrainVoxel::Snow,
-            9 => DefaultTerrainVoxel::Water,
-            10 => DefaultTerrainVoxel::CoalOre,
-            11 => DefaultTerrainVoxel::IronOre,
-            12 => DefaultTerrainVoxel::Cobblestone,
-            13 => DefaultTerrainVoxel::Sandstone,
-            14 => DefaultTerrainVoxel::Planks,
-            15 => DefaultTerrainVoxel::Brick,
-            _ => DefaultTerrainVoxel::Air,
+            1 => DefaultVoxel::Grass,
+            2 => DefaultVoxel::Dirt,
+            3 => DefaultVoxel::Stone,
+            4 => DefaultVoxel::Sand,
+            5 => DefaultVoxel::Wood,
+            6 => DefaultVoxel::Leaves,
+            7 => DefaultVoxel::Gravel,
+            8 => DefaultVoxel::Snow,
+            9 => DefaultVoxel::Water,
+            10 => DefaultVoxel::CoalOre,
+            11 => DefaultVoxel::IronOre,
+            12 => DefaultVoxel::Cobblestone,
+            13 => DefaultVoxel::Sandstone,
+            14 => DefaultVoxel::Planks,
+            15 => DefaultVoxel::Brick,
+            _ => DefaultVoxel::Air,
         }
     }
 
     #[inline]
     fn texture_layer(&self, _face_index: usize) -> u32 {
         match self {
-            DefaultTerrainVoxel::Air => 0,
-            DefaultTerrainVoxel::Grass => 1,
-            DefaultTerrainVoxel::Dirt => 2,
-            DefaultTerrainVoxel::Stone => 3,
-            DefaultTerrainVoxel::Sand => 4,
-            DefaultTerrainVoxel::Wood => 5,
-            DefaultTerrainVoxel::Leaves => 6,
-            DefaultTerrainVoxel::Gravel => 7,
-            DefaultTerrainVoxel::Snow => 8,
-            DefaultTerrainVoxel::Water => 9,
-            DefaultTerrainVoxel::CoalOre => 10,
-            DefaultTerrainVoxel::IronOre => 11,
-            DefaultTerrainVoxel::Cobblestone => 12,
-            DefaultTerrainVoxel::Sandstone => 13,
-            DefaultTerrainVoxel::Planks => 14,
-            DefaultTerrainVoxel::Brick => 15,
+            DefaultVoxel::Air => 0,
+            DefaultVoxel::Grass => 1,
+            DefaultVoxel::Dirt => 2,
+            DefaultVoxel::Stone => 3,
+            DefaultVoxel::Sand => 4,
+            DefaultVoxel::Wood => 5,
+            DefaultVoxel::Leaves => 6,
+            DefaultVoxel::Gravel => 7,
+            DefaultVoxel::Snow => 8,
+            DefaultVoxel::Water => 9,
+            DefaultVoxel::CoalOre => 10,
+            DefaultVoxel::IronOre => 11,
+            DefaultVoxel::Cobblestone => 12,
+            DefaultVoxel::Sandstone => 13,
+            DefaultVoxel::Planks => 14,
+            DefaultVoxel::Brick => 15,
         }
     }
 
     #[inline]
     fn movement_modifier(&self) -> MovementModifier {
         match self {
-            DefaultTerrainVoxel::Water => MovementModifier {
+            DefaultVoxel::Water => MovementModifier {
                 speed_mult: 0.4,
                 jump_mult: 0.5,
                 gravity_mult: 1.0,
                 friction_mult: 1.0,
             },
-            DefaultTerrainVoxel::Snow => MovementModifier {
+            DefaultVoxel::Snow => MovementModifier {
                 speed_mult: 0.7,
                 ..MovementModifier::default()
             },
@@ -667,13 +547,13 @@ impl VoxelType for DefaultTerrainVoxel {
 /// use voxel_framework::voxel::{DefaultVoxel, VoxelPalette};
 ///
 /// let mut colors = HashMap::new();
-/// // Override Rock to a brighter shade for testing.
-/// colors.insert(DefaultVoxel::Rock, [0.6, 0.6, 0.6, 1.0]);
+/// // Override Stone to a brighter shade for testing.
+/// colors.insert(DefaultVoxel::Stone, [0.6, 0.6, 0.6, 1.0]);
 /// let palette = VoxelPalette::new(colors);
 ///
 /// // Unknown voxels fall back to their own color() impl.
 /// let iron_color = palette.color_of(&DefaultVoxel::IronOre);
-/// assert_eq!(iron_color, [0.55, 0.35, 0.20, 1.0]);
+/// assert_eq!(iron_color, [0.60, 0.45, 0.35, 1.0]);
 /// ```
 ///
 /// # See also
@@ -713,6 +593,41 @@ impl<V: VoxelType> Default for VoxelPalette<V> {
     fn default() -> Self {
         Self {
             colors: HashMap::new(),
+        }
+    }
+}
+
+/// The name of [`DefaultVoxel`] before 0.15.
+#[deprecated(since = "0.15.0", note = "renamed to `DefaultVoxel`")]
+pub type DefaultTerrainVoxel = DefaultVoxel;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_default_palette_is_the_neutral_block_palette() {
+        let expected = [
+            DefaultVoxel::Air,
+            DefaultVoxel::Grass,
+            DefaultVoxel::Dirt,
+            DefaultVoxel::Stone,
+            DefaultVoxel::Sand,
+            DefaultVoxel::Wood,
+            DefaultVoxel::Leaves,
+            DefaultVoxel::Gravel,
+            DefaultVoxel::Snow,
+            DefaultVoxel::Water,
+            DefaultVoxel::CoalOre,
+            DefaultVoxel::IronOre,
+            DefaultVoxel::Cobblestone,
+            DefaultVoxel::Sandstone,
+            DefaultVoxel::Planks,
+            DefaultVoxel::Brick,
+        ];
+        for (byte, voxel) in expected.into_iter().enumerate() {
+            assert_eq!(DefaultVoxel::from_byte(byte as u8), voxel, "byte {byte}");
+            assert_eq!(voxel.to_byte(), byte as u8);
         }
     }
 }

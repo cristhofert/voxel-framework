@@ -19,9 +19,9 @@ fn main() {
 
 fn spawn_batch(commands: &mut Commands) {
     for (index, item) in [
-        DefaultItem::RockFragment,
-        DefaultItem::Crystal,
-        DefaultItem::RareMineral,
+        DefaultItem::Cobblestone,
+        DefaultItem::Coal,
+        DefaultItem::IronIngot,
     ]
     .into_iter()
     .enumerate()

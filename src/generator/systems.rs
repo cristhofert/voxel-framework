@@ -235,7 +235,7 @@ mod tests {
 
     fn save_marker(root: &std::path::Path, coord: IVec3) {
         let mut chunk = Chunk::<V>::new();
-        chunk.set(1, 2, 3, DefaultVoxel::RareMineral);
+        chunk.set(1, 2, 3, DefaultVoxel::Sand);
         save_chunk(&chunk, chunks_of(root).join(chunk_filename(coord))).unwrap();
     }
 
@@ -282,7 +282,7 @@ mod tests {
 
         let entity = wait_loaded(&mut world, coord);
         let chunk = world.get::<Chunk<V>>(entity).unwrap();
-        assert_eq!(chunk.get(1, 2, 3), DefaultVoxel::RareMineral);
+        assert_eq!(chunk.get(1, 2, 3), DefaultVoxel::Sand);
         assert!(!chunk.is_dirty());
         assert_eq!(calls.load(Ordering::SeqCst), 0, "the saved chunk wins");
     }
@@ -361,7 +361,7 @@ mod tests {
             .get_entity(coord)
             .expect("loaded in the same run");
         let chunk = world.get::<Chunk<V>>(entity).unwrap();
-        assert_eq!(chunk.get(1, 2, 3), DefaultVoxel::RareMineral);
+        assert_eq!(chunk.get(1, 2, 3), DefaultVoxel::Sand);
         assert!(!chunk.is_dirty());
         assert_eq!(task_count(&mut world), 0);
     }

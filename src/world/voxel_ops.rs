@@ -36,7 +36,7 @@
 //! }
 //!
 //! // Write
-//! let written = set_voxel_at(pos, DefaultVoxel::Rock, manager, mut_chunks, modified);
+//! let written = set_voxel_at(pos, DefaultVoxel::Stone, manager, mut_chunks, modified);
 //! assert!(written, "chunk must be loaded for the write to succeed");
 //! # }
 //! ```
@@ -129,7 +129,7 @@ pub fn get_voxel_at<V: VoxelType>(
 /// #     mut modified: &mut MessageWriter<ChunkModified>,
 /// # ) {
 /// let pos = Vec3::new(8.0, 64.0, 4.0);
-/// let ok = set_voxel_at(pos, DefaultVoxel::Rock, manager, &mut chunks, &mut modified);
+/// let ok = set_voxel_at(pos, DefaultVoxel::Stone, manager, &mut chunks, &mut modified);
 /// if !ok { warn!("chunk at {pos} is not loaded"); }
 /// # }
 /// ```
@@ -243,7 +243,7 @@ mod tests {
         assert!(set(
             &mut world,
             Vec3::new(-0.5, 0.5, 0.5),
-            DefaultVoxel::Rock
+            DefaultVoxel::Stone
         ));
         assert!(set(
             &mut world,
@@ -253,7 +253,7 @@ mod tests {
 
         assert_eq!(
             get(&mut world, Vec3::new(-0.5, 0.5, 0.5)),
-            Some(DefaultVoxel::Rock)
+            Some(DefaultVoxel::Stone)
         );
         assert_eq!(
             get(&mut world, Vec3::new(0.5, 0.5, 0.5)),
@@ -277,7 +277,7 @@ mod tests {
         assert!(set(
             &mut world,
             Vec3::new(0.5, 8.5, 8.5),
-            DefaultVoxel::Rock
+            DefaultVoxel::Stone
         ));
         assert_eq!(
             modified(&world),
@@ -301,13 +301,13 @@ mod tests {
         assert!(set(
             &mut world,
             Vec3::new(-0.5, 0.5, 0.5),
-            DefaultVoxel::Rock
+            DefaultVoxel::Stone
         ));
 
         let manager = world.resource::<ChunkManager>();
         let entity = manager.get_entity(IVec3::new(-1, 0, 0)).unwrap();
         let chunk = world.entity(entity).get::<Chunk<DefaultVoxel>>().unwrap();
-        assert_eq!(chunk.get(CHUNK_SIZE - 1, 0, 0), DefaultVoxel::Rock);
+        assert_eq!(chunk.get(CHUNK_SIZE - 1, 0, 0), DefaultVoxel::Stone);
     }
 
     #[test]
@@ -316,11 +316,11 @@ mod tests {
         assert!(set(
             &mut world,
             Vec3::new(-1e-7, 0.5, 0.5),
-            DefaultVoxel::Rock
+            DefaultVoxel::Stone
         ));
         assert_eq!(
             get(&mut world, Vec3::new(-0.5, 0.5, 0.5)),
-            Some(DefaultVoxel::Rock)
+            Some(DefaultVoxel::Stone)
         );
     }
 
@@ -330,7 +330,7 @@ mod tests {
         let far = Vec3::new(100.0, 0.5, 0.5);
 
         assert_eq!(get(&mut world, far), None);
-        assert!(!set(&mut world, far, DefaultVoxel::Rock));
+        assert!(!set(&mut world, far, DefaultVoxel::Stone));
         assert!(modified(&world).is_empty());
     }
 

@@ -112,6 +112,7 @@ fn prelude_keeps_the_game_facing_api() {
 fn removed_names_stay_reachable() {
     use voxel_framework::chunk::persistence::{chunk_filename, load_chunk, save_chunk};
     use voxel_framework::generator::ChunkTask;
+    #[cfg(feature = "asteroid")]
     use voxel_framework::generator::asteroid::DEFAULT_MINERAL_NOISE_FREQUENCY;
     #[cfg(feature = "items")]
     use voxel_framework::interaction::placement_input_system;

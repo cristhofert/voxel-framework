@@ -13,7 +13,7 @@ Protocol:
 
 Start the example with outlines on and the endpoint open, then run this:
 
-    cargo run --example basic_world --features automation -- \\
+    cargo run --example basic_world --features asteroid,automation -- \\
         --outlines --automation-remote 15702
     python3 examples/automation/button_outlines.py
 

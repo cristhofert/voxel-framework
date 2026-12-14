@@ -47,7 +47,8 @@ rules.
   Bevy `World`. **Holds** (generators are `Send + Sync`;
   `scripts/check-determinism.sh` runs in CI). Where the seed comes from is
   not unified: `WorldConfig::seed` and each generator's own configuration
-  (for example the asteroid generator's `seed`) are separate today.
+  (for example the `seed` of the asteroid generator's `[asteroids]` section)
+  are separate today.
 - Every voxel edit goes through one API that marks the chunk dirty, records
   the edit for persistence and notifies meshing. **Holds**: `VoxelEdits` /
   `edit_voxel` / `edit_voxels`, used by mining, placement and
@@ -59,8 +60,8 @@ rules.
 ## 3. Player
 
 - The default player walks on the ground with gravity and jump, first
-  person. Free flight is an opt-in mode. **Pending (#177)**: the default is
-  free flight (`PlayerMode::FreeFlightSixDof`) today.
+  person. Free flight is an opt-in mode. **Holds**
+  (`PlayerMode::Grounded` is the default).
 - Every death is one respawn: full health, at the spawn point, at rest, in
   the frame of the death. The game decides what causes damage and death.
   **Holds.**
@@ -145,7 +146,9 @@ the drops of a broken voxel and the voxel an item places. **Holds.**
 - Built-in screens are styled through resources the game inserts (themes,
   fonts, layouts); each defaults to the built-in look. **Holds.**
 - The default palette, sky and player mode are neutral, and the asteroid
-  generator is optional. **Pending (#177).**
+  generator is optional. **Holds** (`DefaultVoxel` is a neutral block
+  palette, the default sky a plain daytime color, and the asteroid generator
+  is behind the `asteroid` feature).
 
 ## 10. Plugin rules
 

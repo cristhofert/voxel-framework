@@ -3068,7 +3068,7 @@ mod gameplay_input_tests {
         MiningConfig, MiningInputPlugin, MiningPlugin, PlacementInputPlugin, PlacementPlugin,
     };
     use crate::items::{DefaultItem, HotbarPlugin, HotbarState};
-    use crate::voxel::DefaultTerrainVoxel as V;
+    use crate::voxel::DefaultVoxel as V;
     use crate::world::{ChunkModified, GameplayInputSystems};
     use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
     use bevy::state::app::StatesPlugin;

@@ -111,7 +111,7 @@ fn chunks_inserted_by_the_test_stay_when_generation_is_off() {
     app.add_plugins(HeadlessPlugins::without_generation());
     game(&mut app, dir.path(), Arc::new(AtomicUsize::new(0)));
     let mut chunk = Chunk::<DefaultVoxel>::new();
-    chunk.set(0, 0, 0, DefaultVoxel::Rock);
+    chunk.set(0, 0, 0, DefaultVoxel::Stone);
     let entity = app.world_mut().spawn(chunk).id();
     app.world_mut()
         .resource_mut::<ChunkManager>()
@@ -122,7 +122,7 @@ fn chunks_inserted_by_the_test_stay_when_generation_is_off() {
     }
 
     let chunk = app.world().get::<Chunk<DefaultVoxel>>(entity).unwrap();
-    assert_eq!(chunk.get(0, 0, 0), DefaultVoxel::Rock);
+    assert_eq!(chunk.get(0, 0, 0), DefaultVoxel::Stone);
 }
 
 /// A key press as the window would report it: `InputPlugin` turns it into

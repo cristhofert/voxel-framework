@@ -4,8 +4,11 @@
 //!
 //! [`WorldConfig`] is a Bevy [`Resource`] that centralises every
 //! data-driven parameter the engine needs at startup: the world name and
-//! seed, the spawn position, the streaming distances and the asteroid
-//! generation settings.
+//! seed, the spawn position and the streaming distances.
+//!
+//! A generator with settings of its own reads its own section of the same
+//! file: the asteroid generator (feature `asteroid`) reads `[asteroids]`
+//! through `AsteroidConfigToml`.
 //!
 //! Lighting and the sky are not part of it: they are configured through
 //! [`crate::lighting::SceneLightingConfig`] and [`crate::skybox::SkyboxConfig`].
@@ -34,49 +37,10 @@
 
 use bevy::prelude::*;
 
-use crate::generator::asteroid::{AsteroidConfig, AsteroidGenerator};
 use crate::world::ChunkManager;
 use crate::world::manifest::WorldManifest;
 
 // ─── Config structs ───────────────────────────────────────────────────────────
-
-/// Asteroid-generation parameters as read from the `[asteroids]` TOML section.
-///
-/// This is a serialization-only mirror of
-/// [`crate::generator::asteroid::AsteroidConfig`], kept separate to avoid
-/// coupling TOML deserialization to the runtime generator type (which uses
-/// `u32` seeds and `usize` counts internally). Call
-/// [`WorldConfig::build_asteroid_generator`] to convert this into an
-/// [`crate::generator::asteroid::AsteroidGenerator`].
-///
-/// | Field | Default | Description |
-/// |---|---|---|
-/// | `seed` | `42` | `u64` seed truncated to `u32` for the PRNG |
-/// | `count` | `20` | Number of asteroids to place |
-/// | `min_radius` | `15.0` | Minimum asteroid radius in world units |
-/// | `max_radius` | `40.0` | Maximum asteroid radius in world units |
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct AsteroidConfigToml {
-    /// Seed for deterministic asteroid placement. Truncated to `u32` at runtime.
-    pub seed: u64,
-    /// Number of asteroids to generate. Default: `20`.
-    pub count: u32,
-    /// Minimum asteroid radius in world units. Default: `15.0`.
-    pub min_radius: f32,
-    /// Maximum asteroid radius in world units. Default: `40.0`.
-    pub max_radius: f32,
-}
-
-impl Default for AsteroidConfigToml {
-    fn default() -> Self {
-        Self {
-            seed: 42,
-            count: 20,
-            min_radius: 15.0,
-            max_radius: 40.0,
-        }
-    }
-}
 
 fn default_world_name() -> String {
     "world".to_string()
@@ -99,10 +63,6 @@ fn default_unload_distance() -> f32 {
 /// panic occurs. See the [module docs](self) for the full fallback and
 /// application flow.
 ///
-/// After loading, call
-/// [`build_asteroid_generator`](WorldConfig::build_asteroid_generator) to
-/// construct the [`crate::generator::asteroid::AsteroidGenerator`].
-///
 /// A `world.toml` written for an older version may still contain
 /// `[lighting]` or `[skybox]` sections: they are ignored. Configure lighting
 /// with [`crate::lighting::SceneLightingConfig`] and the sky with
@@ -117,7 +77,6 @@ fn default_unload_distance() -> f32 {
 /// | `spawn_position` | `[0.0, 0.0, 0.0]` |
 /// | `load_distance` | `150.0` |
 /// | `unload_distance` | `200.0` |
-/// | `asteroids` | see [`AsteroidConfigToml::default`] |
 ///
 /// # Example
 ///
@@ -156,9 +115,6 @@ pub struct WorldConfig {
     /// [`ChunkManager::unload_distance`] by [`WorldConfigPlugin`].
     #[serde(default = "default_unload_distance")]
     pub unload_distance: f32,
-    /// Asteroid generation parameters from the `[asteroids]` section.
-    #[serde(default)]
-    pub asteroids: AsteroidConfigToml,
 }
 
 impl Default for WorldConfig {
@@ -169,67 +125,11 @@ impl Default for WorldConfig {
             spawn_position: [0.0, 0.0, 0.0],
             load_distance: 150.0,
             unload_distance: 200.0,
-            asteroids: AsteroidConfigToml::default(),
         }
     }
 }
 
 impl WorldConfig {
-    /// Constructs an [`AsteroidGenerator`] from the `[asteroids]` configuration.
-    ///
-    /// Bridges the TOML-friendly [`AsteroidConfigToml`] (which uses `u64` for
-    /// the seed and `u32` for the count) to the runtime
-    /// [`crate::generator::asteroid::AsteroidConfig`] type (which uses `u32`
-    /// and `usize` respectively). The seed is truncated — values above
-    /// `u32::MAX` wrap silently.
-    ///
-    /// Fields not present in [`AsteroidConfigToml`] (e.g. noise octaves) are
-    /// filled from [`crate::generator::asteroid::AsteroidConfig::default`].
-    ///
-    /// Call this once during startup, typically inside the system that sets up
-    /// the world generator:
-    ///
-    /// ```rust,no_run
-    /// use bevy::prelude::*;
-    /// use voxel_framework::world::WorldConfig;
-    ///
-    /// fn setup(config: Res<WorldConfig>) {
-    ///     let generator = config.build_asteroid_generator();
-    ///     // hand `generator` to your chunk generation system
-    /// }
-    /// ```
-    pub fn build_asteroid_generator(&self) -> AsteroidGenerator {
-        AsteroidGenerator::new(self.asteroid_config())
-    }
-
-    /// Converts the `[asteroids]` configuration into the runtime
-    /// [`AsteroidConfig`], with the same conversions and defaults as
-    /// [`WorldConfig::build_asteroid_generator`].
-    ///
-    /// Use it to build an asteroid generator with a custom material set from
-    /// the `world.toml` settings:
-    ///
-    /// ```rust,no_run
-    /// use voxel_framework::generator::asteroid::{
-    ///     AsteroidClass, AsteroidGenerator, AsteroidMaterials,
-    /// };
-    /// use voxel_framework::voxel::DefaultVoxel;
-    /// use voxel_framework::world::WorldConfig;
-    ///
-    /// let config = WorldConfig::default();
-    /// let materials = AsteroidMaterials::single(AsteroidClass::new(DefaultVoxel::IronOre));
-    /// let generator = AsteroidGenerator::with_materials(config.asteroid_config(), materials);
-    /// ```
-    pub fn asteroid_config(&self) -> AsteroidConfig {
-        AsteroidConfig {
-            seed: self.asteroids.seed as u32,
-            asteroid_count: self.asteroids.count as usize,
-            min_radius: self.asteroids.min_radius,
-            max_radius: self.asteroids.max_radius,
-            ..AsteroidConfig::default()
-        }
-    }
-
     /// Loads a [`WorldConfig`] from a TOML file at `path`.
     ///
     /// # Errors
@@ -240,7 +140,7 @@ impl WorldConfig {
     ///   process lacks permission to open it.
     /// - **Parse failure** — the file content is not valid TOML, or a required
     ///   value has the wrong type. Every key is optional; an `[asteroids]`
-    ///   section, when present, must set all four of its keys.
+    ///   section belongs to the asteroid generator and is ignored.
     ///
     /// The typical usage pattern is to fall back to [`Default`] on any error:
     ///
@@ -267,7 +167,7 @@ impl WorldConfig {
     /// Reads `world.json` in [`WorldStorage::world_dir`](crate::world::WorldStorage::world_dir)
     /// and restores every field the
     /// manifest holds: `world_name`, `seed`, `spawn_position`,
-    /// `load_distance`, `unload_distance` and `asteroids` (see
+    /// `load_distance` and `unload_distance` (see
     /// [`WorldManifest::into_config`]). A world reopened this way gets the
     /// configuration it was created with.
     ///
@@ -380,12 +280,10 @@ mod tests {
         assert_eq!(config.spawn_position, [0.0, 0.0, 0.0]);
         assert_eq!(config.load_distance, 150.0);
         assert_eq!(config.unload_distance, 200.0);
-        assert_eq!(config.asteroids.seed, 42);
-        assert_eq!(config.asteroids.count, 20);
-        assert_eq!(config.asteroids.min_radius, 15.0);
-        assert_eq!(config.asteroids.max_radius, 40.0);
     }
 
+    /// The `[asteroids]` section belongs to the asteroid generator: a
+    /// `world.toml` that still has it parses, and the section is ignored.
     #[test]
     fn test_from_str_parses_correctly() {
         let toml = r#"
@@ -407,10 +305,6 @@ max_radius = 50.0
         assert_eq!(config.spawn_position, [1.0, 2.0, 3.0]);
         assert_eq!(config.load_distance, 120.0);
         assert_eq!(config.unload_distance, 180.0);
-        assert_eq!(config.asteroids.seed, 7);
-        assert_eq!(config.asteroids.count, 5);
-        assert_eq!(config.asteroids.min_radius, 10.0);
-        assert_eq!(config.asteroids.max_radius, 50.0);
     }
 
     #[test]
@@ -452,8 +346,6 @@ background_color = [0.1, 0.2, 0.3, 1.0]
             .expect("[lighting] and [skybox] must not fail parsing");
 
         assert_eq!(config.seed, 99);
-        assert_eq!(config.asteroids.count, 5);
-        assert_eq!(config.asteroids.max_radius, 50.0);
     }
 
     #[test]
