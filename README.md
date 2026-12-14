@@ -335,7 +335,7 @@ framework features.
 | `ui/pause_menu` | Optional `PauseMenuPlugin` with `PauseMenuState`, `PauseMenuConfig` and `PauseMenuTheme` |
 | `settings` | `PersistedSettings` and the optional `SettingsPlugin`, which loads and saves the pause menu settings of a world |
 | `audio` | `SfxPlugin` request layer (`SfxRequest`, `PitchedSfxRequest`, `SfxConfig`), `DefaultAudioPlugin` playback, `SfxFilter` |
-| `prelude` | Convenience re-export of all public types |
+| `prelude` | Convenience re-export of the game-facing API: plugins, main resources, components, messages, traits and the functions a game calls; helpers stay at their module path |
 
 ## Author-defined Content
 
@@ -1112,6 +1112,7 @@ You can also query occlusion directly without the plugin:
 
 ```rust
 use voxel_framework::prelude::*;
+use voxel_framework::world::is_chunk_occluded;
 
 let occluded = is_chunk_occluded::<DefaultVoxel>(coord, &manager, &chunks);
 ```
@@ -1223,8 +1224,8 @@ app.add_plugins(MiningOverlayPlugin)
 | `scale` | `1.002` | Uniform scale that keeps the overlay just outside the voxel faces |
 
 A stage can carry its own mesh (`MiningOverlayStage::with_mesh`).
-`mining_overlay_stage(progress, stage_count)` is the pure mapping the plugin
-uses, in case a game wants the same stages for sound or UI. To add components
+`voxel_framework::world::mining_overlay_stage(progress, stage_count)` is the
+pure mapping the plugin uses, in case a game wants the same stages for sound or UI. To add components
 to the overlay entity (a render layer, a shadow setting), query
 `Added<MiningOverlay>`.
 
@@ -1465,7 +1466,7 @@ same system as any other damage.
 The player's health is a stat: the stat `PlayerConfig::health_stat`
 (default `"health"`) in the `StatSet` every `Player` entity carries. When the
 game registers no stat of that id, `PlayerPlugin` registers
-`default_health_stat` (0 to 20, starting full). Damage drains it and reports
+`voxel_framework::player::default_health_stat` (0 to 20, starting full). Damage drains it and reports
 `StatChanged`; the maximum is the stat's upper bound.
 
 ```rust
@@ -1760,8 +1761,8 @@ centered on `ViewerPosition` so figures stay at a fixed distance.
 `StaticSkyConfig::from_starfield(&StarfieldConfig::default())` gives the
 starfield as a one-layer static sky to extend.
 
-The layout comes from pure functions, `generate_sky_layer` and
-`generate_sky_layout`, so the same configuration always gives the same sky and
+The layout comes from pure functions, `skybox::generate_sky_layer` and
+`skybox::generate_sky_layout`, so the same configuration always gives the same sky and
 a game can inspect or test it without a window. Animated layers use one
 material per color and group, not per figure. The sky is built once at
 startup, `world.toml` cannot describe it, and `DayCyclePlugin` overrides the
@@ -1812,7 +1813,7 @@ runtime. The systems run in `PostUpdate` in the `AmbientParticleSystems` set,
 so a `ViewerPosition` written in `Update` is used in the same frame. The game
 must keep `ViewerPosition` updated; the framework never discovers a camera.
 
-Placement is a pure function, `ambient_particle_state(index, viewer,
+Placement is a pure function, `particles::ambient_particle_state(index, viewer,
 elapsed_secs, &config)`, which a game can call to test or preview a
 configuration without a window.
 
@@ -2469,11 +2470,11 @@ fn register_terrain_materials(
   present in a chunk.
 - **Vertex data.** Every terrain mesh has position, normal, UV (0 to 1 across
   each merged quad), vertex color (the voxel color in linear RGB, darkened by
-  baked ambient occlusion) and `ATTRIBUTE_TEXTURE_LAYER`. `StandardMaterial`
+  baked ambient occlusion) and `mesh::ATTRIBUTE_TEXTURE_LAYER`. `StandardMaterial`
   multiplies its base color by the vertex color.
 - **Changing the registry at runtime** rebuilds the meshes of the loaded
   chunks.
-- `generate_chunk_material_meshes(chunk, neighbors, step)` is the pure
+- `mesh::generate_chunk_material_meshes(chunk, neighbors, step)` is the pure
   function behind it: one `(TerrainMaterialId, Mesh)` per material with
   visible faces.
 
@@ -2537,7 +2538,7 @@ how the two look is the game's material.
   touch the record (that is what keeps generation out of it); a game that
   edits chunks directly calls `record_voxel_edit` itself.
 - **What the material sees.** Every terrain mesh has the vertex attribute
-  `ATTRIBUTE_FACE_EXPOSED` (`Float32`): `1.0` on the vertices of an exposed
+  `mesh::ATTRIBUTE_FACE_EXPOSED` (`Float32`): `1.0` on the vertices of an exposed
   face, `0.0` elsewhere. A fresh face and an original face never merge into
   one quad. `StandardMaterial` and the built-in `ChunkMaterial` ignore the
   attribute; a game material registered in `TerrainMaterials` declares it in

@@ -15,7 +15,7 @@
   Arc<dyn Trait> so it can be shared across threads (the generator runs in the background).
   - Extent3d, TextureDimension, TextureFormat — render-pipeline types for building images from code.
   - RenderAssetUsages — tells Bevy whether the image lives in RAM, on the GPU, or both.
-  - The framework's prelude::* exposes everything public: VoxelPlugin, DefaultVoxel, ChunkManager, PlayerConfig, etc.
+  - The framework's prelude::* exposes the game-facing API: VoxelPlugin, DefaultVoxel, ChunkManager, PlayerConfig, etc.
 
   ---
   2. PendingTextures Resource (lines 23–27)

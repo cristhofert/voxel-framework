@@ -154,6 +154,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `cargo run --example survival_terrain`. It now saves in
   `worlds/survival_terrain/`: a save in `worlds/minetest/` is no longer
   loaded; rename that folder to keep it (#178).
+- **Breaking:** the prelude holds the game-facing API only: plugins, the
+  main resources, components, messages, system sets and traits, and the
+  functions a game calls itself. 51 implementation helpers, plugin-internal
+  systems and low-level algorithms left it; each stays public at its module
+  path, so the fix is one `use` line (#183):
+  - `voxel_framework::chunk::persistence::{chunk_filename, load_chunk, save_chunk}`
+  - `voxel_framework::noise::{fbm, hash3, value_noise}`
+  - `voxel_framework::mesh::{ATTRIBUTE_FACE_EXPOSED, ATTRIBUTE_TEXTURE_LAYER,
+    ChunkNeighbors, generate_chunk_material_meshes,
+    generate_chunk_material_meshes_with_config, generate_chunk_mesh,
+    generate_chunk_mesh_with_neighbors}`
+  - `voxel_framework::generator::ChunkTask`,
+    `voxel_framework::generator::asteroid::DEFAULT_MINERAL_NOISE_FREQUENCY`
+  - `voxel_framework::world::{is_chunk_occluded, capsule_overlaps_voxels,
+    resolve_capsule_collision, resolve_sphere_collision,
+    sphere_overlaps_voxels, mining_input_system, placement_input_system,
+    mining_overlay_stage, mining_overlay_transform, update_mining_overlay}`
+  - `voxel_framework::render::chunk_aabb`
+  - `voxel_framework::particles::{ambient_particle_size, ambient_particle_state}`
+  - `voxel_framework::skybox::{generate_sky_layer, generate_sky_layout,
+    pick_weighted_index, sky_brightness, sky_diamond_mesh, sky_twinkle_timing}`
+  - `voxel_framework::lighting::{light_rotation, placed_light_chunk,
+    select_active_lights}`
+  - `voxel_framework::items::{load_inventory, save_inventory,
+    load_player_inventory, save_player_inventory, LoadedPlayerInventory}`
+  - `voxel_framework::ui::crosshair_target_system`
+  - `voxel_framework::player::{default_health_stat, health_system,
+    player_chunks_loaded, player_rest_while_paused, respawn_system}`,
+    `voxel_framework::player::persistence::{load_spawn_position,
+    save_spawn_position}`
+  - `voxel_framework::settings::{load_settings_system, save_settings_system,
+    RENDER_DISTANCE_STEP, RENDER_DISTANCE_UNLOAD_MARGIN}`
+
+  `profile_span!` is hidden from the documentation (`#[doc(hidden)]`); it was
+  an internal profiling aid.
 
 - **Breaking:** the player's health is a stat and effects belong to the
   game. `PlayerHealth` is removed: the health is the stat
