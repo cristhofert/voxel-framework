@@ -1146,6 +1146,72 @@ use voxel_framework::world::is_chunk_occluded;
 let occluded = is_chunk_occluded::<DefaultVoxel>(coord, &manager, &chunks);
 ```
 
+## Input Bindings
+
+Every built-in system that reacts to a key or a mouse button reads an
+`InputAction` through the `InputBindings` resource. The plugins whose
+systems read actions initialize it with the defaults below; a game changes
+it at any time, and the change applies from the next frame:
+
+```rust
+fn bindings(mut bindings: ResMut<InputBindings>) {
+    bindings.set(InputAction::MoveForward, [KeyCode::KeyW, KeyCode::ArrowUp]);
+    bindings.add(InputAction::Jump, KeyCode::KeyJ);   // keeps Space
+    bindings.set(InputAction::Mine, [KeyCode::KeyF]); // no longer the left button
+    bindings.clear(InputAction::ToggleDebugOverlay);  // nothing opens it
+    bindings.scroll_wheel_selects_hotbar = false;
+}
+```
+
+| Action | Default | Read by |
+|---|---|---|
+| `MoveForward` / `MoveBackward` / `MoveLeft` / `MoveRight` | `W` / `S` / `A` / `D` | player movement |
+| `Jump` (walking), `Ascend` (flight) | `Space` | player movement |
+| `Sprint` (walking), `Descend` (flight) | `ShiftLeft`, `ShiftRight` | player movement |
+| `Crouch` | `ControlLeft`, `ControlRight` | player movement |
+| `RollLeft` / `RollRight` | `Q` / `E` | player look (roll, or anchor switch) |
+| `Mine` | left mouse button | `MiningInputPlugin` |
+| `Place` | right mouse button | `PlacementInputPlugin` |
+| `HotbarSlot(0)` … `HotbarSlot(8)` | `Digit1` … `Digit9` | `HotbarPlugin` |
+| `HotbarNext` / `HotbarPrevious` | nothing (the wheel does it) | `HotbarPlugin` |
+| `Pause` | `Escape` | pause menu, crafting menu (close), cursor release without the pause menu |
+| `CaptureCursor` | left mouse button | `player_cursor_system` |
+| `ToggleCrafting` | `C` | crafting menu |
+| `ToggleDebugOverlay` | `F3` | debug overlay |
+
+An action is pressed when any of its bindings is. Actions that share a
+default key (`Jump` and `Ascend`, `Mine` and `CaptureCursor`) are separate so
+that one can be rebound without the other. The wheel is an axis, not a
+button: `scroll_wheel_selects_hotbar` turns its hotbar selection off. Mouse
+look is not an action. Bindings are keyboard keys and mouse buttons only, and
+they are not saved.
+
+A game's own systems read actions with the `ActionInput` system parameter:
+
+```rust
+fn jump_sound(input: ActionInput, mut sfx: MessageWriter<SfxRequest>) {
+    if input.just_pressed(InputAction::Jump) {
+        // ...
+    }
+}
+```
+
+### Interaction camera
+
+Mining, placement and the crosshair target cast their ray from the one entity
+with the `InteractionCamera` component, whatever other cameras exist (a
+minimap, a portrait, a render-to-texture view). `PlayerPlugin` puts it on the
+player camera. A game that spawns its own camera adds it there:
+
+```rust
+commands.spawn((Camera3d::default(), InteractionCamera, Transform::default()));
+```
+
+Without it (or with two), `mining_input_system`, `placement_input_system` and
+`crosshair_target_system` do nothing, and each logs one warning when a
+`Camera3d` exists. The automation `camera_teleport` and `camera_look_at`
+steps move the interaction camera too when there is one.
+
 ## Mining & Placement
 
 Both systems are pure-function APIs — no hidden Bevy systems are injected. Register the plugins to initialize resources and messages, then call the free functions from your own systems.
@@ -1562,6 +1628,11 @@ Set `enabled` to `false` at runtime (for example from an accessibility setting) 
 | Left click in focused window | Lock cursor and enable player input |
 | Escape | Without `PauseMenuPlugin`: release cursor (if already free: close focused window). With it: open the pause menu |
 
+These are the default bindings; every key and button in this table except
+the mouse movement is an `InputAction` that the game can rebind (see
+[Input Bindings](#input-bindings)). The player camera carries
+`InteractionCamera`.
+
 The player starts with a free, visible cursor. Click the focused game window to
 control it. Losing focus releases control; returning requires another click.
 Look and movement ignore input while unfocused or released. Pointer capture does
@@ -1696,7 +1767,8 @@ App::new()
 The framework does not decide what "in reach" means; `CrosshairTarget` is
 published. `CrosshairTargetPlugin<V>` is an opt-in adapter, not part of
 `UiPlugin` or of any bundle: each frame it raycasts along the forward
-direction of the single `Camera3d` and sets `Targeting` when the first solid
+direction of the `InteractionCamera` (see [Interaction camera](#interaction-camera))
+and sets `Targeting` when the first solid
 voxel within `CrosshairReach::max_distance` can be mined with the current
 `ToolStats::tool_level` (level `0` without that resource), by the mining
 level of the block registry (`0` without one). For any other rule,

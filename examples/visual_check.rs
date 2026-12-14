@@ -383,7 +383,7 @@ fn setup_mining_overlay(
 
 /// The voxel straight ahead of the camera, if one is within [`REACH`].
 fn voxel_in_view(
-    camera: &Query<&GlobalTransform, With<Camera3d>>,
+    camera: &Query<&GlobalTransform, With<InteractionCamera>>,
     manager: &ChunkManager,
     chunks: &Query<&Chunk<DefaultVoxel>>,
 ) -> Option<RaycastHit> {
@@ -402,7 +402,7 @@ fn voxel_in_view(
 /// itself instead of calling `tick_mining`, so the voxel never breaks.
 fn advance_mining_on_key(
     keys: Res<ButtonInput<KeyCode>>,
-    camera: Query<&GlobalTransform, With<Camera3d>>,
+    camera: Query<&GlobalTransform, With<InteractionCamera>>,
     manager: Res<ChunkManager>,
     chunks: Query<&Chunk<DefaultVoxel>>,
     mut state: ResMut<MiningState>,
@@ -455,7 +455,7 @@ fn toggle_headlamp(keys: Res<ButtonInput<KeyCode>>, mut lamps: Query<&mut Headla
 /// `L` records a green point light one voxel out from the face in view.
 fn place_light_on_key(
     keys: Res<ButtonInput<KeyCode>>,
-    camera: Query<&GlobalTransform, With<Camera3d>>,
+    camera: Query<&GlobalTransform, With<InteractionCamera>>,
     manager: Res<ChunkManager>,
     chunks: Query<&Chunk<DefaultVoxel>>,
     mut lights: ResMut<PlacedLights>,

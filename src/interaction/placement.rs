@@ -412,6 +412,7 @@ impl<V: VoxelType, I: crate::items::ItemType> Default for PlacementInputPlugin<V
 #[cfg(feature = "items")]
 impl<V: VoxelType, I: crate::items::ItemType> Plugin for PlacementInputPlugin<V, I> {
     fn build(&self, app: &mut App) {
+        app.init_resource::<crate::world::InputBindings>();
         app.add_systems(
             Update,
             placement_input_system::<V, I>.in_set(crate::world::GameplayInputSystems),
@@ -421,14 +422,17 @@ impl<V: VoxelType, I: crate::items::ItemType> Plugin for PlacementInputPlugin<V,
 
 /// System added by [`PlacementInputPlugin`].
 ///
-/// Ticks the cooldown every frame, then places the held item on right-click
-/// and consumes one of it.
+/// Ticks the cooldown every frame, then, when
+/// [`InputAction::Place`](crate::world::InputAction::Place) is pressed (right click
+/// by default), places the held item in front of the
+/// [`InteractionCamera`](crate::world::InteractionCamera) and consumes one of it.
+/// Without exactly one interaction camera nothing is placed.
 /// Added automatically — do not add this system manually when using
 /// [`PlacementInputPlugin`].
 #[cfg(feature = "items")]
 pub fn placement_input_system<V: VoxelType, I: crate::items::ItemType>(
-    buttons: Res<ButtonInput<MouseButton>>,
-    camera_q: Query<&GlobalTransform, With<Camera3d>>,
+    input: crate::world::ActionInput,
+    mut camera: crate::world::InteractionRay,
     manager: Res<ChunkManager>,
     mut chunks: Query<&mut crate::chunk::Chunk<V>>,
     mut state: ResMut<PlacementState>,
@@ -442,7 +446,7 @@ pub fn placement_input_system<V: VoxelType, I: crate::items::ItemType>(
 ) {
     tick_placement(time.delta_secs(), &mut state, &config);
 
-    if !buttons.just_pressed(MouseButton::Right) {
+    if !input.just_pressed(crate::world::InputAction::Place) {
         return;
     }
 
@@ -460,12 +464,9 @@ pub fn placement_input_system<V: VoxelType, I: crate::items::ItemType>(
         return;
     };
 
-    let Ok(cam_tf) = camera_q.single() else {
+    let Some((origin, direction)) = camera.ray() else {
         return;
     };
-
-    let origin = cam_tf.translation();
-    let direction = cam_tf.forward().as_vec3();
 
     // `transmute_lens` gives a read-only view without a second conflicting query.
     let mut lens = chunks.transmute_lens::<&crate::chunk::Chunk<V>>();
@@ -789,6 +790,7 @@ mod held_item_tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<HotbarState>()
             .insert_resource(ChunkManager::new(32.0, 48.0))
             .insert_resource(items)
@@ -810,6 +812,7 @@ mod held_item_tests {
             .register(IVec3::ZERO, chunk);
         app.world_mut().spawn((
             Camera3d::default(),
+            crate::world::InteractionCamera,
             GlobalTransform::from_translation(Vec3::new(8.5, 8.5, camera_z)),
         ));
         let mut container = crate::items::PlayerInventory::<DefaultItem>::new();
@@ -846,6 +849,37 @@ mod held_item_tests {
         press_right(&mut app);
         assert_eq!(placed(&app, chunk), V::Dirt);
         assert_eq!(held(&app, container), Some((DefaultItem::Dirt, 2)));
+    }
+
+    #[test]
+    fn rebinding_place_changes_what_places() {
+        use crate::world::{InputAction, InputBindings};
+        let (mut app, chunk, container) = app_holding(Some((DefaultItem::Dirt, 3)), 9.0);
+        app.world_mut()
+            .resource_mut::<InputBindings>()
+            .set(InputAction::Place, [KeyCode::KeyG]);
+        press_right(&mut app);
+        assert_eq!(placed(&app, chunk), V::Air);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyG);
+        app.update();
+        assert_eq!(placed(&app, chunk), V::Dirt);
+        assert_eq!(held(&app, container), Some((DefaultItem::Dirt, 2)));
+    }
+
+    #[test]
+    fn placement_needs_the_interaction_camera() {
+        let (mut app, chunk, _) = app_holding(Some((DefaultItem::Dirt, 3)), 9.0);
+        let mut cameras = app
+            .world_mut()
+            .query_filtered::<Entity, With<crate::world::InteractionCamera>>();
+        let camera = cameras.single(app.world()).unwrap();
+        app.world_mut()
+            .entity_mut(camera)
+            .remove::<crate::world::InteractionCamera>();
+        press_right(&mut app);
+        assert_eq!(placed(&app, chunk), V::Air);
     }
 
     #[test]

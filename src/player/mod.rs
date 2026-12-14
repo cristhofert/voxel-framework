@@ -130,7 +130,7 @@ use crate::chunk::{CHUNK_SIZE, Chunk, VOXEL_SIZE, world_to_chunk_coord};
 use crate::pause::{PauseState, gameplay_running as gameplay_active};
 use crate::stats::{StatChanged, StatDefinition, StatId, StatRegistry, StatSet};
 use crate::voxel::VoxelType;
-use crate::world::{ChunkManager, ViewerPosition, WorldStorage, get_voxel_at};
+use crate::world::{ChunkManager, InputAction, ViewerPosition, WorldStorage, get_voxel_at};
 
 pub mod camera_response;
 pub mod persistence;
@@ -900,6 +900,7 @@ pub fn spawn_player(
             pending_anchor: None,
         },
         Camera3d::default(),
+        crate::world::InteractionCamera,
         Projection::Perspective(PerspectiveProjection { fov, ..default() }),
         transform,
     ));
@@ -1186,7 +1187,7 @@ pub(crate) fn advance_snap(anim: &mut SnapRollAnim, dt: f32) -> (f32, bool) {
 pub fn player_look(
     mut query: Query<(&mut Player, &mut Transform)>,
     mut mouse_motion: MessageReader<MouseMotion>,
-    keys: Res<ButtonInput<KeyCode>>,
+    input: crate::world::ActionInput,
     time: Res<Time>,
     windows: Query<(&Window, &CursorOptions), With<PrimaryWindow>>,
 ) {
@@ -1218,10 +1219,10 @@ pub fn player_look(
             match roll_mode {
                 RollMode::Continuous => {
                     let mut roll = 0.0_f32;
-                    if keys.pressed(KeyCode::KeyQ) {
+                    if input.pressed(InputAction::RollLeft) {
                         roll += 1.0;
                     }
-                    if keys.pressed(KeyCode::KeyE) {
+                    if input.pressed(InputAction::RollRight) {
                         roll -= 1.0;
                     }
                     if roll != 0.0 {
@@ -1229,7 +1230,7 @@ pub fn player_look(
                     }
                 }
                 RollMode::Snap => {
-                    if keys.just_pressed(KeyCode::KeyQ) {
+                    if input.just_pressed(InputAction::RollLeft) {
                         player.snap_anim = Some(start_or_retarget_snap(
                             player.snap_anim,
                             *transform.local_z(),
@@ -1239,7 +1240,7 @@ pub fn player_look(
                             player.snap_roll_easing,
                         ));
                     }
-                    if keys.just_pressed(KeyCode::KeyE) {
+                    if input.just_pressed(InputAction::RollRight) {
                         player.snap_anim = Some(start_or_retarget_snap(
                             player.snap_anim,
                             *transform.local_z(),
@@ -1275,7 +1276,7 @@ pub fn player_look(
 
             // Q / E: switch the anchor to the next lattice candidate
             // (RollMode is ignored in Anchored look).
-            if keys.just_pressed(KeyCode::KeyQ) {
+            if input.just_pressed(InputAction::RollLeft) {
                 let local_z = *transform.local_z();
                 let up = *transform.up();
                 let ref_up = snap_reference_up(player.snap_anim, local_z, up, 1);
@@ -1291,7 +1292,7 @@ pub fn player_look(
                     player.snap_roll_easing,
                 ));
             }
-            if keys.just_pressed(KeyCode::KeyE) {
+            if input.just_pressed(InputAction::RollRight) {
                 let local_z = *transform.local_z();
                 let up = *transform.up();
                 let ref_up = snap_reference_up(player.snap_anim, local_z, up, -1);
@@ -1371,7 +1372,7 @@ pub fn player_look(
 /// around the player without querying the player transform directly.
 pub fn player_move<V: VoxelType>(
     mut query: Query<(&mut Player, &mut Transform)>,
-    keys: Res<ButtonInput<KeyCode>>,
+    input: crate::world::ActionInput,
     time: Res<Time>,
     mut viewer: ResMut<ViewerPosition>,
     manager: Res<ChunkManager>,
@@ -1409,22 +1410,22 @@ pub fn player_move<V: VoxelType>(
             let up = transform.rotation * Vec3::Y;
 
             let mut direction = Vec3::ZERO;
-            if keys.pressed(KeyCode::KeyW) {
+            if input.pressed(InputAction::MoveForward) {
                 direction += forward;
             }
-            if keys.pressed(KeyCode::KeyS) {
+            if input.pressed(InputAction::MoveBackward) {
                 direction -= forward;
             }
-            if keys.pressed(KeyCode::KeyA) {
+            if input.pressed(InputAction::MoveLeft) {
                 direction -= right;
             }
-            if keys.pressed(KeyCode::KeyD) {
+            if input.pressed(InputAction::MoveRight) {
                 direction += right;
             }
-            if keys.pressed(KeyCode::Space) {
+            if input.pressed(InputAction::Ascend) {
                 direction += up;
             }
-            if keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight) {
+            if input.pressed(InputAction::Descend) {
                 direction -= up;
             }
 
@@ -1452,27 +1453,24 @@ pub fn player_move<V: VoxelType>(
             let right = Vec3::new(yaw.cos(), 0.0, -yaw.sin());
 
             let mut h_dir = Vec3::ZERO;
-            if keys.pressed(KeyCode::KeyW) {
+            if input.pressed(InputAction::MoveForward) {
                 h_dir += forward;
             }
-            if keys.pressed(KeyCode::KeyS) {
+            if input.pressed(InputAction::MoveBackward) {
                 h_dir -= forward;
             }
-            if keys.pressed(KeyCode::KeyA) {
+            if input.pressed(InputAction::MoveLeft) {
                 h_dir -= right;
             }
-            if keys.pressed(KeyCode::KeyD) {
+            if input.pressed(InputAction::MoveRight) {
                 h_dir += right;
             }
 
-            // Sprint (Shift) and crouch (Ctrl) speed multipliers.
+            // Sprint (Shift by default) and crouch (Ctrl) speed multipliers.
             // Crouch takes priority over sprint if both are held.
             // Sprint only activates when on solid ground (no air-sprinting).
-            let crouching =
-                keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
-            let sprinting = !crouching
-                && player.on_ground
-                && (keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight));
+            let crouching = input.pressed(InputAction::Crouch);
+            let sprinting = !crouching && player.on_ground && input.pressed(InputAction::Sprint);
             player.crouching = crouching;
             player.sprinting = sprinting;
             crouch_res.0 = crouching;
@@ -1520,7 +1518,7 @@ pub fn player_move<V: VoxelType>(
             }
 
             // Jump impulse (only when on the ground; disabled while crouching).
-            if keys.just_pressed(KeyCode::Space) && player.on_ground && !crouching {
+            if input.just_pressed(InputAction::Jump) && player.on_ground && !crouching {
                 player.vertical_velocity = jump_speed * modifier.jump_mult * game.jump;
             }
 
@@ -1773,8 +1771,7 @@ pub fn player_resolve_collision<V: VoxelType>(
 /// The two can be used together; [`PlayerPlugin`] does exactly that.
 pub fn player_cursor_system(
     mut commands: Commands,
-    mouse: Res<ButtonInput<MouseButton>>,
-    keys: Res<ButtonInput<KeyCode>>,
+    input: crate::world::ActionInput,
     mut windows: Query<(Entity, &Window, &mut CursorOptions), With<PrimaryWindow>>,
     pause: Option<Res<State<PauseState>>>,
 ) {
@@ -1793,7 +1790,7 @@ pub fn player_cursor_system(
             // The pause menu shows a free cursor; its clicks are for buttons.
             continue;
         }
-        if mouse.just_pressed(MouseButton::Left)
+        if input.just_pressed(InputAction::CaptureCursor)
             && cursor.grab_mode == bevy::window::CursorGrabMode::None
         {
             cursor.grab_mode = bevy::window::CursorGrabMode::Locked;
@@ -1801,7 +1798,7 @@ pub fn player_cursor_system(
         }
 
         // With the pause menu installed, Escape opens the menu instead.
-        if !pause_menu_installed && keys.just_pressed(KeyCode::Escape) {
+        if !pause_menu_installed && input.just_pressed(InputAction::Pause) {
             if cursor.grab_mode != bevy::window::CursorGrabMode::None {
                 cursor.grab_mode = bevy::window::CursorGrabMode::None;
                 cursor.visible = true;
@@ -2441,6 +2438,7 @@ impl<V: VoxelType> Plugin for PlayerPlugin<V> {
         app.add_message::<PlayerDied>();
         app.add_message::<PlayerRespawned>();
         app.init_resource::<PlayerMovementConfig>();
+        app.init_resource::<crate::world::InputBindings>();
         app.add_message::<PlayerImpact>();
         // `player_footstep_system` writes it. `SfxPlugin` registers it too,
         // but this plugin must also run in an app without audio.
@@ -3626,6 +3624,35 @@ mod tests {
 
         let mut players = app.world_mut().query::<&Player>();
         assert_eq!(players.iter(app.world()).count(), 1);
+    }
+
+    #[test]
+    fn the_player_camera_is_the_interaction_camera() {
+        let mut app = App::new();
+        app.init_resource::<PlayerConfig>()
+            .add_systems(Startup, spawn_player);
+        app.update();
+        let mut marked = app.world_mut().query_filtered::<(), (
+            With<Player>,
+            With<Camera3d>,
+            With<crate::world::InteractionCamera>,
+        )>();
+        assert_eq!(marked.iter(app.world()).count(), 1);
+    }
+
+    #[test]
+    fn rebinding_movement_changes_what_moves_the_player() {
+        use crate::world::{InputAction, InputBindings};
+        let mut bindings = InputBindings::default();
+        bindings.set(InputAction::MoveForward, [KeyCode::ArrowUp]);
+
+        let (mut app, player) = movement_app(None, Vec3::ZERO);
+        app.insert_resource(bindings.clone());
+        assert_eq!(speed_after_step(&mut app, player, &[KeyCode::KeyW]), 0.0);
+
+        let (mut app, player) = movement_app(None, Vec3::ZERO);
+        app.insert_resource(bindings);
+        assert!(speed_after_step(&mut app, player, &[KeyCode::ArrowUp]) > 0.0);
     }
 
     /// App with the whole [`PlayerPlugin`] and one player placed by hand.

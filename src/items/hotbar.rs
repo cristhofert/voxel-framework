@@ -188,39 +188,43 @@ pub struct HotbarSelectionChanged {
 
 // ─── Systems ─────────────────────────────────────────────────────────────────
 
-/// Reads keyboard keys 1–9 and mouse scroll wheel to update [`HotbarState`].
+/// Reads the hotbar actions and the mouse wheel to update [`HotbarState`].
 ///
-/// - Keys `1`–`9` select slots 0–8 directly.
-/// - Scroll up (`y > 0`) moves selection left (lower index, wraps).
-/// - Scroll down (`y < 0`) moves selection right (higher index, wraps).
+/// - [`InputAction::HotbarSlot`](crate::world::InputAction::HotbarSlot)`(i)`
+///   selects slot `i` (keys `1`–`9` select slots 0–8 by default).
+/// - [`InputAction::HotbarNext`](crate::world::InputAction::HotbarNext) and
+///   [`InputAction::HotbarPrevious`](crate::world::InputAction::HotbarPrevious)
+///   move the selection right or left (wrapping); unbound by default.
+/// - While [`InputBindings::scroll_wheel_selects_hotbar`](crate::world::InputBindings::scroll_wheel_selects_hotbar)
+///   is `true` (the default), scroll up (`y > 0`) moves the selection left
+///   and scroll down (`y < 0`) moves it right.
 pub fn hotbar_input_system(
-    keyboard: Res<ButtonInput<KeyCode>>,
+    input: crate::world::ActionInput,
     mut scroll_events: MessageReader<MouseWheel>,
     mut hotbar: ResMut<HotbarState>,
     mut changed_writer: MessageWriter<HotbarSelectionChanged>,
 ) {
     let previous = hotbar.selected();
 
-    // Number keys 1–9 map to slots 0–8.
-    let digit_keys = [
-        KeyCode::Digit1,
-        KeyCode::Digit2,
-        KeyCode::Digit3,
-        KeyCode::Digit4,
-        KeyCode::Digit5,
-        KeyCode::Digit6,
-        KeyCode::Digit7,
-        KeyCode::Digit8,
-        KeyCode::Digit9,
-    ];
-    for (i, &key) in digit_keys.iter().enumerate() {
-        if keyboard.just_pressed(key) {
-            hotbar.select(i);
+    use crate::world::InputAction;
+
+    for slot in 0..hotbar.slot_count().min(usize::from(u8::MAX)) {
+        if input.just_pressed(InputAction::HotbarSlot(slot as u8)) {
+            hotbar.select(slot);
             break;
         }
     }
+    if input.just_pressed(InputAction::HotbarNext) {
+        hotbar.scroll(1);
+    }
+    if input.just_pressed(InputAction::HotbarPrevious) {
+        hotbar.scroll(-1);
+    }
 
     // Mouse scroll wheel.
+    if !input.bindings().scroll_wheel_selects_hotbar {
+        scroll_events.clear();
+    }
     for event in scroll_events.read() {
         let lines = match event.unit {
             MouseScrollUnit::Line => event.y,
@@ -263,6 +267,7 @@ impl Plugin for HotbarPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<HotbarState>();
         app.init_resource::<HotbarLayout>();
+        app.init_resource::<crate::world::InputBindings>();
         app.add_message::<HotbarSelectionChanged>();
         app.add_systems(
             Update,
@@ -301,6 +306,69 @@ mod tests {
         assert_eq!(hotbar.selected(), 8);
         hotbar.select(0);
         assert_eq!(hotbar.selected(), 0);
+    }
+
+    // ── bindings ─────────────────────────────────────────────────────────────
+
+    fn bindings_app() -> App {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_message::<MouseWheel>()
+            .add_plugins(HotbarPlugin);
+        app
+    }
+
+    fn tap(app: &mut App, key: KeyCode) {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(key);
+        keys.clear();
+        keys.press(key);
+        app.update();
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(key);
+        keys.clear();
+    }
+
+    #[test]
+    fn rebinding_a_slot_changes_what_selects_it() {
+        use crate::world::{InputAction, InputBindings};
+        let mut app = bindings_app();
+        app.world_mut()
+            .resource_mut::<InputBindings>()
+            .set(InputAction::HotbarSlot(2), [KeyCode::KeyZ]);
+        tap(&mut app, KeyCode::Digit3);
+        assert_eq!(app.world().resource::<HotbarState>().selected(), 0);
+        tap(&mut app, KeyCode::KeyZ);
+        assert_eq!(app.world().resource::<HotbarState>().selected(), 2);
+        // Other slots keep their defaults.
+        tap(&mut app, KeyCode::Digit5);
+        assert_eq!(app.world().resource::<HotbarState>().selected(), 4);
+    }
+
+    #[test]
+    fn next_and_previous_actions_and_the_wheel_switch() {
+        use crate::world::{InputAction, InputBindings};
+        let mut app = bindings_app();
+        {
+            let mut bindings = app.world_mut().resource_mut::<InputBindings>();
+            bindings.set(InputAction::HotbarNext, [KeyCode::KeyX]);
+            bindings.set(InputAction::HotbarPrevious, [KeyCode::KeyV]);
+            bindings.scroll_wheel_selects_hotbar = false;
+        }
+        tap(&mut app, KeyCode::KeyX);
+        assert_eq!(app.world().resource::<HotbarState>().selected(), 1);
+        tap(&mut app, KeyCode::KeyV);
+        tap(&mut app, KeyCode::KeyV);
+        assert_eq!(app.world().resource::<HotbarState>().selected(), 8);
+        app.world_mut().write_message(MouseWheel {
+            unit: MouseScrollUnit::Line,
+            x: 0.0,
+            y: -1.0,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+        assert_eq!(app.world().resource::<HotbarState>().selected(), 8);
     }
 
     #[test]

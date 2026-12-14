@@ -94,7 +94,9 @@ rules.
 
 - The framework has one set of actions with default bindings, and a game
   rebinds them through one resource. The interaction camera is explicit.
-  **Pending (#181)**: keys and buttons are fixed in each system today.
+  **Holds** (`InputAction`, `InputBindings`, `InteractionCamera`) for
+  keyboard keys and mouse buttons; mouse look and the wheel are axes and are
+  not bindings.
 
 ## 7. Game data
 

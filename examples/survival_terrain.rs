@@ -215,7 +215,7 @@ fn register_content(
 }
 
 fn update_block_info(
-    camera_q: Query<&GlobalTransform, With<Camera3d>>,
+    camera_q: Query<&GlobalTransform, With<InteractionCamera>>,
     manager: Res<ChunkManager>,
     blocks: Res<BlockRegistry<DefaultTerrainVoxel>>,
     chunks: Query<&Chunk<DefaultTerrainVoxel>>,

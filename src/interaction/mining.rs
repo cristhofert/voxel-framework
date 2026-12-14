@@ -527,14 +527,16 @@ impl Plugin for MiningPlugin {
 // and `PlayerInventory` — all of which live in
 // `crate::items`. Disabling the feature compiles them out cleanly.
 
-/// Convenience plugin that wires mouse input to the mining API automatically.
+/// Convenience plugin that wires the `Mine` action to the mining API automatically.
 ///
 /// `MiningInputPlugin<V, I>` adds two [`Update`] systems:
 ///
 /// 1. `hotbar_to_tool_system` — reads the active hotbar slot from [`PlayerInventory<I>`](crate::items::PlayerInventory)
 ///    and updates [`ToolStats`] with the slot's tool level and speed each frame.
-/// 2. `mining_input_system` — raycasts from the active [`Camera3d`] (max
-///    `6.0` world units). While the **left mouse button** is held and the ray
+/// 2. `mining_input_system` — raycasts from the
+///    [`InteractionCamera`](crate::world::InteractionCamera) (max `6.0` world
+///    units). While [`InputAction::Mine`](crate::world::InputAction::Mine) is held
+///    (the **left mouse button** by default) and the ray
 ///    hits a solid voxel whose mining level
 ///    ([`crate::content::BlockRegistry::mining_level_of`]) is
 ///    satisfied by the current [`ToolStats::tool_level`], calls [`tick_mining`]
@@ -552,6 +554,9 @@ impl Plugin for MiningPlugin {
 ///
 /// An entity with [`crate::items::inventory::PlayerInventory<I>`] must be
 /// present (typically spawned in a `Startup` system).
+///
+/// One entity must carry [`InteractionCamera`](crate::world::InteractionCamera);
+/// [`spawn_player`](crate::player::spawn_player) puts it on the player camera.
 ///
 /// # Example
 ///
@@ -594,6 +599,7 @@ impl<V: VoxelType, I: ItemType> Default for MiningInputPlugin<V, I> {
 impl<V: VoxelType, I: ItemType> Plugin for MiningInputPlugin<V, I> {
     fn build(&self, app: &mut App) {
         app.init_resource::<ToolStats>();
+        app.init_resource::<crate::world::InputBindings>();
         app.add_systems(
             Update,
             (hotbar_to_tool_system::<I>, mining_input_system::<V>)
@@ -637,8 +643,11 @@ pub fn hotbar_to_tool_system<I: ItemType>(
     doc = "Mining input system; its automatic plugin adapter requires the `items` feature."
 )]
 ///
-/// Raycasts from the camera and drives [`tick_mining`] / [`stop_mining`] based
-/// on left-mouse-button state and [`ToolStats`].
+/// Raycasts from the [`InteractionCamera`](crate::world::InteractionCamera) and
+/// drives [`tick_mining`] / [`stop_mining`] while
+/// [`InputAction::Mine`](crate::world::InputAction::Mine) is held (left mouse button
+/// by default, see [`InputBindings`](crate::world::InputBindings)), using
+/// [`ToolStats`]. Without exactly one interaction camera it does nothing.
 #[cfg_attr(
     feature = "items",
     doc = "Added automatically by [`MiningInputPlugin`] — do not add this system manually when using that plugin."
@@ -650,8 +659,8 @@ pub fn hotbar_to_tool_system<I: ItemType>(
 /// Every neighbor of the 2×2 face patch must independently satisfy the active
 /// tool level before mutation or break notifications.
 pub fn mining_input_system<V: VoxelType>(
-    buttons: Res<ButtonInput<MouseButton>>,
-    camera_q: Query<&GlobalTransform, With<Camera3d>>,
+    input: crate::world::ActionInput,
+    mut camera: crate::world::InteractionRay,
     manager: Res<ChunkManager>,
     mut chunks: Query<&mut crate::chunk::Chunk<V>>,
     mut state: ResMut<MiningState>,
@@ -667,17 +676,14 @@ pub fn mining_input_system<V: VoxelType>(
     let no_blocks = BlockRegistry::default();
     let blocks = blocks.as_deref().unwrap_or(&no_blocks);
 
-    if !buttons.pressed(MouseButton::Left) {
+    if !input.pressed(crate::world::InputAction::Mine) {
         stop_mining(&mut state);
         return;
     }
 
-    let Ok(cam_tf) = camera_q.single() else {
+    let Some((origin, direction)) = camera.ray() else {
         return;
     };
-
-    let origin = cam_tf.translation();
-    let direction = cam_tf.forward().as_vec3();
 
     // `transmute_lens` gives a read-only view without a second conflicting query.
     let mut lens = chunks.transmute_lens::<&crate::chunk::Chunk<V>>();
@@ -832,6 +838,7 @@ mod tests {
             .register(IVec3::ZERO, entity);
         app.world_mut().spawn((
             Camera3d::default(),
+            crate::world::InteractionCamera,
             GlobalTransform::from_translation(Vec3::new(4.5, 4.5, 8.0)),
         ));
         app.world_mut()
@@ -848,6 +855,108 @@ mod tests {
             .unwrap()
             .get(4, 4, 4)
             == PatchVoxel::Air
+    }
+
+    /// One soft voxel at `(4, 4, 4)`; `cameras` are `(marked, position)`
+    /// pairs, all looking down `-Z`; `held` is held for 3 s. Returns whether
+    /// the voxel broke.
+    fn breaks_with(
+        bindings: Option<crate::world::InputBindings>,
+        cameras: &[(bool, Vec3)],
+        held: crate::world::InputBinding,
+    ) -> bool {
+        use crate::world::{InputBinding, InteractionCamera};
+        let mut app = App::new();
+        app.add_plugins(MiningPlugin)
+            .init_resource::<Time>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(ChunkManager::new(32.0, 48.0))
+            .init_resource::<ToolStats>()
+            .insert_resource(MiningConfig { break_time: 1.0 })
+            .add_message::<ChunkModified>()
+            .add_systems(Update, mining_input_system::<PatchVoxel>);
+        if let Some(bindings) = bindings {
+            app.insert_resource(bindings);
+        }
+        let mut chunk = Chunk::<PatchVoxel>::new();
+        chunk.set(4, 4, 4, PatchVoxel::Soft);
+        let entity = app.world_mut().spawn(chunk).id();
+        app.world_mut()
+            .resource_mut::<ChunkManager>()
+            .register(IVec3::ZERO, entity);
+        for &(marked, position) in cameras {
+            let mut camera = app.world_mut().spawn((
+                Camera3d::default(),
+                GlobalTransform::from_translation(position),
+            ));
+            if marked {
+                camera.insert(InteractionCamera);
+            }
+        }
+        match held {
+            InputBinding::Key(key) => app
+                .world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(key),
+            InputBinding::Mouse(button) => app
+                .world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .press(button),
+        }
+        for _ in 0..6 {
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_millis(500));
+            app.update();
+        }
+        app.world()
+            .get::<Chunk<PatchVoxel>>(entity)
+            .unwrap()
+            .get(4, 4, 4)
+            == PatchVoxel::Air
+    }
+
+    const AT_VOXEL: Vec3 = Vec3::new(4.5, 4.5, 8.0);
+    const ELSEWHERE: Vec3 = Vec3::new(20.0, 20.0, 8.0);
+
+    #[test]
+    fn rebinding_mine_changes_what_mines() {
+        use crate::world::{InputAction, InputBindings};
+        let mut bindings = InputBindings::default();
+        bindings.set(InputAction::Mine, [KeyCode::KeyF]);
+        let marked = [(true, AT_VOXEL)];
+        assert!(breaks_with(
+            Some(bindings.clone()),
+            &marked,
+            KeyCode::KeyF.into()
+        ));
+        assert!(!breaks_with(
+            Some(bindings),
+            &marked,
+            MouseButton::Left.into()
+        ));
+        // Without the resource, the default binding is the left button.
+        assert!(breaks_with(None, &marked, MouseButton::Left.into()));
+    }
+
+    #[test]
+    fn mining_looks_through_the_marked_camera_only() {
+        let left = MouseButton::Left.into();
+        // A second 3D camera, unmarked, does not disable mining.
+        assert!(breaks_with(
+            None,
+            &[(false, ELSEWHERE), (true, AT_VOXEL)],
+            left
+        ));
+        // The unmarked camera aims at the voxel, the marked one elsewhere.
+        assert!(!breaks_with(
+            None,
+            &[(false, AT_VOXEL), (true, ELSEWHERE)],
+            left
+        ));
+        // A single camera without the marker mines nothing.
+        assert!(!breaks_with(None, &[(false, AT_VOXEL)], left));
     }
 
     #[test]
@@ -960,6 +1069,7 @@ mod tests {
                 .register(IVec3::ZERO, entity);
             app.world_mut().spawn((
                 Camera3d::default(),
+                crate::world::InteractionCamera,
                 GlobalTransform::from_translation(Vec3::new(4.75, 4.75, 8.0)),
             ));
             app.world_mut()

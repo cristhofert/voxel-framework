@@ -319,7 +319,13 @@ does nothing:
    for same-frame retained updates.
 5. **`world.toml` is read from the current working directory at startup.** Missing
    file → defaults. `WorldConfig::from_file(path)` loads an explicit one.
-6. **Chunks are 16³.** Index math is `x*256 + y*16 + z`. Coordinates are in chunk
+6. **Mining, placement and the crosshair target need an `InteractionCamera`.**
+   They raycast from the one entity with that marker and ignore every other
+   camera. `PlayerPlugin` puts it on its camera; a game that spawns its own
+   camera must add it, or those systems do nothing (one logged warning).
+   Keys and buttons are `InputAction`s rebound through `InputBindings`, never
+   fixed `KeyCode`s.
+7. **Chunks are 16³.** Index math is `x*256 + y*16 + z`. Coordinates are in chunk
    units (1 unit = 16 world units) via `ChunkCoord`.
 
 ## Cargo features
