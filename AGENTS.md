@@ -139,8 +139,11 @@ publish screen-ready values from game-owned systems.
 Put publishers in `HudSystemSet::Publish` when updates must render in the same
 frame. Missing or mismatched values resolve safely to hidden state or a
 compatible author fallback and emit transition-deduplicated `HudDiagnostic`
-messages. Snapshot APIs are deterministic inspection tools, not persistence or
-a JSON/config DSL.
+messages. To change an element's look with a value (a warning color below
+a threshold, or while a flag the game publishes is true), add
+`HudElementDefinition::style_when(HudStyleCondition, HudStyleOverride)`
+rules instead of replacing the definition. Snapshot APIs are deterministic
+inspection tools, not persistence or a JSON/config DSL.
 
 The plugin can coexist with `UiPlugin` and custom Bevy UI. Migrate a custom
 overlay element by element: preserve the game-owned query, publish its neutral

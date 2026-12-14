@@ -123,6 +123,51 @@ The public order is `Publish` → `Reconcile` → deferred-command barrier →
 value updates change only affected presentation components. Unchanged frames do
 not rebuild element trees, and each element keeps its root entity identity.
 
+## Style that follows a value
+
+An element keeps one definition while its look changes. Add rules with
+`HudElementDefinition::style_when`: each one is a `HudStyleOverride` and a
+`HudStyleCondition` that reads a published value.
+
+```rust
+let warning = HudStyleOverride {
+    text_color: Some([1.0, 0.25, 0.1, 1.0]),
+    foreground_color: Some([1.0, 0.25, 0.1, 1.0]),
+    ..default()
+};
+let low = HudStyleCondition::ratio_below("reserve", 0.2);
+
+registry.register(
+    HudElementDefinition::new("reserve.bar", HudPresentation::Bar(HudBar::new("reserve")))
+        .style_when(low.clone(), warning.clone()),
+)?;
+// A label bound to another value can follow the same reserve.
+registry.register(
+    HudElementDefinition::new("reserve.label", HudPresentation::Text(HudText::new("reserve.label")))
+        .style_when(low, warning),
+)?;
+```
+
+| Condition | Holds while |
+|---|---|
+| `HudStyleCondition::flag(id)` | the published `Bool` is `true` |
+| `HudStyleCondition::ratio_below(id, r)` | the clamped ratio of the published `Scalar` is below `r` |
+| `HudStyleCondition::ratio_at_least(id, r)` | that ratio is at or above `r` |
+
+The ratio is `HudScalar::clamped_ratio`, the proportion a bar draws. Use a
+flag for any other state: the game computes it (several values, a
+hysteresis, a game mode) and publishes one `Bool`.
+
+The element's own `style(..)` is the base; every holding rule is laid over it
+in the order the rules were added, a later rule winning for the fields it
+sets, and `HudTheme` fills the rest. The style follows the values in the same
+`Render` pass and keeps the element's entities. A rule whose value is missing
+or of another kind does not apply; the element is drawn with its base style
+and a `HudDiagnostic` with binding `HudBindingKind::Style` is emitted, unless
+the element already reports another problem. A rule with a non-finite
+threshold or an invalid style is rejected at registration. Rules are part of
+`HudElementSnapshot`.
+
 ## Fonts
 
 Text elements use `UiFonts::text`, a resource shared with the other built-in
@@ -181,7 +226,7 @@ To migrate an existing overlay incrementally:
 5. Repeat element by element.
 
 The framework intentionally provides no automatic stats/effects/content bridge,
-player discovery, thresholds, rules, interactions, vertical presets, arbitrary
+player discovery, gameplay thresholds or notifications, rules, interactions, vertical presets, arbitrary
 layout language, animation system, or JSON/YAML configuration. Those choices
 belong to the consuming game.
 
