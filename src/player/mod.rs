@@ -1819,8 +1819,10 @@ pub fn player_cursor_system(
 /// Whether the primary window owns player input (focused and cursor captured).
 /// No primary window preserves synthetic input for headless simulations.
 ///
-/// Useful as a run condition for other gameplay input systems. Keep
-/// [`player_look`] scheduled: it discards inactive mouse deltas itself.
+/// [`PlayerPlugin`] runs [`GameplayInputSystems`](crate::world::GameplayInputSystems)
+/// only while this is true. Useful as a run condition for other gameplay input
+/// systems. Keep [`player_look`] scheduled: it discards inactive mouse deltas
+/// itself.
 /// This checks Bevy's current window state, not OS activation or grab success.
 pub fn player_input_active(windows: Query<(&Window, &CursorOptions), With<PrimaryWindow>>) -> bool {
     match windows.single() {
@@ -2379,6 +2381,14 @@ pub struct PlayerRespawnSystems;
 /// inserted none. With [`WorldStorage::disabled`] no file is read or written
 /// and the player spawns at [`PlayerConfig::spawn_position`].
 ///
+/// ## Gameplay input
+///
+/// The plugin runs [`GameplayInputSystems`](crate::world::GameplayInputSystems)
+/// (mining, placement and hotbar input) only while [`player_input_active`] is
+/// true, the condition look and movement follow: the primary window is focused
+/// and its cursor is captured, or there is no primary window. Conditions the
+/// game or the pause menu put on that set still apply.
+///
 /// ## Extra conditions and ordering
 ///
 /// All `Update` systems of the plugin are in [`PlayerSystems`]. Configure that
@@ -2520,6 +2530,12 @@ impl<V: VoxelType> Plugin for PlayerPlugin<V> {
             player_rest_while_paused
                 .run_if(not(gameplay_active))
                 .in_set(PlayerSystems),
+        );
+        // The gameplay input adapters (mining, placement, hotbar) stop under
+        // the same window condition as look and movement.
+        app.configure_sets(
+            Update,
+            crate::world::GameplayInputSystems.run_if(player_input_active),
         );
         app.add_systems(PostUpdate, save_spawn_on_exit);
     }
@@ -3380,6 +3396,64 @@ mod tests {
             CursorGrabMode::None,
             "a disabled PlayerSystems set must stop the cursor system"
         );
+    }
+
+    #[derive(Resource, Default)]
+    struct GameplayInputRuns(u32);
+
+    /// `PlayerPlugin` and a probe system in `GameplayInputSystems`. With
+    /// `window`, a primary window with that focus and grab mode.
+    fn gameplay_input_app(window: Option<(bool, bevy::window::CursorGrabMode)>) -> App {
+        use bevy::window::{CursorOptions, PrimaryWindow};
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(bevy::input::InputPlugin)
+            .add_plugins(crate::world::WorldPlugin)
+            .add_plugins(PlayerPlugin::<crate::voxel::DefaultVoxel>::new());
+        app.init_resource::<GameplayInputRuns>().add_systems(
+            Update,
+            (|mut runs: ResMut<GameplayInputRuns>| runs.0 += 1)
+                .in_set(crate::world::GameplayInputSystems),
+        );
+        if let Some((focused, grab_mode)) = window {
+            app.world_mut().spawn((
+                Window {
+                    focused,
+                    ..default()
+                },
+                PrimaryWindow,
+                CursorOptions {
+                    grab_mode,
+                    ..default()
+                },
+            ));
+        }
+        app
+    }
+
+    fn gameplay_input_ran(window: Option<(bool, bevy::window::CursorGrabMode)>) -> bool {
+        let mut app = gameplay_input_app(window);
+        // Only `Update`: the plugin's `Startup` systems touch the disk.
+        app.world_mut().run_schedule(Update);
+        app.world().resource::<GameplayInputRuns>().0 == 1
+    }
+
+    #[test]
+    fn gameplay_input_runs_only_while_the_window_owns_input() {
+        use bevy::window::CursorGrabMode;
+        assert!(
+            !gameplay_input_ran(Some((true, CursorGrabMode::None))),
+            "free cursor"
+        );
+        assert!(
+            !gameplay_input_ran(Some((false, CursorGrabMode::Locked))),
+            "unfocused window"
+        );
+        assert!(
+            gameplay_input_ran(Some((true, CursorGrabMode::Locked))),
+            "captured"
+        );
+        assert!(gameplay_input_ran(None), "no primary window");
     }
 
     #[test]

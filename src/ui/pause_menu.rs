@@ -3286,6 +3286,71 @@ mod gameplay_input_tests {
         assert_eq!(selected(&app), 0);
     }
 
+    /// Runs one frame of 100 ms: a fifth of the time a dirt voxel needs.
+    fn short_frame(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(100));
+        app.update();
+    }
+
+    fn mining_progress(app: &App) -> (bool, f32) {
+        let state = app.world().resource::<crate::interaction::MiningState>();
+        (state.target.is_some(), state.progress)
+    }
+
+    #[derive(Resource)]
+    struct InputOpen(bool);
+
+    #[test]
+    fn half_done_mining_is_discarded_while_the_set_does_not_run() {
+        let (mut app, chunk) = adapters_app(false);
+        app.insert_resource(InputOpen(true));
+        app.configure_sets(
+            Update,
+            GameplayInputSystems.run_if(|open: Res<InputOpen>| open.0),
+        );
+        let before = solid(&app, chunk);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        short_frame(&mut app);
+        short_frame(&mut app);
+        let (mining, progress) = mining_progress(&app);
+        assert!(mining && progress > 0.0, "the held button mines");
+
+        app.insert_resource(InputOpen(false));
+        short_frame(&mut app);
+        assert_eq!(mining_progress(&app), (false, 0.0), "progress discarded");
+        assert_eq!(solid(&app, chunk), before);
+
+        // Still held at the same voxel: mining starts again from zero.
+        app.insert_resource(InputOpen(true));
+        short_frame(&mut app);
+        let (mining, progress) = mining_progress(&app);
+        assert!(mining);
+        assert!(progress <= 0.25, "restarted from zero, got {progress}");
+        assert_eq!(solid(&app, chunk), before);
+    }
+
+    #[test]
+    fn half_done_mining_is_discarded_when_the_menu_opens() {
+        let (mut app, _) = adapters_app(true);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        short_frame(&mut app);
+        short_frame(&mut app);
+        assert!(mining_progress(&app).1 > 0.0);
+
+        app.world_mut()
+            .resource_mut::<NextState<PauseState>>()
+            .set(PauseState::Paused);
+        short_frame(&mut app);
+        short_frame(&mut app);
+        assert_eq!(mining_progress(&app), (false, 0.0));
+    }
+
     #[test]
     fn without_the_pause_menu_the_adapters_run() {
         let (mut app, chunk) = adapters_app(false);

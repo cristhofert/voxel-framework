@@ -445,6 +445,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same. `type_complexity` and `too_many_arguments` are allowed for the whole
   crate in `Cargo.toml`; the other warnings were fixed without behavior
   changes (#184).
+- **Breaking:** the gameplay input adapters follow input ownership, like
+  player movement. `PlayerPlugin` runs `GameplayInputSystems` only while
+  `player_input_active` is true (the primary window is focused and its cursor
+  captured, or there is no primary window): with a free cursor or an
+  unfocused window, `MiningInputPlugin`, `PlacementInputPlugin` and
+  `HotbarPlugin` do nothing, and the wheel and number keys no longer change
+  the hotbar. `MiningInputPlugin` discards half-done mining (as `stop_mining`
+  does) in every frame where the set does not run, whatever condition stopped
+  it (pause menu, window, or a condition of the game): the crack no longer
+  stays on screen and the next press starts from zero. A game that wired the
+  adapter systems by hand with these conditions and its own stop-mining
+  system can use `MiningInputPlugin` instead. Automation scripts that mine,
+  place or scroll the hotbar in an app with `PlayerPlugin` now need a focused
+  window with a captured cursor, as movement already did (#195).
 
 ### Documentation
 

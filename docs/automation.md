@@ -302,6 +302,10 @@ any other plugin.
 - Player movement keys only act while the window is focused and the cursor is
   captured, as in normal play. A window started by a script is often not
   focused, so move the camera with `camera_teleport` instead of holding `W`.
+  With `PlayerPlugin`, mining, placement and hotbar input
+  (`GameplayInputSystems`) wait for the same condition, so a `mouse_button`,
+  `scroll` or digit `key` step does nothing in such a window
+  (`mouse_input.json` and the end of `input_while_paused.json` included).
   Gravity waits for the same condition: in such a window a grounded player
   does not fall, so a script alone cannot check a fall or a landing. The
   plugin does not fake that input. Give the window real focus and a real
