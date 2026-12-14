@@ -51,7 +51,7 @@ use bevy::prelude::*;
 use crate::chunk::Chunk;
 use crate::voxel::VoxelType;
 
-use crate::world::{ChunkManager, ChunkModified, record_voxel_edit};
+use crate::world::{ChunkManager, ChunkModified, edit_voxel};
 
 // ─── Resources ───────────────────────────────────────────────────────────────
 
@@ -120,33 +120,6 @@ pub struct VoxelPlaced {
 
 // ─── Free functions ───────────────────────────────────────────────────────────
 
-/// Sends [`ChunkModified`] for neighboring chunks that share the border of
-/// the voxel at `local` within `chunk_coord`.
-///
-/// Placement and mining on a chunk border also affects the adjacent chunk's
-/// mesh — its border faces need to be re-evaluated with the updated data.
-fn notify_border_neighbors(
-    chunk_coord: IVec3,
-    local: (usize, usize, usize),
-    modified: &mut MessageWriter<ChunkModified>,
-) {
-    use crate::chunk::CHUNK_SIZE;
-    let (x, y, z) = local;
-    let offsets: [(usize, IVec3); 6] = [
-        (x, IVec3::NEG_X),
-        (CHUNK_SIZE - 1 - x, IVec3::X),
-        (y, IVec3::NEG_Y),
-        (CHUNK_SIZE - 1 - y, IVec3::Y),
-        (z, IVec3::NEG_Z),
-        (CHUNK_SIZE - 1 - z, IVec3::Z),
-    ];
-    for (dist, dir) in offsets {
-        if dist == 0 {
-            modified.write(ChunkModified(chunk_coord + dir));
-        }
-    }
-}
-
 /// Compute the world-space center of a voxel given its chunk coord and local index.
 fn voxel_world_pos(chunk_coord: IVec3, local: (usize, usize, usize)) -> Vec3 {
     let chunk_origin = chunk_coord.as_vec3() * crate::chunk::CHUNK_SIZE as f32;
@@ -172,11 +145,13 @@ fn voxel_world_pos(chunk_coord: IVec3, local: (usize, usize, usize)) -> Vec3 {
 ///
 /// On success the function:
 ///
-/// 1. Writes `voxel` into the chunk at `(target_local.0, target_local.1,
-///    target_local.2)`.
-/// 2. Resets `state.cooldown_elapsed` to `0.0`.
-/// 3. Writes a [`VoxelPlaced`] message.
-/// 4. Writes a [`crate::world::ChunkModified`] message to trigger remeshing.
+/// 1. Writes `voxel` at `target_local` through the edit path
+///    ([`edit_voxel`]): the chunk is marked dirty, the exposed-face record
+///    is updated and [`crate::world::ChunkModified`] is sent for the chunk
+///    and its touching neighbours.
+/// 2. Records the placement face in the state byte ([`crate::chunk::face_to_state`]).
+/// 3. Resets `state.cooldown_elapsed` to `0.0`.
+/// 4. Writes a [`VoxelPlaced`] message.
 ///
 /// # Parameters
 ///
@@ -240,43 +215,30 @@ pub fn try_place_voxel<V: VoxelType>(
     let Some(entity) = manager.get_entity(target_chunk) else {
         return false;
     };
-
-    let Ok(mut chunk) = chunks.get_mut(entity) else {
-        return false;
-    };
-
     let (x, y, z) = target_local;
 
     // Only place into empty (non-solid) voxels.
-    if chunk.get(x, y, z).is_solid() {
+    if chunks
+        .get(entity)
+        .map_or(true, |chunk| chunk.get(x, y, z).is_solid())
+    {
         return false;
     }
 
-    let replaced = chunk.get(x, y, z);
-    chunk.set(x, y, z, voxel);
-    chunk.set_state(x, y, z, crate::chunk::face_to_state(face_normal));
-    record_voxel_edit(
-        target_chunk,
-        target_local,
-        replaced,
-        voxel,
-        manager,
-        chunks,
-        modified,
-    );
+    let cs = crate::chunk::CHUNK_SIZE as i32;
+    let world_voxel = target_chunk * cs + IVec3::new(x as i32, y as i32, z as i32);
+    edit_voxel(world_voxel, voxel, manager, chunks, modified);
+    if let Ok(mut chunk) = chunks.get_mut(entity) {
+        chunk.set_state(x, y, z, crate::chunk::face_to_state(face_normal));
+    }
     state.cooldown_elapsed = 0.0;
-
-    let world_pos = voxel_world_pos(target_chunk, target_local);
 
     placed.write(VoxelPlaced {
         chunk_coord: target_chunk,
         local: target_local,
-        world_pos,
+        world_pos: voxel_world_pos(target_chunk, target_local),
         face_normal,
     });
-
-    modified.write(ChunkModified(target_chunk));
-    notify_border_neighbors(target_chunk, target_local, modified);
 
     true
 }
@@ -740,11 +702,17 @@ mod tests {
     }
 
     #[test]
-    fn border_placement_marks_touching_neighbors_dirty() {
-        let mut world = placement_world(Chunk::new());
+    fn border_placement_remeshes_touching_loaded_neighbors() {
         let max = CHUNK_SIZE - 1;
+        // A corner voxel touches three neighbor chunks; two are loaded.
+        let mut world = world_with_chunks([
+            (IVec3::ZERO, Chunk::<DefaultVoxel>::new()),
+            (IVec3::new(-1, 0, 0), Chunk::new()),
+            (IVec3::new(0, 1, 0), Chunk::new()),
+        ]);
+        world.init_resource::<Messages<VoxelPlaced>>();
+        world.init_resource::<Messages<ChunkModified>>();
 
-        // A corner voxel touches three neighbor chunks.
         let mut state = ready_state();
         assert!(place(
             &mut world,
@@ -758,12 +726,7 @@ mod tests {
         coords.sort_by_key(|c| (c.x, c.y, c.z));
         assert_eq!(
             coords,
-            vec![
-                IVec3::new(-1, 0, 0),
-                IVec3::new(0, 0, -1),
-                IVec3::ZERO,
-                IVec3::new(0, 1, 0),
-            ]
+            vec![IVec3::new(-1, 0, 0), IVec3::ZERO, IVec3::new(0, 1, 0)]
         );
     }
 }

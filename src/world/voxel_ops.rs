@@ -43,7 +43,7 @@
 
 use bevy::prelude::*;
 
-use crate::chunk::{Chunk, ChunkCoord, world_to_chunk_coord, world_to_local_coord};
+use crate::chunk::{CHUNK_SIZE, Chunk, ChunkCoord, world_to_chunk_coord, world_to_local_coord};
 use crate::voxel::VoxelType;
 use crate::world::ChunkModified;
 
@@ -97,10 +97,11 @@ pub fn get_voxel_at<V: VoxelType>(
 
 /// Write a voxel at a world-space position.
 ///
-/// Converts `world_pos` to a chunk coordinate and a local voxel index, then
-/// writes `voxel` into the chunk.  As a side effect, emits a
-/// [`crate::world::ChunkModified`] message for the containing chunk so that
-/// the meshing and occlusion systems know to rebuild it.
+/// The voxel cell is the one containing `world_pos`; the write goes through the one
+/// edit path, [`edit_voxel`](super::edit_voxel): the chunk is marked dirty,
+/// the exposed-face record is updated and [`crate::world::ChunkModified`] is
+/// sent for the chunk and for the loaded neighbours whose border the voxel
+/// touches.
 ///
 /// # Parameters
 ///
@@ -108,18 +109,12 @@ pub fn get_voxel_at<V: VoxelType>(
 /// - `voxel` — The voxel value to write.
 /// - `manager` — Chunk registry used to find the entity for the enclosing chunk.
 /// - `chunks` — Mutable query for chunk voxel data.
-/// - `modified` — Message writer; receives a [`crate::world::ChunkModified`]
-///   event for the affected chunk on success.
+/// - `modified` — Message writer for [`crate::world::ChunkModified`].
 ///
 /// # Return value
 ///
-/// `true` if the write succeeded, `false` if the enclosing chunk is not loaded.
-///
-/// # Side effects
-///
-/// On success, writes one [`crate::world::ChunkModified`] message.  Downstream
-/// systems (mesher, occlusion, persistence) react to this event — it must not
-/// be suppressed.
+/// `true` if the enclosing chunk is loaded, `false` otherwise. Writing the
+/// voxel already stored there returns `true` and sends nothing.
 ///
 /// # Examples
 ///
@@ -146,18 +141,9 @@ pub fn set_voxel_at<V: VoxelType>(
     modified: &mut MessageWriter<ChunkModified>,
 ) -> bool {
     let coord: ChunkCoord = world_to_chunk_coord(world_pos);
-    let Some(entity) = manager.get_entity(coord) else {
-        return false;
-    };
-    let Ok(mut chunk) = chunks.get_mut(entity) else {
-        return false;
-    };
     let (x, y, z) = world_to_local_coord(world_pos);
-    let old = chunk.get(x, y, z);
-    chunk.set(x, y, z, voxel);
-    modified.write(ChunkModified(coord));
-    super::record_voxel_edit(coord, (x, y, z), old, voxel, manager, chunks, modified);
-    true
+    let world_voxel = coord * CHUNK_SIZE as i32 + IVec3::new(x as i32, y as i32, z as i32);
+    super::edit_voxel(world_voxel, voxel, manager, chunks, modified).is_some()
 }
 
 /// Read the state byte of the voxel at a world-space position.
@@ -275,11 +261,38 @@ mod tests {
         );
         assert_eq!(
             modified(&world),
+            // Each write is at the x = 0 border, so it remeshes both chunks.
             vec![
                 ChunkModified(IVec3::new(-1, 0, 0)),
-                ChunkModified(IVec3::ZERO)
+                ChunkModified(IVec3::ZERO),
+                ChunkModified(IVec3::ZERO),
+                ChunkModified(IVec3::new(-1, 0, 0)),
             ]
         );
+    }
+
+    #[test]
+    fn a_border_write_remeshes_the_loaded_neighbour() {
+        let mut world = two_chunk_world();
+        assert!(set(
+            &mut world,
+            Vec3::new(0.5, 8.5, 8.5),
+            DefaultVoxel::Rock
+        ));
+        assert_eq!(
+            modified(&world),
+            vec![
+                ChunkModified(IVec3::ZERO),
+                ChunkModified(IVec3::new(-1, 0, 0))
+            ]
+        );
+    }
+
+    #[test]
+    fn writing_the_stored_value_sends_nothing() {
+        let mut world = two_chunk_world();
+        assert!(set(&mut world, Vec3::new(8.5, 8.5, 8.5), DefaultVoxel::Air));
+        assert!(modified(&world).is_empty());
     }
 
     #[test]

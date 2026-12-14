@@ -47,8 +47,16 @@ use crate::voxel::VoxelType;
 /// A chunk remembers whether its data changed since it was generated, loaded
 /// from disk or last saved (see [`Chunk::is_dirty`]). [`Chunk::set`] and
 /// [`Chunk::set_state`] set the flag when they change a value; the persistence
-/// systems save only dirty chunks and clear it. Writing the public `states`
-/// array directly is **not** tracked — call [`Chunk::mark_dirty`] afterwards.
+/// systems save only dirty chunks and clear it.
+///
+/// ## Editing a loaded chunk
+///
+/// [`Chunk::set`] only writes the voxel. On a chunk that is already in the
+/// world it **bypasses the edit path**: the exposed-face record is not
+/// updated and nothing is remeshed. Edit loaded chunks through
+/// [`crate::world::VoxelEdits`] or [`crate::world::edit_voxel`], which do
+/// all of it. `Chunk::set` is for chunks that are not in the world yet:
+/// generators and chunk construction.
 ///
 /// ## Coordinate bounds
 ///
@@ -68,14 +76,10 @@ use crate::voxel::VoxelType;
 #[derive(Component, Clone, Debug)]
 pub struct Chunk<V: VoxelType> {
     voxels: Box<[V; CHUNK_VOLUME]>,
-    /// Per-voxel state bytes — parallel array to `voxels`.
-    ///
-    /// Bits 0–2 encode the placement face; bits 3–7 are reserved for games.
-    /// All states are initialised to `0` (face = +X, conventional default).
-    ///
-    /// Prefer [`Chunk::set_state`]: direct writes to this array do not mark
-    /// the chunk as modified (see [`Chunk::mark_dirty`]).
-    pub states: Box<[u8; CHUNK_VOLUME]>,
+    /// Per-voxel state bytes — parallel array to `voxels`. Bits 0–2 encode
+    /// the placement face; bits 3–7 are reserved for games. Read and written
+    /// through [`Chunk::get_state`] / [`Chunk::set_state`].
+    states: Box<[u8; CHUNK_VOLUME]>,
     /// Per-voxel record of faces uncovered by edits, one bit per face.
     /// Allocated on the first recorded face.
     exposed: Option<Box<[u8; CHUNK_VOLUME]>>,
@@ -144,10 +148,8 @@ impl<V: VoxelType> Chunk<V> {
         self.dirty = false;
     }
 
-    /// Marks the chunk as having unsaved changes.
-    ///
-    /// Needed only after writing the public `states` array directly, which the
-    /// chunk cannot observe.
+    /// Marks the chunk as having unsaved changes, so the persistence systems
+    /// save it even though no voxel or state byte changed.
     #[inline]
     pub fn mark_dirty(&mut self) {
         self.dirty = true;
@@ -193,9 +195,11 @@ impl<V: VoxelType> Chunk<V> {
     /// Each coordinate must be in `[0, CHUNK_SIZE)`. Use
     /// [`VoxelType::air`] to clear a voxel back to empty.
     ///
-    /// After calling this method on an already-spawned chunk entity, emit a
-    /// [`crate::world::ChunkModified`] event so that the mesh system
-    /// regenerates the chunk's geometry.
+    /// Marks the chunk dirty when the value changes, and does nothing else.
+    /// On a chunk that is already in the world this **bypasses the edit
+    /// path**: no exposed-face record and no remesh. Use
+    /// [`crate::world::VoxelEdits`] or [`crate::world::edit_voxel`] there.
+    /// Generators and chunk construction use this method.
     ///
     /// # Panics
     ///
@@ -247,8 +251,8 @@ impl<V: VoxelType> Chunk<V> {
     /// as in [`VoxelType::texture_layer`]).
     ///
     /// A generated chunk has no exposed faces. The record is filled by the
-    /// edit functions of [`crate::world`] (mining, placement, `set_voxel_at`)
-    /// through [`crate::world::record_voxel_edit`]; [`Chunk::set`] alone does
+    /// edit path ([`crate::world::edit_voxel`] and the functions built on it:
+    /// mining, placement, `set_voxel_at`); [`Chunk::set`] alone does
     /// not touch it, which is what keeps generation out of the record. The
     /// mesher reports it per face in
     /// [`ATTRIBUTE_FACE_EXPOSED`](crate::mesh::ATTRIBUTE_FACE_EXPOSED), and it

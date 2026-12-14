@@ -71,6 +71,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the app. A game no longer needs input and time resources or a task-pool
   run condition in its own app builder for tests. Saved data still goes
   under `worlds/<name>/` (#197).
+- One voxel edit path: `VoxelEdits<V>` (a system parameter with `get`, `set`
+  and `set_many`) and the pure functions `edit_voxel` / `edit_voxels` write
+  voxels of loaded chunks by world-voxel coordinate, mark the chunk dirty,
+  update the exposed-face record and send `ChunkModified` for the chunk and
+  the loaded neighbours whose border the voxel touches. A batch sends each
+  `ChunkModified` once. Mining, the mining adapter's 2×2 patch, placement
+  and `set_voxel_at` go through it (#208).
 - Automation scripts and the remote `voxel.run` method can drive the mouse:
   `mouse_button` presses, holds or releases a button (`left`, `right`,
   `middle`, `back`, `forward`, with the `tap` / `press` / `release` actions of
@@ -277,6 +284,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   add `InteractionCamera` to it; without it they do nothing and log one
   warning. New `InteractionRay` system parameter. The automation camera
   steps move the interaction camera when there is one.
+- **Breaking:** `record_voxel_edit` is no longer public and left the
+  prelude; edit through `VoxelEdits` / `edit_voxel` instead of
+  `Chunk::set` + `record_voxel_edit` + `ChunkModified`. `Chunk::states` is
+  private: use `get_state` / `set_state`. `Chunk::set` is documented as
+  bypassing the edit path on a loaded chunk. `set_voxel_at` no longer sends
+  `ChunkModified` when the voxel already held the value and now also sends
+  it for the touching border neighbours; mining and placement no longer send
+  it for neighbours that are not loaded (#208).
 - **Breaking:** the player's health is a stat and effects belong to the
   game. `PlayerHealth` is removed: the health is the stat
   `PlayerConfig::health_stat` (default `"health"`) in the `StatSet` that every

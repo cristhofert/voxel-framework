@@ -1075,7 +1075,7 @@ Every file the framework saves (chunk files, `player_data.json`, `settings.json`
 
 A chunk file starts with the four bytes `VXCH` and a format version byte (`1`), followed by one voxel byte per voxel, one state byte per voxel and, when the chunk has exposed faces, the `XFAC` section. Files written before 0.15 have no header and still load; files written by 0.15 cannot be read by older versions.
 
-`Chunk::is_dirty()` reports whether a chunk has unsaved changes. `Chunk::set` and `Chunk::set_state` track them for you; if you write the public `Chunk::states` array directly, call `Chunk::mark_dirty()` so the change is saved.
+`Chunk::is_dirty()` reports whether a chunk has unsaved changes. `Chunk::set` and `Chunk::set_state` track them for you, and the voxel and state arrays cannot be written any other way. Edit loaded chunks through `VoxelEdits` (see [Editing voxels](#editing-voxels)) so the edit is also remeshed and recorded.
 
 ## Meshing budget
 
@@ -1211,6 +1211,40 @@ Without it (or with two), `mining_input_system`, `placement_input_system` and
 `crosshair_target_system` do nothing, and each logs one warning when a
 `Camera3d` exists. The automation `camera_teleport` and `camera_look_at`
 steps move the interaction camera too when there is one.
+
+## Editing voxels
+
+Every edit of a loaded chunk goes through one path that writes the voxel,
+marks the chunk dirty (so it is saved), updates the record of
+[faces exposed by edits](#faces-exposed-by-mining) and sends `ChunkModified`
+for the chunk and for the loaded neighbours whose border the voxel touches,
+so they are remeshed. Mining, placement and `set_voxel_at` use it.
+
+A game system takes the `VoxelEdits<V>` system parameter. Voxels are
+addressed by world-voxel coordinate (the integer cell containing a world
+position):
+
+```rust
+fn dig_a_hole(mut edits: VoxelEdits<DefaultVoxel>) {
+    // Returns the voxel that was there, or None when its chunk is not loaded.
+    edits.set(IVec3::new(4, 10, -2), DefaultVoxel::Air);
+
+    // A batch remeshes each touched chunk once and returns how many voxels changed.
+    edits.set_many((0..4).map(|y| (IVec3::new(4, 9 - y, -2), DefaultVoxel::Air)));
+
+    // Reads go through the same parameter.
+    let below = edits.get(IVec3::new(4, 5, -2));
+}
+```
+
+Writing the value already stored changes nothing and sends nothing. Code that
+already holds `Res<ChunkManager>`, a `Query<&mut Chunk<V>>` and a
+`MessageWriter<ChunkModified>` calls the pure functions `edit_voxel` and
+`edit_voxels` instead.
+
+`Chunk::set` only writes the voxel: it is for chunks that are not in the world
+yet (generators, chunk construction). On a loaded chunk it bypasses the edit
+path, so the change is saved but not remeshed and not recorded.
 
 ## Mining & Placement
 
@@ -2636,13 +2670,13 @@ how the two look is the game's material.
 - **The record.** `Chunk::exposed_faces(x, y, z)` returns one bit per face
   (bit `i` = face index `i`: `0` +Y, `1` -Y, `2` +X, `3` -X, `4` +Z, `5` -Z).
   A generated chunk has none.
-- **What fills it.** `set_voxel_at`, `tick_mining`, the mining input adapter
-  and `try_place_voxel` call `record_voxel_edit`. Removing a voxel marks the
+- **What fills it.** The [edit path](#editing-voxels) (`VoxelEdits`,
+  `edit_voxel`, and the mining, placement and `set_voxel_at` functions built
+  on it). Removing a voxel marks the
   faces of its drawn neighbors that looked at it, also across chunk borders.
   Filling a cell covers those faces again and they leave the record. The
   faces of a placed voxel are not exposed faces. `Chunk::set` alone does not
-  touch the record (that is what keeps generation out of it); a game that
-  edits chunks directly calls `record_voxel_edit` itself.
+  touch the record (that is what keeps generation out of it).
 - **What the material sees.** Every terrain mesh has the vertex attribute
   `mesh::ATTRIBUTE_FACE_EXPOSED` (`Float32`): `1.0` on the vertices of an exposed
   face, `0.0` elsewhere. A fresh face and an original face never merge into

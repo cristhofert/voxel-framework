@@ -49,8 +49,10 @@ rules.
   not unified: `WorldConfig::seed` and each generator's own configuration
   (for example the asteroid generator's `seed`) are separate today.
 - Every voxel edit goes through one API that marks the chunk dirty, records
-  the edit for persistence and notifies meshing. **Pending**: edits are made
-  through several paths today (audit finding I5).
+  the edit for persistence and notifies meshing. **Holds**: `VoxelEdits` /
+  `edit_voxel` / `edit_voxels`, used by mining, placement and
+  `set_voxel_at` (#208). `Chunk::set` stays public for generators and chunk
+  construction; on a loaded chunk it is a documented bypass.
 - Streaming follows `ViewerPosition`, which the game (or `PlayerPlugin`)
   updates every frame. **Holds.**
 

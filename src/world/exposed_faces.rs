@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use crate::chunk::{CHUNK_SIZE, Chunk};
 use crate::voxel::VoxelType;
 
-use super::{ChunkManager, ChunkModified};
+use super::ChunkManager;
 
 /// The six face directions in face-index order: `0` = +Y, `1` = -Y, `2` = +X,
 /// `3` = -X, `4` = +Z, `5` = -Z. The opposite of face `i` is `i ^ 1`.
@@ -42,24 +42,24 @@ fn is_drawn<V: VoxelType>(voxel: V) -> bool {
 ///   covered again and leave the record. The faces of a placed voxel are not
 ///   exposed faces.
 ///
-/// Neighbors in other loaded chunks are updated too, and a [`ChunkModified`]
-/// is written for each chunk other than `chunk_coord` whose record changed,
-/// so its mesh is rebuilt. Neighbors in chunks that are not loaded are
-/// skipped. A chunk whose record changes becomes dirty and is saved like any
-/// edited chunk.
+/// Neighbors in other loaded chunks are updated too, and each chunk other
+/// than `chunk_coord` whose record changed is added to `touched` (once), so
+/// the caller sends it a [`ChunkModified`] and its mesh is rebuilt.
+/// Neighbors in chunks that are not loaded are skipped. A chunk whose record
+/// changes becomes dirty and is saved like any edited chunk.
 ///
-/// [`set_voxel_at`](super::set_voxel_at), [`tick_mining`](crate::interaction::tick_mining),
-/// the mining input adapter and [`try_place_voxel`](crate::interaction::try_place_voxel)
-/// call this. A game that edits chunks with [`Chunk::set`] directly calls it
-/// itself, or leaves the record alone on purpose.
-pub fn record_voxel_edit<V: VoxelType>(
+/// Only the edit path ([`edit_voxel`](super::edit_voxel) and its batch and
+/// system-parameter forms) calls this.
+///
+/// [`ChunkModified`]: super::ChunkModified
+pub(crate) fn record_voxel_edit<V: VoxelType>(
     chunk_coord: IVec3,
     local: (usize, usize, usize),
     old: V,
     new: V,
     manager: &ChunkManager,
     chunks: &mut Query<&mut Chunk<V>>,
-    modified: &mut MessageWriter<ChunkModified>,
+    touched: &mut Vec<IVec3>,
 ) {
     if old == new {
         return;
@@ -105,8 +105,8 @@ pub fn record_voxel_edit<V: VoxelType>(
         };
         if after != before {
             chunk.set_exposed_faces(x, y, z, after);
-            if neighbor_chunk != chunk_coord {
-                modified.write(ChunkModified(neighbor_chunk));
+            if neighbor_chunk != chunk_coord && !touched.contains(&neighbor_chunk) {
+                touched.push(neighbor_chunk);
             }
         }
     }
@@ -117,7 +117,7 @@ mod tests {
     use super::*;
     use crate::test_support::world_with_chunks;
     use crate::voxel::DefaultVoxel;
-    use crate::world::{get_voxel_at, set_voxel_at};
+    use crate::world::{ChunkModified, get_voxel_at, set_voxel_at};
     use bevy::ecs::message::Messages;
     use bevy::ecs::system::SystemState;
 

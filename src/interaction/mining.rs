@@ -61,7 +61,7 @@ use crate::items::{HotbarState, ItemType};
 use crate::player::PlayerModifiers;
 use crate::voxel::VoxelType;
 
-use crate::world::{ChunkManager, ChunkModified, record_voxel_edit};
+use crate::world::{ChunkManager, ChunkModified, edit_voxel};
 
 // ─── Resources ───────────────────────────────────────────────────────────────
 
@@ -204,8 +204,8 @@ pub struct MiningProgress {
 // ─── Free functions ───────────────────────────────────────────────────────────
 
 /// Breaks a single voxel at world-voxel coordinates `world_voxel` if it is
-/// solid, its chunk is loaded, and the active tool meets its mining level. Emits [`VoxelBroken`], [`ChunkModified`],
-/// and border-neighbor notifications.
+/// solid, its chunk is loaded, and the active tool meets its mining level.
+/// The voxel goes through the edit path ([`edit_voxel`]); emits [`VoxelBroken`].
 fn break_voxel<V: VoxelType>(
     world_voxel: IVec3,
     tool_level: u8,
@@ -215,50 +215,25 @@ fn break_voxel<V: VoxelType>(
     broken: &mut MessageWriter<VoxelBroken>,
     modified: &mut MessageWriter<ChunkModified>,
 ) {
-    use crate::chunk::CHUNK_SIZE;
-    let cs = CHUNK_SIZE as i32;
-    let chunk_coord = IVec3::new(
-        world_voxel.x.div_euclid(cs),
-        world_voxel.y.div_euclid(cs),
-        world_voxel.z.div_euclid(cs),
-    );
-    let local = (
-        world_voxel.x.rem_euclid(cs) as usize,
-        world_voxel.y.rem_euclid(cs) as usize,
-        world_voxel.z.rem_euclid(cs) as usize,
-    );
-
-    let Some(entity) = manager.get_entity(chunk_coord) else {
+    let (chunk_coord, local) = crate::world::voxel_edits::split(world_voxel);
+    let Some(voxel) = manager
+        .get_entity(chunk_coord)
+        .and_then(|entity| chunks.get(entity).ok())
+        .map(|chunk| chunk.get(local.0, local.1, local.2))
+    else {
         return;
     };
-    let Ok(mut chunk) = chunks.get_mut(entity) else {
-        return;
-    };
-    let voxel = chunk.get(local.0, local.1, local.2);
     if !voxel.is_solid() || tool_level < blocks.mining_level_of(voxel) {
         return;
     }
-    let voxel_byte = voxel.to_byte();
-    chunk.set(local.0, local.1, local.2, V::air());
-    record_voxel_edit(
-        chunk_coord,
-        local,
-        voxel,
-        V::air(),
-        manager,
-        chunks,
-        modified,
-    );
+    edit_voxel(world_voxel, V::air(), manager, chunks, modified);
 
-    let wp = voxel_world_pos(chunk_coord, local);
     broken.write(VoxelBroken {
         chunk_coord,
         local,
-        world_pos: wp,
-        voxel_byte,
+        world_pos: voxel_world_pos(chunk_coord, local),
+        voxel_byte: voxel.to_byte(),
     });
-    modified.write(ChunkModified(chunk_coord));
-    notify_border_neighbors(chunk_coord, local, modified);
 }
 
 /// Returns the three extra world-voxel offsets that form a 2×2 square on the
@@ -292,34 +267,6 @@ fn quad_offsets(face_normal: Vec3, hit_point: Vec3, voxel_center: Vec3) -> [IVec
     [du, dv, du + dv]
 }
 
-/// Sends [`ChunkModified`] for any neighboring chunks whose border shares the
-/// face of the voxel at `local` within `chunk_coord`.
-///
-/// When a voxel on the edge of a chunk is added or removed, the adjacent
-/// chunk's mesh must also be regenerated — its border faces were previously
-/// culled by this voxel and are now exposed (or vice versa for placement).
-fn notify_border_neighbors(
-    chunk_coord: IVec3,
-    local: (usize, usize, usize),
-    modified: &mut MessageWriter<ChunkModified>,
-) {
-    use crate::chunk::CHUNK_SIZE;
-    let (x, y, z) = local;
-    let offsets: [(usize, IVec3); 6] = [
-        (x, IVec3::NEG_X),
-        (CHUNK_SIZE - 1 - x, IVec3::X),
-        (y, IVec3::NEG_Y),
-        (CHUNK_SIZE - 1 - y, IVec3::Y),
-        (z, IVec3::NEG_Z),
-        (CHUNK_SIZE - 1 - z, IVec3::Z),
-    ];
-    for (dist, dir) in offsets {
-        if dist == 0 {
-            modified.write(ChunkModified(chunk_coord + dir));
-        }
-    }
-}
-
 /// Compute the world-space center of a voxel given its chunk coord and local index.
 fn voxel_world_pos(chunk_coord: IVec3, local: (usize, usize, usize)) -> Vec3 {
     let chunk_origin = chunk_coord.as_vec3() * crate::chunk::CHUNK_SIZE as f32;
@@ -336,10 +283,12 @@ fn voxel_world_pos(chunk_coord: IVec3, local: (usize, usize, usize)) -> Vec3 {
 /// Call this **every frame** while the mine button is held.  When the
 /// accumulated time reaches `config.break_time` the function:
 ///
-/// 1. Sets the target voxel to air (if the chunk is loaded).
+/// 1. Sets the target voxel to air through the edit path ([`edit_voxel`]),
+///    if the chunk is loaded: the chunk is marked dirty, the exposed faces
+///    are recorded and [`ChunkModified`] is sent for it and its touching
+///    neighbours.
 /// 2. Writes a [`VoxelBroken`] message.
-/// 3. Writes a [`ChunkModified`] message to trigger remeshing.
-/// 4. Resets `state` so a new target can start fresh.
+/// 3. Resets `state` so a new target can start fresh.
 ///
 /// A [`MiningProgress`] message is written on **every** call, including the
 /// break frame.
@@ -440,24 +389,12 @@ pub fn tick_mining<V: VoxelType>(
 
     if state.progress >= 1.0 && state.effective_break_time < f32::MAX {
         // Destroy the voxel if the chunk is loaded.
-        let mut voxel_byte = V::air().to_byte();
-        if let Some(entity) = manager.get_entity(target_chunk)
-            && let Ok(mut chunk) = chunks.get_mut(entity)
-        {
-            let (x, y, z) = target_local;
-            let voxel = chunk.get(x, y, z);
-            voxel_byte = voxel.to_byte();
-            chunk.set(x, y, z, V::air());
-            record_voxel_edit(
-                target_chunk,
-                target_local,
-                voxel,
-                V::air(),
-                manager,
-                chunks,
-                modified,
-            );
-        }
+        let cs = crate::chunk::CHUNK_SIZE as i32;
+        let (x, y, z) = target_local;
+        let world_voxel = target_chunk * cs + IVec3::new(x as i32, y as i32, z as i32);
+        let voxel_byte = edit_voxel(world_voxel, V::air(), manager, chunks, modified)
+            .unwrap_or(V::air())
+            .to_byte();
 
         broken.write(VoxelBroken {
             chunk_coord: target_chunk,
@@ -465,9 +402,6 @@ pub fn tick_mining<V: VoxelType>(
             world_pos,
             voxel_byte,
         });
-
-        modified.write(ChunkModified(target_chunk));
-        notify_border_neighbors(target_chunk, target_local, modified);
 
         // Reset state.
         state.target = None;
