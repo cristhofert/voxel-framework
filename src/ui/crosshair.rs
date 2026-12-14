@@ -35,14 +35,15 @@ use crate::world::raycast::raycast;
 ///
 /// | Field       | Default              | Notes |
 /// |-------------|----------------------|-------|
-/// | `color`     | `[1,1,1,1]` (white)  | RGBA, linear |
+/// | `color`     | `[1,1,1,1]` (white)  | RGBA, sRGB |
 /// | `size`      | `20.0` px            | Half-length of each arm |
 /// | `gap`       | `4.0` px             | Empty space between center and arm start |
 /// | `thickness` | `2.0` px             | Width of each arm quad |
 /// | `visible`   | `true`               | `false` skips spawning entirely |
 #[derive(Resource, Debug, Clone)]
 pub struct CrosshairConfig {
-    /// RGBA color of the four crosshair arm quads in linear sRGB.
+    /// RGBA color of the four crosshair arm quads, in sRGB with straight alpha
+    /// like every `[f32; 4]` color of the UI configuration.
     /// Alpha controls overall transparency of the overlay.
     pub color: [f32; 4],
     /// Half-length of each arm in logical (UI) pixels. The total visual width

@@ -289,7 +289,7 @@ fn fit_hotbar(
     }
 }
 
-fn slot_color(config: &HotbarUiConfig, selected: bool, fade: f32) -> Color {
+pub(super) fn slot_color(config: &HotbarUiConfig, selected: bool, fade: f32) -> Color {
     let [r, g, b, a] = if selected {
         config.selected_color
     } else {
