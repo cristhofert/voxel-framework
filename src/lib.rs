@@ -153,6 +153,7 @@ pub mod crafting;
 pub mod effects;
 pub mod fragments;
 pub mod generator;
+pub mod headless;
 #[cfg(feature = "items")]
 pub mod items;
 pub mod lighting;

@@ -72,6 +72,9 @@ pub use crate::generator::{
     MultiGeneratorPlugin, RegionGenerator,
 };
 
+// Headless composition
+pub use crate::headless::{GenerationOffPlugin, HeadlessAssetsPlugin, HeadlessPlugins};
+
 // Mesh plugin
 pub use crate::mesh::MeshPlugin;
 

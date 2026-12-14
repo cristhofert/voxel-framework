@@ -158,6 +158,17 @@ entity. Do not invent automatic stats/effects bridges, player discovery,
 gameplay rules, or genre presets. See [`docs/hud.md`](./docs/hud.md) and the
 feature-independent [`examples/hud.rs`](./examples/hud.rs).
 
+## Headless tests
+
+`HeadlessPlugins` stands in for `DefaultPlugins` so a game's real
+composition builds and updates in `cargo test` with no window, GPU or audio
+device: task pools (generation runs), time, assets, states, keyboard and
+mouse input, and empty `Mesh` / `Image` / `StandardMaterial` / `Font` /
+`AudioSource` storage. `HeadlessPlugins::without_generation()` stops
+`GeneratorSystems` for tests that insert their own chunks. It does not move
+saved data: point `WorldDataDir` and `PersistenceConfig` at a temporary
+directory. See the README "Headless Tests" section.
+
 ## Test automation
 
 With the `automation` feature, `AutomationPlugin::enabled(config)` lets a

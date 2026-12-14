@@ -60,6 +60,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (source-breaking for `SfxConfig` struct literals), the systems
   `mining_progress_sfx_system` and `hotbar_sfx_system`, and
   `MiningSfxState` (#202).
+- `HeadlessPlugins`, a stand-in for `DefaultPlugins` that runs a game's
+  composition of framework plugins with no window, GPU or audio device, for
+  integration tests, smoke runs and tools: Bevy's task pools, time, frame
+  count, assets, states and keyboard/mouse input (with the `MouseMotion` and
+  `MouseWheel` messages), plus `HeadlessAssetsPlugin`, which registers empty
+  `Mesh`, `Image`, `StandardMaterial`, `Font` and `AudioSource` storage.
+  `HeadlessPlugins::without_generation()` adds `GenerationOffPlugin`, which
+  keeps `GeneratorSystems` from running while the generator plugins stay in
+  the app. A game no longer needs input and time resources or a task-pool
+  run condition in its own app builder for tests. Saved data still goes
+  under `worlds/<name>/` (#197).
 - Automation scripts and the remote `voxel.run` method can drive the mouse:
   `mouse_button` presses, holds or releases a button (`left`, `right`,
   `middle`, `back`, `forward`, with the `tap` / `press` / `release` actions of
