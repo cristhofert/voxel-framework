@@ -649,6 +649,124 @@ pub struct HudStyleOverride {
     pub z_index: Option<i32>,
 }
 
+impl HudStyleOverride {
+    /// Replaces every field of `self` that `top` sets.
+    fn overlay(&mut self, top: &HudStyleOverride) {
+        fn take<T: Copy>(field: &mut Option<T>, top: Option<T>) {
+            if top.is_some() {
+                *field = top;
+            }
+        }
+        take(&mut self.font_size, top.font_size);
+        take(&mut self.text_color, top.text_color);
+        take(&mut self.background_color, top.background_color);
+        take(&mut self.foreground_color, top.foreground_color);
+        take(&mut self.padding, top.padding);
+        take(&mut self.gap, top.gap);
+        take(&mut self.bar_size, top.bar_size);
+        take(&mut self.icon_size, top.icon_size);
+        take(&mut self.segment_size, top.segment_size);
+        take(&mut self.z_index, top.z_index);
+    }
+}
+
+/// When a [`HudConditionalStyle`] applies, read from published values.
+///
+/// The framework gives no meaning to the value or the threshold: the game
+/// chooses both. A condition whose value is missing, or published with
+/// another kind, does not hold and is reported with a [`HudDiagnostic`]
+/// whose binding is [`HudBindingKind::Style`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum HudStyleCondition {
+    /// Holds while the published [`HudValue::Bool`] is `true`: a state the
+    /// game sets.
+    Flag(HudValueId),
+    /// Holds while the [clamped ratio](HudScalar::clamped_ratio) of the
+    /// published [`HudValue::Scalar`] is strictly below `ratio`.
+    RatioBelow {
+        /// Published scalar value.
+        value: HudValueId,
+        /// Threshold on the clamped ratio, normally within `0.0..=1.0`.
+        ratio: f32,
+    },
+    /// Holds while the [clamped ratio](HudScalar::clamped_ratio) of the
+    /// published [`HudValue::Scalar`] is at or above `ratio`.
+    RatioAtLeast {
+        /// Published scalar value.
+        value: HudValueId,
+        /// Threshold on the clamped ratio, normally within `0.0..=1.0`.
+        ratio: f32,
+    },
+}
+
+impl HudStyleCondition {
+    /// Holds while the published boolean `value` is `true`.
+    pub fn flag(value: impl Into<HudValueId>) -> Self {
+        Self::Flag(value.into())
+    }
+
+    /// Holds while the clamped ratio of the published scalar `value` is below `ratio`.
+    pub fn ratio_below(value: impl Into<HudValueId>, ratio: f32) -> Self {
+        Self::RatioBelow {
+            value: value.into(),
+            ratio,
+        }
+    }
+
+    /// Holds while the clamped ratio of the published scalar `value` is at or above `ratio`.
+    pub fn ratio_at_least(value: impl Into<HudValueId>, ratio: f32) -> Self {
+        Self::RatioAtLeast {
+            value: value.into(),
+            ratio,
+        }
+    }
+
+    /// Returns the id of the published value the condition reads.
+    pub fn value_id(&self) -> &HudValueId {
+        match self {
+            Self::Flag(value)
+            | Self::RatioBelow { value, .. }
+            | Self::RatioAtLeast { value, .. } => value,
+        }
+    }
+
+    /// Whether the condition holds, or the problem with its value.
+    fn holds(&self, values: &HudValueSet) -> Result<bool, HudDiagnosticKind> {
+        let id = self.value_id();
+        let Some(value) = values.get(id.as_str()) else {
+            return Err(HudDiagnosticKind::MissingValue {
+                value: id.clone(),
+                binding: HudBindingKind::Style,
+            });
+        };
+        match (self, value) {
+            (Self::Flag(_), HudValue::Bool(flag)) => Ok(*flag),
+            (Self::RatioBelow { ratio, .. }, HudValue::Scalar(scalar)) => {
+                Ok(scalar.clamped_ratio() < *ratio)
+            }
+            (Self::RatioAtLeast { ratio, .. }, HudValue::Scalar(scalar)) => {
+                Ok(scalar.clamped_ratio() >= *ratio)
+            }
+            (_, value) => Err(HudDiagnosticKind::MismatchedValue {
+                value: id.clone(),
+                binding: HudBindingKind::Style,
+                actual: value.kind(),
+            }),
+        }
+    }
+}
+
+/// A style laid over an element's own [`HudStyleOverride`] while its
+/// condition holds. Added with [`HudElementDefinition::style_when`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HudConditionalStyle {
+    /// When the style applies.
+    pub when: HudStyleCondition,
+    /// The fields it sets; fields left `None` keep the element's style.
+    pub style: HudStyleOverride,
+}
+
 /// Author-defined presentation and placement for one HUD element.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HudElementDefinition {
@@ -659,6 +777,8 @@ pub struct HudElementDefinition {
     visible_when: Option<HudValueId>,
     fallback: Option<HudValue>,
     style: HudStyleOverride,
+    #[serde(default)]
+    conditional_styles: Vec<HudConditionalStyle>,
     // An asset handle is runtime state, not definition data: it is left out
     // of serialization and of `HudElementSnapshot`.
     #[serde(skip)]
@@ -676,6 +796,7 @@ impl HudElementDefinition {
             visible_when: None,
             fallback: None,
             style: HudStyleOverride::default(),
+            conditional_styles: Vec::new(),
             font: None,
         }
     }
@@ -707,6 +828,33 @@ impl HudElementDefinition {
     /// Sets narrow visual overrides for this element.
     pub fn style(mut self, style: HudStyleOverride) -> Self {
         self.style = style;
+        self
+    }
+
+    /// Adds a style that applies while `condition` holds, without replacing
+    /// the definition.
+    ///
+    /// The element's own [`style`](Self::style) is the base. Every rule whose
+    /// condition holds is laid over it in the order the rules were added: a
+    /// later rule wins for the fields it sets, and [`HudTheme`] fills the
+    /// fields no override sets. The style follows the published values in
+    /// the same `Render` pass, keeping the element's entities.
+    ///
+    /// ```
+    /// # use voxel_framework::prelude::*;
+    /// let warning = HudStyleOverride {
+    ///     foreground_color: Some([1.0, 0.25, 0.1, 1.0]),
+    ///     ..Default::default()
+    /// };
+    /// let bar = HudElementDefinition::new("reserve", HudPresentation::Bar(HudBar::new("reserve")))
+    ///     .style_when(HudStyleCondition::ratio_below("reserve", 0.2), warning);
+    /// assert_eq!(bar.conditional_styles().len(), 1);
+    /// ```
+    pub fn style_when(mut self, condition: HudStyleCondition, style: HudStyleOverride) -> Self {
+        self.conditional_styles.push(HudConditionalStyle {
+            when: condition,
+            style,
+        });
         self
     }
 
@@ -756,6 +904,11 @@ impl HudElementDefinition {
         &self.style
     }
 
+    /// Returns this element's conditional styles, in the order they were added.
+    pub fn conditional_styles(&self) -> &[HudConditionalStyle] {
+        &self.conditional_styles
+    }
+
     /// Returns this element's font override, if any.
     pub fn font_override(&self) -> Option<&Handle<Font>> {
         self.font.as_ref()
@@ -771,6 +924,7 @@ impl HudElementDefinition {
             visible_when: self.visible_when.clone(),
             fallback: self.fallback.clone(),
             style: self.style.clone(),
+            conditional_styles: self.conditional_styles.clone(),
         }
     }
 }
@@ -792,6 +946,9 @@ pub struct HudElementSnapshot {
     pub fallback: Option<HudValue>,
     /// Narrow visual overrides.
     pub style: HudStyleOverride,
+    /// Styles laid over `style` while their condition holds, in order.
+    #[serde(default)]
+    pub conditional_styles: Vec<HudConditionalStyle>,
 }
 
 /// Serializable inspection snapshot of one published HUD value.
@@ -829,6 +986,8 @@ pub enum HudDefinitionError {
         /// Name of the rejected field.
         field: &'static str,
     },
+    /// A [`HudStyleCondition`] threshold is NaN or infinite.
+    NonFiniteStyleThreshold,
 }
 
 impl fmt::Display for HudDefinitionError {
@@ -853,6 +1012,9 @@ impl fmt::Display for HudDefinitionError {
                     f,
                     "HUD style field `{field}` must be finite and non-negative"
                 )
+            }
+            Self::NonFiniteStyleThreshold => {
+                f.write_str("HUD style condition thresholds must be finite")
             }
         }
     }
@@ -1165,6 +1327,8 @@ pub enum HudBindingKind {
     Presentation,
     /// Boolean value controlling element visibility.
     Visibility,
+    /// Value read by a [`HudStyleCondition`].
+    Style,
 }
 
 /// Message emitted when an element enters a new resolution failure state.
@@ -1200,7 +1364,7 @@ pub enum HudSystemSet {
 ///
 /// Text is drawn with [`UiFonts::text`](crate::ui::UiFonts::text), or with the
 /// element's own [`HudElementDefinition::font`]. The plugin initializes
-/// [`UiFonts`](crate::ui::UiFonts) with the engine default font when the game
+/// [`UiFonts`] with the engine default font when the game
 /// has not inserted it, and redraws the retained text when it changes.
 pub struct VoxelHudPlugin;
 
@@ -2339,7 +2503,8 @@ fn resolve_hud_element(
     }
 
     let layout = resolve_layout(definition);
-    let style = match resolve_style(theme, definition.style_override()) {
+    let (effective_style, style_failure) = effective_style_override(definition, values);
+    let style = match resolve_style(theme, &effective_style) {
         Ok(style) => style,
         Err(field) => {
             return (
@@ -2367,7 +2532,7 @@ fn resolve_hud_element(
                     style,
                     presentation: safe_presentation,
                 },
-                None,
+                style_failure,
             );
         }
         Err(failure) => {
@@ -2400,7 +2565,7 @@ fn resolve_hud_element(
                 style,
                 presentation,
             },
-            failure,
+            failure.or(style_failure),
         ),
         PresentationResolution::Hidden { failure } => (
             ResolvedHudElement {
@@ -2632,6 +2797,27 @@ fn safe_default_layout() -> ResolvedHudLayout {
     }
 }
 
+/// The element's own override with every holding conditional style laid over
+/// it, and the first problem found with a condition's value. A condition
+/// that cannot be read does not hold.
+fn effective_style_override(
+    definition: &HudElementDefinition,
+    values: &HudValueSet,
+) -> (HudStyleOverride, Option<HudDiagnosticKind>) {
+    let mut style = definition.style_override().clone();
+    let mut failure = None;
+    for rule in definition.conditional_styles() {
+        match rule.when.holds(values) {
+            Ok(true) => style.overlay(&rule.style),
+            Ok(false) => {}
+            Err(problem) => {
+                failure.get_or_insert(problem);
+            }
+        }
+    }
+    (style, failure)
+}
+
 fn resolve_style(
     theme: &HudTheme,
     style: &HudStyleOverride,
@@ -2752,7 +2938,17 @@ fn validate_definition(definition: &HudElementDefinition) -> Result<(), HudRegis
         }
     }
 
-    validate_style(&definition.style).map_err(invalid)
+    validate_style(&definition.style).map_err(invalid)?;
+    for rule in definition.conditional_styles() {
+        if let HudStyleCondition::RatioBelow { ratio, .. }
+        | HudStyleCondition::RatioAtLeast { ratio, .. } = &rule.when
+            && !ratio.is_finite()
+        {
+            return Err(invalid(HudDefinitionError::NonFiniteStyleThreshold));
+        }
+        validate_style(&rule.style).map_err(invalid)?;
+    }
+    Ok(())
 }
 
 fn expected_kinds(presentation: &HudPresentation) -> &'static str {
@@ -4982,6 +5178,290 @@ mod font_tests {
         assert_eq!(
             serde_json::from_str::<HudElementDefinition>(&serialized).unwrap(),
             plain
+        );
+    }
+}
+
+#[cfg(test)]
+mod conditional_style_tests {
+    use super::tests::{children_for, root_for, text_definition};
+    use super::*;
+
+    const WARN: [f32; 4] = [1.0, 0.3, 0.1, 1.0];
+    const BASE: [f32; 4] = [0.1, 0.9, 0.1, 1.0];
+
+    fn warning() -> HudStyleOverride {
+        HudStyleOverride {
+            foreground_color: Some(WARN),
+            text_color: Some(WARN),
+            ..default()
+        }
+    }
+
+    fn app_with(definition: HudElementDefinition) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, VoxelHudPlugin));
+        app.world_mut()
+            .resource_mut::<HudRegistry>()
+            .register(definition)
+            .unwrap();
+        app
+    }
+
+    fn publish(app: &mut App, id: &str, value: impl Into<HudValue>) {
+        app.world_mut()
+            .resource_mut::<HudValueSet>()
+            .insert_or_replace(id, value);
+    }
+
+    fn child(app: &mut App, id: &str, kind: HudChildKind) -> Entity {
+        children_for(app, id)
+            .into_iter()
+            .find_map(|(child, entity)| (child == kind).then_some(entity))
+            .unwrap()
+    }
+
+    fn fill_color(app: &mut App) -> Color {
+        let fill = child(app, "reserve", HudChildKind::BarFill);
+        app.world().get::<BackgroundColor>(fill).unwrap().0
+    }
+
+    fn resolve_one(
+        definition: HudElementDefinition,
+        values: &HudValueSet,
+        tracker: &mut HudDiagnosticTracker,
+    ) -> ResolvedHud {
+        let mut registry = HudRegistry::new();
+        registry.register(definition).unwrap();
+        resolve_hud(&registry, values, &HudTheme::default(), |_| true, tracker)
+    }
+
+    #[test]
+    fn a_ratio_rule_follows_the_value_with_the_same_entities() {
+        let mut app = app_with(
+            HudElementDefinition::new("reserve", HudPresentation::Bar(HudBar::new("oxygen")))
+                .style_when(HudStyleCondition::ratio_below("oxygen", 0.2), warning()),
+        );
+        let theme = color_from_array(HudTheme::default().foreground_color);
+        publish(
+            &mut app,
+            "oxygen",
+            HudScalar::new(50.0, 0.0, 100.0).unwrap(),
+        );
+        app.update();
+        let root = root_for(&mut app, "reserve");
+        let fill = child(&mut app, "reserve", HudChildKind::BarFill);
+        assert_eq!(fill_color(&mut app), theme);
+
+        publish(
+            &mut app,
+            "oxygen",
+            HudScalar::new(10.0, 0.0, 100.0).unwrap(),
+        );
+        app.update();
+        assert_eq!(fill_color(&mut app), color_from_array(WARN));
+
+        publish(
+            &mut app,
+            "oxygen",
+            HudScalar::new(50.0, 0.0, 100.0).unwrap(),
+        );
+        app.update();
+        assert_eq!(fill_color(&mut app), theme);
+        assert_eq!(root_for(&mut app, "reserve"), root);
+        assert_eq!(child(&mut app, "reserve", HudChildKind::BarFill), fill);
+    }
+
+    #[test]
+    fn ratio_thresholds_split_below_and_at_least() {
+        let definition =
+            HudElementDefinition::new("reserve", HudPresentation::Bar(HudBar::new("oxygen")))
+                .style_when(
+                    HudStyleCondition::ratio_below("oxygen", 0.5),
+                    HudStyleOverride {
+                        gap: Some(1.0),
+                        ..default()
+                    },
+                )
+                .style_when(
+                    HudStyleCondition::ratio_at_least("oxygen", 0.5),
+                    HudStyleOverride {
+                        gap: Some(2.0),
+                        ..default()
+                    },
+                );
+        let mut values = HudValueSet::new();
+        let mut tracker = HudDiagnosticTracker::default();
+        for (value, gap) in [(0.49, 1.0), (0.5, 2.0), (0.9, 2.0)] {
+            values.insert_or_replace("oxygen", HudScalar::new(value, 0.0, 1.0).unwrap());
+            let resolved = resolve_one(definition.clone(), &values, &mut tracker);
+            assert_eq!(resolved.elements[0].style.gap, gap, "at {value}");
+        }
+    }
+
+    #[test]
+    fn a_flag_rule_follows_the_state_the_game_sets() {
+        let mut app = app_with(
+            text_definition("reserve", "label")
+                .style(HudStyleOverride {
+                    text_color: Some(BASE),
+                    ..default()
+                })
+                .style_when(HudStyleCondition::flag("oxygen.low"), warning()),
+        );
+        publish(&mut app, "label", "O2");
+        publish(&mut app, "oxygen.low", true);
+        app.update();
+        let text = child(&mut app, "reserve", HudChildKind::Text);
+        assert_eq!(
+            app.world().get::<TextColor>(text).unwrap().0,
+            color_from_array(WARN)
+        );
+
+        publish(&mut app, "oxygen.low", false);
+        app.update();
+        assert_eq!(
+            app.world().get::<TextColor>(text).unwrap().0,
+            color_from_array(BASE)
+        );
+    }
+
+    #[test]
+    fn holding_rules_are_laid_over_the_base_in_declaration_order() {
+        let definition = text_definition("status", "label")
+            .style(HudStyleOverride {
+                text_color: Some(BASE),
+                font_size: Some(30.0),
+                ..default()
+            })
+            .style_when(
+                HudStyleCondition::flag("first"),
+                HudStyleOverride {
+                    text_color: Some([0.0, 0.0, 1.0, 1.0]),
+                    gap: Some(1.0),
+                    ..default()
+                },
+            )
+            .style_when(
+                HudStyleCondition::flag("second"),
+                HudStyleOverride {
+                    text_color: Some(WARN),
+                    ..default()
+                },
+            )
+            .style_when(
+                HudStyleCondition::flag("third"),
+                HudStyleOverride {
+                    padding: Some([0.0; 4]),
+                    ..default()
+                },
+            );
+        let mut values = HudValueSet::new();
+        values.insert_or_replace("label", "x");
+        values.insert_or_replace("first", true);
+        values.insert_or_replace("second", true);
+        values.insert_or_replace("third", false);
+        let resolved = resolve_one(definition, &values, &mut HudDiagnosticTracker::default());
+        let style = &resolved.elements[0].style;
+        assert_eq!(style.text_color, WARN);
+        assert_eq!(style.gap, 1.0);
+        assert_eq!(style.font_size, 30.0);
+        assert_eq!(style.padding, HudTheme::default().padding);
+        assert!(resolved.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn a_rule_without_its_value_keeps_the_base_style_and_reports_once() {
+        let definition = text_definition("status", "label")
+            .style(HudStyleOverride {
+                text_color: Some(BASE),
+                ..default()
+            })
+            .style_when(HudStyleCondition::ratio_below("oxygen", 0.2), warning());
+        let mut values = HudValueSet::new();
+        values.insert_or_replace("label", "x");
+        let mut tracker = HudDiagnosticTracker::default();
+
+        let missing = resolve_one(definition.clone(), &values, &mut tracker);
+        assert!(missing.elements[0].visible);
+        assert_eq!(missing.elements[0].style.text_color, BASE);
+        assert_eq!(
+            missing.diagnostics[0].kind,
+            HudDiagnosticKind::MissingValue {
+                value: HudValueId::new("oxygen"),
+                binding: HudBindingKind::Style,
+            }
+        );
+        let again = resolve_one(definition.clone(), &values, &mut tracker);
+        assert!(again.diagnostics.is_empty());
+
+        values.insert_or_replace("oxygen", true);
+        let mismatched = resolve_one(definition, &values, &mut tracker);
+        assert_eq!(mismatched.elements[0].style.text_color, BASE);
+        assert_eq!(
+            mismatched.diagnostics[0].kind,
+            HudDiagnosticKind::MismatchedValue {
+                value: HudValueId::new("oxygen"),
+                binding: HudBindingKind::Style,
+                actual: HudValueKind::Bool,
+            }
+        );
+    }
+
+    #[test]
+    fn invalid_rules_are_rejected_at_registration() {
+        let mut registry = HudRegistry::new();
+        assert!(matches!(
+            registry.register(text_definition("threshold", "label").style_when(
+                HudStyleCondition::ratio_below("oxygen", f32::NAN),
+                warning()
+            )),
+            Err(HudRegistryError::InvalidDefinition {
+                reason: HudDefinitionError::NonFiniteStyleThreshold,
+                ..
+            })
+        ));
+        assert!(matches!(
+            registry.register(text_definition("size", "label").style_when(
+                HudStyleCondition::flag("big"),
+                HudStyleOverride {
+                    font_size: Some(-1.0),
+                    ..default()
+                }
+            )),
+            Err(HudRegistryError::InvalidDefinition {
+                reason: HudDefinitionError::InvalidStyleValue { field: "font_size" },
+                ..
+            })
+        ));
+        assert!(registry.is_empty());
+    }
+
+    #[test]
+    fn rules_are_part_of_the_snapshot_and_of_serialization() {
+        let definition = text_definition("status", "label")
+            .style_when(HudStyleCondition::flag("low"), warning());
+        assert_eq!(definition.conditional_styles().len(), 1);
+        assert_eq!(
+            definition.snapshot().conditional_styles,
+            definition.conditional_styles()
+        );
+        let serialized = serde_json::to_string(&definition).unwrap();
+        assert_eq!(
+            serde_json::from_str::<HudElementDefinition>(&serialized).unwrap(),
+            definition
+        );
+
+        let mut without = serde_json::to_value(text_definition("plain", "label")).unwrap();
+        without
+            .as_object_mut()
+            .unwrap()
+            .remove("conditional_styles");
+        assert!(
+            serde_json::from_value::<HudElementDefinition>(without)
+                .unwrap()
+                .conditional_styles()
+                .is_empty()
         );
     }
 }

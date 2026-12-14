@@ -43,7 +43,17 @@ fn register_hud(
             HudPresentation::Bar(HudBar::new("sample.bar.value")),
         )
         .placement(HudPlacement::new(HudAnchor::TopCenter))
-        .fallback(HudScalar::new(0.0, 0.0, 1.0).expect("fallback range is valid")),
+        .fallback(HudScalar::new(0.0, 0.0, 1.0).expect("fallback range is valid"))
+        // A warning color while the bar is below 30 %: the startup value
+        // (25 %) draws it, the later updates (50 % and 75 %) do not. The
+        // definition is never replaced.
+        .style_when(
+            HudStyleCondition::ratio_below("sample.bar.value", 0.3),
+            HudStyleOverride {
+                foreground_color: Some([1.0, 0.25, 0.1, 1.0]),
+                ..default()
+            },
+        ),
         HudElementDefinition::new(
             "sample.icon",
             HudPresentation::Icon(HudIcon::bound("sample.icon.value")),

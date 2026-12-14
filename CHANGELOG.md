@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A HUD element's style can follow a value without replacing its
+  definition: `HudElementDefinition::style_when(condition, style)` lays a
+  `HudStyleOverride` over the element's own style while the new
+  `HudStyleCondition` holds: a published `Bool` is true
+  (`HudStyleCondition::flag`), or the clamped ratio of a published `Scalar`
+  is below or at least a threshold (`ratio_below`, `ratio_at_least`).
+  Holding rules apply in the order they were added, a later one winning for
+  the fields it sets; the style follows the values in the same render pass
+  and keeps the element's entities. A rule whose value is missing or of
+  another kind does not apply and is reported with a `HudDiagnostic` whose
+  binding is the new `HudBindingKind::Style`; a non-finite threshold is
+  rejected with the new `HudDefinitionError::NonFiniteStyleThreshold`.
+  `HudElementSnapshot` has a new `conditional_styles` field. Source-breaking
+  for code that builds `HudElementSnapshot` with a struct literal or matches
+  `HudBindingKind` or `HudDefinitionError` exhaustively (#199).
+
 - Automation scripts and the remote `voxel.run` method can drive the mouse:
   `mouse_button` presses, holds or releases a button (`left`, `right`,
   `middle`, `back`, `forward`, with the `tap` / `press` / `release` actions of

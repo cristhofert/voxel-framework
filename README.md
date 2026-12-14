@@ -681,6 +681,13 @@ reconciliation and rendering. Missing or mismatched values hide safely or use a
 compatible author fallback, with transition-deduplicated `HudDiagnostic`
 messages instead of panics.
 
+An element's style can follow a value without replacing its definition:
+`HudElementDefinition::style_when(condition, style)` lays a
+`HudStyleOverride` over the element's own style while a `HudStyleCondition`
+holds: a published `Bool` is true (`flag`), or the clamped ratio of a
+published `Scalar` is below or at least a threshold (`ratio_below`,
+`ratio_at_least`).
+
 `HudRegistry::snapshot()` and `HudValueSet::snapshot()` provide deterministic,
 id-ordered inspection. They are not a persistence format or JSON/config DSL.
 The plugin coexists with `UiPlugin` and custom Bevy UI, so custom overlays can
@@ -688,7 +695,7 @@ migrate element by element: keep game-owned queries, explicitly publish neutral
 view values, verify each retained replacement, then remove the old entity.
 
 There are no reserved ids, vertical presets, automatic stats/effects/content
-bridges, player discovery, thresholds, rules, or interactions. See the complete
+bridges, player discovery, gameplay thresholds, rules, or interactions. See the complete
 [HUD guide](docs/hud.md) and run the feature-independent headless example:
 
 ```sh
