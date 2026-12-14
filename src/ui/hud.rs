@@ -1364,7 +1364,7 @@ pub enum HudSystemSet {
 ///
 /// Text is drawn with [`UiFonts::text`](crate::ui::UiFonts::text), or with the
 /// element's own [`HudElementDefinition::font`]. The plugin initializes
-/// [`UiFonts`](crate::ui::UiFonts) with the engine default font when the game
+/// [`UiFonts`] with the engine default font when the game
 /// has not inserted it, and redraws the retained text when it changes.
 pub struct VoxelHudPlugin;
 

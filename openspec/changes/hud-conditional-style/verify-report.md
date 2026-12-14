@@ -12,7 +12,7 @@ Date: 2026-12-13. Branch `claude/issue-199-hud-value-style`, based on
 | `cargo fmt --check` | clean |
 | `cargo clippy --all-features --all-targets -- -D warnings` | clean |
 | `cargo clippy --no-default-features --all-targets -- -D warnings` | clean |
-| `cargo doc --no-deps --all-features` (as CI) | builds. With `RUSTDOCFLAGS="-D warnings"` it reports one redundant link in the `VoxelHudPlugin` docs, which predates this change |
+| `cargo doc --no-deps --all-features` (as CI) | builds, also with `RUSTDOCFLAGS="-D warnings"` after removing a redundant link target in the `VoxelHudPlugin` docs that predated this change |
 | `cargo test --all-features` | lib 1077, integration 21 + 186 passed |
 | `cargo test --no-default-features` | lib 777, integration 21 + 150 passed |
 | `cargo test --doc hud -- --test-threads=1` | 1 passed (the `style_when` example) |
