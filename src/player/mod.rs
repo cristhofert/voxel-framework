@@ -127,7 +127,7 @@ use crate::audio::{SfxEvent, SfxRequest};
 use crate::chunk::{CHUNK_SIZE, Chunk, VOXEL_SIZE, world_to_chunk_coord};
 use crate::stats::{StatChanged, StatDefinition, StatId, StatRegistry, StatSet};
 use crate::voxel::VoxelType;
-use crate::world::{ChunkManager, ViewerPosition, WorldDataDir, get_voxel_at};
+use crate::world::{ChunkManager, ViewerPosition, WorldStorage, get_voxel_at};
 
 pub mod camera_response;
 pub mod persistence;
@@ -194,8 +194,9 @@ pub struct PlayerRespawned {
 /// Where the player comes back after a death.
 ///
 /// Inserted by [`PlayerPlugin`]. [`spawn_player`] sets it to
-/// [`PlayerConfig::spawn_position`]; with [`PlayerPlugin::with_world`] it is
-/// loaded from and saved to `player_data.json`. Games can move it at runtime
+/// [`PlayerConfig::spawn_position`]; [`PlayerPlugin`] loads it from and saves
+/// it to `player_data.json` in [`WorldStorage::world_dir`], unless the storage
+/// is disabled. Games can move it at runtime
 /// (a bed, a checkpoint): [`respawn_system`] reads it at each death.
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub struct PlayerSpawnPoint(pub Vec3);
@@ -2167,21 +2168,23 @@ pub fn player_footstep_system<V: VoxelType>(
 /// Startup system that applies a persisted spawn position to [`PlayerConfig`]
 /// and [`PlayerSpawnPoint`] before the player entity is spawned.
 ///
-/// Reads the world data directory from [`WorldDataDir`] (set by
-/// [`PlayerPlugin::with_world`]).  Silent no-op if `player_data.json` does not
-/// exist.
+/// Reads `player_data.json` from [`WorldStorage::world_dir`]. Without the file
+/// the configured spawn is written; with a disabled storage nothing is read
+/// or written.
 fn load_spawn_on_startup(
     mut config: ResMut<PlayerConfig>,
     mut spawn_point: ResMut<PlayerSpawnPoint>,
-    world_data_dir: Res<WorldDataDir>,
+    storage: Res<WorldStorage>,
 ) {
-    let data_dir = world_data_dir.as_str();
-    if let Some(pos) = persistence::load_spawn_position(data_dir) {
+    let Some(data_dir) = storage.world_dir() else {
+        return;
+    };
+    if let Some(pos) = persistence::load_spawn_position(&data_dir) {
         config.spawn_position = pos;
         spawn_point.0 = pos;
     } else {
         // First run: persist the configured default so subsequent runs reload it.
-        persistence::save_spawn_position(config.spawn_position, data_dir);
+        persistence::save_spawn_position(config.spawn_position, &data_dir);
     }
 }
 
@@ -2192,11 +2195,13 @@ fn load_spawn_on_startup(
 /// fallback when no file exists.
 fn save_spawn_on_exit(
     spawn_point: Res<PlayerSpawnPoint>,
-    world_data_dir: Res<WorldDataDir>,
+    storage: Res<WorldStorage>,
     mut exit_reader: bevy::ecs::message::MessageReader<AppExit>,
 ) {
     for _ in exit_reader.read() {
-        persistence::save_spawn_position(spawn_point.0, world_data_dir.as_str());
+        if let Some(data_dir) = storage.world_dir() {
+            persistence::save_spawn_position(spawn_point.0, data_dir);
+        }
     }
 }
 
@@ -2359,6 +2364,15 @@ pub struct PlayerRespawnSystems;
 /// releases the cursor on focus loss. Without the pause menu
 /// everything runs every frame.
 ///
+/// ## Player data
+///
+/// The spawn point is read from `player_data.json` in
+/// [`WorldStorage::world_dir`] at startup (the configured spawn is written
+/// when the file is missing) and written on [`AppExit`]. The plugin
+/// initializes the default [`WorldStorage`] (`worlds/world`) when the game
+/// inserted none. With [`WorldStorage::disabled`] no file is read or written
+/// and the player spawns at [`PlayerConfig::spawn_position`].
+///
 /// ## Extra conditions and ordering
 ///
 /// All `Update` systems of the plugin are in [`PlayerSystems`]. Configure that
@@ -2386,24 +2400,14 @@ pub struct PlayerRespawnSystems;
 /// solid-voxel data.
 pub struct PlayerPlugin<V: VoxelType> {
     _marker: std::marker::PhantomData<V>,
-    world_name: String,
 }
 
 impl<V: VoxelType> PlayerPlugin<V> {
-    /// Creates a `PlayerPlugin` using the default world name (`"world"`).
+    /// Creates a `PlayerPlugin`. Its data is stored in the world chosen by
+    /// [`WorldStorage`].
     pub fn new() -> Self {
         Self {
             _marker: std::marker::PhantomData,
-            world_name: String::new(),
-        }
-    }
-
-    /// Creates a `PlayerPlugin` that stores player data under
-    /// `./worlds/{world_name}/player_data.json`.
-    pub fn with_world(world_name: impl Into<String>) -> Self {
-        Self {
-            _marker: std::marker::PhantomData,
-            world_name: world_name.into(),
         }
     }
 }
@@ -2416,12 +2420,7 @@ impl<V: VoxelType> Default for PlayerPlugin<V> {
 
 impl<V: VoxelType> Plugin for PlayerPlugin<V> {
     fn build(&self, app: &mut App) {
-        let name = if self.world_name.is_empty() {
-            "world"
-        } else {
-            &self.world_name
-        };
-        app.insert_resource(WorldDataDir::for_world(name));
+        app.init_resource::<WorldStorage>();
         app.init_resource::<PlayerConfig>();
         app.init_resource::<PlayerSpawnPoint>();
         app.init_resource::<PlayerModifiers>();
@@ -3398,6 +3397,72 @@ mod tests {
         // message makes the schedule panic. Only `Update`: the plugin's
         // `Startup` systems touch the disk.
         app.world_mut().run_schedule(Update);
+    }
+
+    /// App with the whole [`PlayerPlugin`] whose world is `storage`,
+    /// inserted after the plugin as a game would.
+    fn storage_app(storage: crate::world::WorldStorage) -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(bevy::input::InputPlugin)
+            .add_plugins(crate::world::WorldPlugin)
+            .add_plugins(PlayerPlugin::<crate::voxel::DefaultVoxel>::new())
+            .insert_resource(storage);
+        app.world_mut()
+            .resource_mut::<PlayerConfig>()
+            .spawn_position = Vec3::new(1.0, 2.0, 3.0);
+        app
+    }
+
+    #[test]
+    fn player_data_is_written_in_the_world_directory_of_the_storage() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = storage_app(crate::world::WorldStorage::new(dir.path(), "w"));
+
+        app.update();
+
+        assert_eq!(
+            persistence::load_spawn_position(dir.path().join("w")),
+            Some(Vec3::new(1.0, 2.0, 3.0))
+        );
+    }
+
+    #[test]
+    fn a_saved_spawn_is_read_from_the_world_directory_of_the_storage() {
+        let dir = tempfile::tempdir().unwrap();
+        persistence::save_spawn_position(Vec3::new(7.0, 8.0, 9.0), dir.path().join("w"));
+        let mut app = storage_app(crate::world::WorldStorage::new(dir.path(), "w"));
+
+        app.update();
+
+        assert_eq!(
+            app.world().resource::<PlayerSpawnPoint>().0,
+            Vec3::new(7.0, 8.0, 9.0)
+        );
+    }
+
+    #[test]
+    fn without_storage_the_player_reads_and_writes_no_file() {
+        let dir = tempfile::tempdir().unwrap();
+        persistence::save_spawn_position(Vec3::new(7.0, 8.0, 9.0), dir.path().join("w"));
+        let saved = std::fs::read(dir.path().join("w").join("player_data.json")).unwrap();
+        let mut app = storage_app(crate::world::WorldStorage::new(dir.path(), "w"));
+        app.insert_resource(crate::world::WorldStorage::disabled());
+
+        app.update();
+        app.world_mut().resource_mut::<PlayerSpawnPoint>().0 = Vec3::new(4.0, 5.0, 6.0);
+        app.world_mut().write_message(AppExit::Success);
+        app.update();
+
+        // The spawn comes from the configuration, not from a file.
+        assert_eq!(
+            app.world().resource::<PlayerConfig>().spawn_position,
+            Vec3::new(1.0, 2.0, 3.0)
+        );
+        assert_eq!(
+            std::fs::read(dir.path().join("w").join("player_data.json")).unwrap(),
+            saved
+        );
     }
 
     #[test]

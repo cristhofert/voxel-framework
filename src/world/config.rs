@@ -130,11 +130,12 @@ fn default_unload_distance() -> f32 {
 /// ```
 #[derive(Resource, Debug, Clone, serde::Deserialize)]
 pub struct WorldConfig {
-    /// Name of this world, used as the folder under `worlds/` for chunk and
-    /// player data storage.  Default: `"world"`.
+    /// Name of this world, recorded in its manifest.  Default: `"world"`.
     ///
-    /// Set in the world TOML as `world_name = "survival"`.  The framework stores
-    /// all data for this world under `./worlds/{world_name}/`.
+    /// Set in the world TOML as `world_name = "survival"`.  It does not choose
+    /// where the world is stored: that is
+    /// [`WorldStorage`](crate::world::WorldStorage), which a game usually builds
+    /// from this name.
     #[serde(default = "default_world_name")]
     pub world_name: String,
     /// Global world seed used for all deterministic generation. Default: `42`.
@@ -229,13 +230,6 @@ impl WorldConfig {
         }
     }
 
-    /// Returns the base data directory for this world: `./worlds/{world_name}`.
-    ///
-    /// All world-specific files (chunks, player data) are stored under this path.
-    pub fn world_data_dir(&self) -> String {
-        format!("./worlds/{}", self.world_name)
-    }
-
     /// Loads a [`WorldConfig`] from a TOML file at `path`.
     ///
     /// # Errors
@@ -268,35 +262,39 @@ impl WorldConfig {
         Ok(config)
     }
 
-    /// Loads [`WorldConfig`] from a world directory's `world.json` manifest.
+    /// Loads [`WorldConfig`] from the `world.json` manifest of a stored world.
     ///
-    /// Reads `worlds/{world_name}/world.json` and restores every field the
+    /// Reads `world.json` in [`WorldStorage::world_dir`](crate::world::WorldStorage::world_dir)
+    /// and restores every field the
     /// manifest holds: `world_name`, `seed`, `spawn_position`,
     /// `load_distance`, `unload_distance` and `asteroids` (see
     /// [`WorldManifest::into_config`]). A world reopened this way gets the
     /// configuration it was created with.
     ///
-    /// Returns defaults (with `world_name` set) if the file is missing or
-    /// cannot be parsed — no panic occurs.
+    /// Returns defaults (with `world_name` set to the storage's world) if the
+    /// file is missing or cannot be parsed — no panic occurs — and plain
+    /// defaults when the storage is disabled.
     ///
     /// # Example
     ///
     /// ```rust,no_run
-    /// use voxel_framework::world::WorldConfig;
+    /// use voxel_framework::world::{WorldConfig, WorldStorage};
     ///
     /// // First run: world.json does not exist yet → defaults.
     /// // Subsequent runs: world.json was written by WorldManifestPlugin → loaded.
-    /// let config = WorldConfig::from_world_dir("survival");
+    /// let config = WorldConfig::from_storage(&WorldStorage::new("worlds", "survival"));
     /// println!("seed = {}", config.seed);
     /// ```
-    pub fn from_world_dir(world_name: &str) -> Self {
-        let world_dir = std::path::Path::new("worlds").join(world_name);
+    pub fn from_storage(storage: &crate::world::WorldStorage) -> Self {
+        let (Some(world_dir), Some(world_name)) = (storage.world_dir(), storage.world()) else {
+            return Self::default();
+        };
         match WorldManifest::read(&world_dir) {
             Ok(manifest) => manifest.into_config(),
             Err(e) => {
                 eprintln!(
-                    "voxel-framework: could not read worlds/{}/world.json ({e}), using defaults",
-                    world_name
+                    "voxel-framework: could not read {} ({e}), using defaults",
+                    world_dir.join("world.json").display()
                 );
                 Self {
                     world_name: world_name.to_string(),
@@ -503,5 +501,21 @@ background_color = [0.1, 0.2, 0.3, 1.0]
                 "examples/{name}.toml still sets `example`"
             );
         }
+    }
+
+    #[test]
+    fn from_storage_without_storage_is_the_default() {
+        let config = WorldConfig::from_storage(&crate::world::WorldStorage::disabled());
+        assert_eq!(config.world_name, WorldConfig::default().world_name);
+        assert_eq!(config.seed, WorldConfig::default().seed);
+    }
+
+    #[test]
+    fn from_storage_without_a_manifest_keeps_the_world_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let config =
+            WorldConfig::from_storage(&crate::world::WorldStorage::new(dir.path(), "alpha"));
+        assert_eq!(config.world_name, "alpha");
+        assert_eq!(config.seed, WorldConfig::default().seed);
     }
 }

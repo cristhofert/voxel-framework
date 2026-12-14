@@ -61,9 +61,12 @@ fn load_world_config(default_name: &str) -> WorldConfig {
         .unwrap_or_else(|| default_name.to_string());
 
     // Try the persisted world manifest first.
-    let manifest_path = format!("worlds/{}/world.json", name);
-    if std::path::Path::new(&manifest_path).exists() {
-        return WorldConfig::from_world_dir(&name);
+    let storage = WorldStorage::new("worlds", name.as_str());
+    if storage
+        .world_dir()
+        .is_some_and(|dir| dir.join("world.json").exists())
+    {
+        return WorldConfig::from_storage(&storage);
     }
 
     // Fall back to the TOML template for the first run.
@@ -185,22 +188,21 @@ fn main() -> AppExit {
     // screen. `SettingsPlugin` loads and saves the settings either way.
     let game_settings = std::env::args().any(|arg| arg == "--game-settings");
 
-    let world_name = world_config.world_name.clone();
+    // Every saved file of the world (chunks, player data, settings,
+    // manifest) goes to `worlds/<name>/`.
+    let storage = WorldStorage::new("worlds", world_config.world_name.as_str());
     let mut app = App::new();
     app.add_plugins(DefaultPlugins)
         .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
         .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
-        .add_plugins(PersistencePlugin::<DefaultVoxel>::with_world(
-            &world_config.world_name,
-        ))
+        .add_plugins(PersistencePlugin::<DefaultVoxel>::new())
         .add_plugins(PauseMenuPlugin)
-        .add_plugins(PlayerPlugin::<DefaultVoxel>::with_world(
-            &world_config.world_name,
-        ))
+        .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
         .add_plugins(WorldManifestPlugin)
         // Applies `worlds/{name}/settings.json` at startup and writes it when
         // the player leaves the settings screen.
-        .add_plugins(SettingsPlugin::with_world(world_name))
+        .add_plugins(SettingsPlugin)
+        .insert_resource(storage)
         .insert_resource(sfx_config)
         .insert_resource(GeneratorResource::<DefaultVoxel> {
             generator: Arc::new(generator),

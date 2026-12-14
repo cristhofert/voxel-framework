@@ -17,7 +17,8 @@ use crate::chunk::{CHUNK_SIZE, Chunk, ChunkCoord, ChunkCoordComp, ChunkLod};
 use crate::render::material::{ChunkMaterial, ChunkMaterialHandle, ChunkRendered};
 use crate::render::terrain::{ChunkMaterialSection, TerrainMaterials};
 use crate::voxel::{TerrainMaterialId, VoxelType};
-use crate::world::persistence::{PersistenceConfig, save_chunk_to_dir};
+use crate::world::WorldStorage;
+use crate::world::persistence::{PersistenceConfig, chunk_dir, save_chunk_to_dir};
 use crate::world::{ChunkManager, ChunkModified, ChunkUnloadRequest, ViewerPosition};
 
 use super::lod::{compute_lod, compute_lod_with_hysteresis, lod_to_step};
@@ -747,17 +748,22 @@ pub fn chunk_despawn_system<V: VoxelType>(
     mut unload_reader: MessageReader<ChunkUnloadRequest>,
     mut manager: ResMut<ChunkManager>,
     config: Option<Res<PersistenceConfig>>,
+    storage: Option<Res<WorldStorage>>,
     chunks: Query<&Chunk<V>>,
 ) {
     crate::profile_span!("voxel::world::chunk_unload");
+    let save_dir = chunk_dir(
+        config.as_deref().filter(|c| c.auto_save),
+        storage.as_deref(),
+    );
     for &ChunkUnloadRequest(coord) in unload_reader.read() {
         // Save before unregistering so the entity is still valid.
-        if let Some(config) = config.as_ref().filter(|c| c.auto_save)
+        if let Some(save_dir) = save_dir.as_deref()
             && let Some(entity) = manager.get_entity(coord)
             && let Ok(chunk) = chunks.get(entity)
             && chunk.is_dirty()
         {
-            save_chunk_to_dir(chunk, coord, &config.save_dir, " on unload");
+            save_chunk_to_dir(chunk, coord, save_dir, " on unload");
         }
 
         if let Some(entity) = manager.unregister(coord) {
@@ -1346,13 +1352,12 @@ mod tests {
     #[test]
     fn unload_with_auto_save_writes_the_chunk_and_despawns_it() {
         let temp = tempfile::tempdir().unwrap();
-        let save_dir = temp.path().join("nested").join("world");
+        let root = temp.path().join("nested");
+        let save_dir = root.join("w").join("chunks");
         let coord = IVec3::new(-3, 1, 2);
         let mut world = mesh_world([(coord, single_voxel_chunk())]);
-        world.insert_resource(PersistenceConfig {
-            save_dir: save_dir.to_string_lossy().into_owned(),
-            auto_save: true,
-        });
+        world.insert_resource(PersistenceConfig { auto_save: true });
+        world.insert_resource(WorldStorage::new(&root, "w"));
         let entity = entity_at(&world, coord);
 
         run_despawn(&mut world, coord);
@@ -1376,10 +1381,8 @@ mod tests {
         // As handed out by the generator pipeline: nothing to save.
         chunk.mark_clean();
         let mut world = mesh_world([(coord, chunk)]);
-        world.insert_resource(PersistenceConfig {
-            save_dir: temp.path().to_string_lossy().into_owned(),
-            auto_save: true,
-        });
+        world.insert_resource(PersistenceConfig { auto_save: true });
+        world.insert_resource(WorldStorage::new(temp.path(), "w"));
         let entity = entity_at(&world, coord);
 
         run_despawn(&mut world, coord);
@@ -1398,14 +1401,16 @@ mod tests {
         // State-only edits emit no ChunkModified, so unload is their only save.
         chunk.set_state(8, 8, 8, 9);
         let mut world = mesh_world([(coord, chunk)]);
-        world.insert_resource(PersistenceConfig {
-            save_dir: temp.path().to_string_lossy().into_owned(),
-            auto_save: true,
-        });
+        world.insert_resource(PersistenceConfig { auto_save: true });
+        world.insert_resource(WorldStorage::new(temp.path(), "w"));
 
         run_despawn(&mut world, coord);
 
-        let path = temp.path().join(chunk_persistence::chunk_filename(coord));
+        let path = temp
+            .path()
+            .join("w")
+            .join("chunks")
+            .join(chunk_persistence::chunk_filename(coord));
         let saved: Chunk<V> = chunk_persistence::load_chunk(&path).expect("chunk saved on unload");
         assert_eq!(saved.get_state(8, 8, 8), 9);
     }
@@ -1415,10 +1420,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let coord = IVec3::ZERO;
         let mut world = mesh_world([(coord, single_voxel_chunk())]);
-        world.insert_resource(PersistenceConfig {
-            save_dir: temp.path().to_string_lossy().into_owned(),
-            auto_save: false,
-        });
+        world.insert_resource(PersistenceConfig { auto_save: false });
+        world.insert_resource(WorldStorage::new(temp.path(), "w"));
         let entity = entity_at(&world, coord);
 
         run_despawn(&mut world, coord);

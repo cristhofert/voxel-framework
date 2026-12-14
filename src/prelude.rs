@@ -79,6 +79,7 @@ pub use crate::world::{
     ChunkLoadRequest, ChunkManager, ChunkModified, ChunkUnloadRequest, DEFAULT_LOAD_DISTANCE,
     DEFAULT_UNLOAD_DISTANCE, DayCycleConfig, DayCyclePlugin, GameplayInputSystems, OcclusionPlugin,
     PersistenceConfig, PersistencePlugin, SunLight, ViewerPosition, WorldConfig, WorldPlugin,
+    WorldStorage,
 };
 
 // World interaction API
@@ -227,7 +228,7 @@ pub use crate::world::manifest::{WorldManifest, WorldManifestPlugin};
 // Settings persistence
 pub use crate::settings::{
     CustomSettings, PersistedSettings, RegisterSettingExt, SettingChanged, SettingDef, SettingKind,
-    SettingValue, SettingsFile, SettingsPlugin, SettingsSystems,
+    SettingValue, SettingsPlugin, SettingsSystems,
 };
 
 // Plugin catalog category marker traits

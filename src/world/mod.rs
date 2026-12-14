@@ -96,6 +96,7 @@ pub mod occlusion;
 pub mod persistence;
 pub mod placement;
 pub mod raycast;
+pub mod storage;
 pub mod systems;
 pub mod voxel_ops;
 
@@ -120,7 +121,7 @@ pub use mining_overlay::{
 };
 pub use occlusion::{OcclusionPlugin, is_chunk_occluded};
 pub use persistence::{
-    PersistenceConfig, PersistencePlugin, WorldDataDir, chunk_autosave_system, try_load_chunk,
+    PersistenceConfig, PersistencePlugin, chunk_autosave_system, try_load_chunk,
 };
 pub use placement::{
     PlacementConfig, PlacementPlugin, PlacementState, VoxelPlaced, tick_placement, try_place_voxel,
@@ -128,6 +129,7 @@ pub use placement::{
 #[cfg(feature = "items")]
 pub use placement::{PlacementInputPlugin, placement_input_system};
 pub use raycast::{INTERACTION_REACH, RaycastHit, raycast};
+pub use storage::{DEFAULT_STORAGE_ROOT, DEFAULT_WORLD_NAME, WorldStorage};
 pub use systems::ViewerPosition;
 pub use voxel_ops::{get_state_at, get_voxel_at, set_state_at, set_voxel_at};
 

@@ -1,7 +1,7 @@
 //! World manifest — the saved identity of a world.
 //!
 //! [`WorldManifestPlugin`] writes `{world_dir}/world.json` on the first start
-//! of a world, and [`WorldConfig::from_world_dir`] reads it back when the
+//! of a world, and [`WorldConfig::from_storage`] reads it back when the
 //! world is reopened.
 //!
 //! # The contract
@@ -31,7 +31,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::world::config::{AsteroidConfigToml, WorldConfig};
-use crate::world::persistence::WorldDataDir;
+use crate::world::storage::WorldStorage;
 
 // ─── WorldManifest ────────────────────────────────────────────────────────────
 
@@ -110,9 +110,11 @@ impl WorldManifest {
 
 // ─── Plugin ───────────────────────────────────────────────────────────────────
 
-/// Plugin that writes `world.json` into the world data directory on startup.
+/// Plugin that writes `world.json` into the world directory on startup.
 ///
-/// The file is written from [`WorldConfig`] in `PostStartup`, after
+/// The directory is [`WorldStorage::world_dir`]; the plugin initializes the
+/// default [`WorldStorage`] when the game inserted none, and writes nothing
+/// when the storage is disabled. The file is written from [`WorldConfig`] in `PostStartup`, after
 /// `world.toml` and any saved settings were loaded, and only if it does not
 /// already exist, so existing worlds are never overwritten.
 ///
@@ -128,10 +130,14 @@ pub struct WorldManifestPlugin;
 
 impl Plugin for WorldManifestPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<WorldStorage>();
         app.add_systems(
             PostStartup,
-            |world_config: Res<WorldConfig>, world_data_dir: Res<WorldDataDir>| {
-                write_manifest_system(&world_config, &world_data_dir);
+            |world_config: Res<WorldConfig>, storage: Res<WorldStorage>| {
+                let Some(world_dir) = storage.world_dir() else {
+                    return;
+                };
+                write_manifest_system(&world_config, &world_dir);
             },
         );
     }
@@ -139,8 +145,7 @@ impl Plugin for WorldManifestPlugin {
 
 // ─── Startup system ───────────────────────────────────────────────────────────
 
-fn write_manifest_system(world_config: &WorldConfig, world_data_dir: &WorldDataDir) {
-    let world_dir = std::path::Path::new(world_data_dir.as_str());
+fn write_manifest_system(world_config: &WorldConfig, world_dir: &Path) {
     let manifest_path = world_dir.join("world.json");
 
     // Skip if already exists.
@@ -165,10 +170,7 @@ mod tests {
     use super::*;
 
     fn write_default_manifest(dir: &Path) {
-        write_manifest_system(
-            &WorldConfig::default(),
-            &WorldDataDir(dir.to_string_lossy().into_owned()),
-        );
+        write_manifest_system(&WorldConfig::default(), dir);
     }
 
     #[test]

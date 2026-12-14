@@ -190,6 +190,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `profile_span!` is hidden from the documentation (`#[doc(hidden)]`); it was
   an internal profiling aid.
 
+- **Breaking:** one resource chooses where a world is stored. The new
+  `WorldStorage` holds a root directory and a world name (default `worlds` and
+  `world`, relative to the working directory, so existing saves stay where
+  they are), or no storage at all (`WorldStorage::disabled()`). Chunks
+  (`chunks_dir()`), `player_data.json` and `world.json` (`world_dir()`) and
+  `settings.json` (`settings_file()`) follow it. `PersistencePlugin`,
+  `PlayerPlugin`, `SettingsPlugin` and `WorldManifestPlugin` read it when they
+  use a path and only add the default when the game inserted none, so it can
+  be inserted before or after them. With no storage nothing is read or
+  written: chunks are generated and never saved, the player spawns at
+  `PlayerConfig::spawn_position`, settings keep their values, no manifest is
+  written. Removed: `PlayerPlugin::with_world`,
+  `PersistencePlugin::with_world`, `SettingsPlugin::with_world` (it is now a
+  unit struct), `WorldDataDir`, `PersistenceConfig::save_dir`, `SettingsFile`,
+  `PersistedSettings::save` / `load` and `WorldConfig::world_data_dir`;
+  `WorldConfig::from_world_dir(name)` becomes `from_storage(&WorldStorage)`.
+  `try_load_chunk`, `save_spawn_position` and `load_spawn_position` take
+  `impl AsRef<Path>`. Migration: drop the world name from the plugin
+  constructors and insert `WorldStorage::new("worlds", name)` once; a test
+  uses `WorldStorage::new(temp_dir.path(), "test")` or
+  `WorldStorage::disabled()`; read paths from `WorldStorage` instead of
+  `WorldDataDir`, `PersistenceConfig::save_dir` or `SettingsFile`; use
+  `PersistedSettings::save_to` / `load_from` with
+  `WorldStorage::settings_file()` (#196).
 - **Breaking:** the player's health is a stat and effects belong to the
   game. `PlayerHealth` is removed: the health is the stat
   `PlayerConfig::health_stat` (default `"health"`) in the `StatSet` that every

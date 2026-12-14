@@ -107,7 +107,7 @@ App::new()
     .add_plugins(DefaultPlugins)
     .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
     .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
-    .add_plugins(PersistencePlugin::<DefaultVoxel>::with_world("world"))
+    .add_plugins(PersistencePlugin::<DefaultVoxel>::new())
     .insert_resource(GeneratorResource::<DefaultVoxel> {
         generator: std::sync::Arc::new(AsteroidGenerator::new(AsteroidConfig::default())),
     })
@@ -170,8 +170,8 @@ device: task pools (generation runs), time, assets, states, keyboard and
 mouse input, and empty `Mesh` / `Image` / `StandardMaterial` / `Font` /
 `AudioSource` storage. `HeadlessPlugins::without_generation()` stops
 `GeneratorSystems` for tests that insert their own chunks. It does not move
-saved data: point `WorldDataDir` and `PersistenceConfig` at a temporary
-directory. See the README "Headless Tests" section.
+saved data: insert `WorldStorage::new(temp_dir.path(), "test")`, or
+`WorldStorage::disabled()` to write nothing. See the README "Headless Tests" section.
 
 ## Test automation
 
@@ -253,10 +253,23 @@ a border; `LoadingScreenLayout` adds a permanent heading, words the progress
 line (`{loaded}`, `{total}`, `{percent}`) and sizes the bar. See the README
 sections "Text Shadow", "Outlined buttons" and "Loading Screen".
 
+## Where a world is stored
+
+`WorldStorage` is the one place a game chooses where its world is stored:
+`{root}/{world}/` (default `worlds/world/`, relative to the working
+directory) holds the saved chunks, `player_data.json`, `settings.json` and
+`world.json`. Insert it once while building the app, for example
+`insert_resource(WorldStorage::new(data_dir, "survival"))`; the plugins that
+use it (`PersistencePlugin`, `PlayerPlugin`, `SettingsPlugin`,
+`WorldManifestPlugin`) only add the default when none is present.
+`WorldStorage::disabled()` reads and writes no world file, for tests and
+tools: chunks are generated and never saved, the player spawns at
+`PlayerConfig::spawn_position`. See the README "Where a world is stored".
+
 ## Optional saved settings
 
-`SettingsPlugin::with_world(name)` is an explicit Default Implementation
-plugin; no bundle adds it. It applies `worlds/{name}/settings.json` (field of
+`SettingsPlugin` is an explicit Default Implementation
+plugin; no bundle adds it. It applies the world's `settings.json` (field of
 view, SFX volume, render distance, mouse sensitivity) to the configuration
 resources at startup, before the player spawns, and writes the file when a
 `SaveSettingsRequest` arrives, which the pause menu sends when the player
