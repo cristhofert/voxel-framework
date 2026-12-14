@@ -12,13 +12,13 @@ covers death and respawn: one respawn for every `PlayerDied`, the
 `PlayerRespawned` message and fall damage, and the collision of a movement
 that is long for one frame.
 
-Source of truth: this file. Last updated by archive of `fast-landing-collision` on 2026-12-08.
+Source of truth: this file. Last updated by archive of `player-health-stat`, `stat-thresholds`, `world-storage`, `plugin-dependency-direction`, `neutral-defaults`, `gameplay-input-ownership` on 2026-12-14.
 
 ## Requirements
 
 ### Requirement: Continuous Roll Is Default and Preserved
 
-`Player::default()` MUST set `mode` to `FreeFlightSixDof { roll_mode: RollMode::Continuous }`. When
+`RollMode::default()` MUST be `Continuous`; the default `PlayerMode` is `Grounded` (see "Grounded player by default"). When
 `RollMode::Continuous` is active in `PlayerMode::FreeFlightSixDof`, holding `KeyCode::KeyQ`
 or `KeyCode::KeyE` SHALL rotate the player around local Z at `Player::roll_speed`
 rad/s, scaled by frame delta (frame-rate independent). The continuous-mode code
@@ -26,9 +26,8 @@ path MUST be byte-for-byte unchanged so existing consumers observe no delta.
 
 #### Scenario: Default mode is continuous
 
-- GIVEN `let p = Player::default();`
-- WHEN `p.mode` is read
-- THEN it MUST equal `PlayerMode::FreeFlightSixDof { roll_mode: RollMode::Continuous }`
+- GIVEN `RollMode::default()`
+- THEN it MUST equal `RollMode::Continuous`
 
 #### Scenario: Holding Q rolls continuously in free flight
 
@@ -191,13 +190,7 @@ behavior at `src/player/mod.rs:585`.
 
 ### Requirement: Explicit Free-Flight Modes
 
-`PlayerMode` SHALL expose complete movement experiences: `FreeFlightSixDof { roll_mode }`, `FreeFlightAnchored`, and `Grounded { gravity, jump_speed }`. A separate look-mode configuration SHALL NOT exist. `FreeFlightSixDof` is the default and owns its Q/E `RollMode`; `FreeFlightAnchored` uses Q/E for anchor switching.
-
-#### Scenario: Default selects six-degree-of-freedom flight
-
-- GIVEN `PlayerConfig::default()`
-- WHEN a player is spawned
-- THEN its mode MUST be `PlayerMode::FreeFlightSixDof { roll_mode: RollMode::Continuous }`
+`PlayerMode` SHALL expose complete movement experiences: `FreeFlightSixDof { roll_mode }`, `FreeFlightAnchored`, and `Grounded { gravity, jump_speed }`. A separate look-mode configuration SHALL NOT exist. `Grounded` is the default; `FreeFlightSixDof` owns its Q/E `RollMode`; `FreeFlightAnchored` uses Q/E for anchor switching.
 
 #### Scenario: Grounded has no look-mode cross configuration
 
@@ -319,7 +312,7 @@ Player look and movement MUST ignore input unless the primary window is focused 
 - THEN the existing movement and horizon tests continue to pass
 
 ### Requirement: Pause menu coexistence
-`player_cursor_system` and `PlayerPlugin` MUST be usable together with `PauseMenuPlugin`. When `PauseMenuState` exists, `player_cursor_system` MUST NOT react to Escape: it MUST NOT release the cursor and MUST NOT close the window. While the state is `Playing` it MUST keep capturing on a focused left click and releasing on focus loss. While the state is `Paused` or `Settings` a click MUST NOT capture the cursor, even when the system is registered without a run condition. Focus loss MUST release the cursor in any state and MUST NOT change the pause state. Without `PauseMenuState` the two-stage Escape behavior (release, then close the focused window) MUST be unchanged.
+`player_cursor_system` and `PlayerPlugin` MUST be usable together with `PauseMenuPlugin`. When `PauseState` exists, `player_cursor_system` MUST NOT react to Escape: it MUST NOT release the cursor and MUST NOT close the window. While the state is `Playing` it MUST keep capturing on a focused left click and releasing on focus loss. While the state is `Paused` a click MUST NOT capture the cursor, even when the system is registered without a run condition. Focus loss MUST release the cursor in any state and MUST NOT change the pause state. Without `PauseState` the two-stage Escape behavior (release, then close the focused window) MUST be unchanged.
 
 The pause menu MUST release and capture only the primary window's cursor, and resuming MUST NOT capture the cursor of an unfocused window.
 
@@ -334,7 +327,7 @@ The pause menu MUST release and capture only the primary window's cursor, and re
 - THEN resuming captures the cursor, focus loss releases it without pausing, regaining focus alone leaves it free, and the click captures it
 
 #### Scenario: Menu clicks
-- GIVEN state `Paused` or `Settings` and `player_cursor_system` registered without a run condition
+- GIVEN state `Paused` and `player_cursor_system` registered without a run condition
 - WHEN the left button is pressed in the focused window
 - THEN the cursor stays free
 
@@ -344,7 +337,7 @@ The pause menu MUST release and capture only the primary window's cursor, and re
 - THEN the cursor stays free
 
 #### Scenario: No pause menu
-- GIVEN no `PauseMenuState` and a focused window with a captured cursor
+- GIVEN no `PauseState` and a focused window with a captured cursor
 - WHEN Escape is pressed twice
 - THEN the first press releases the cursor and the second closes the window
 
@@ -424,7 +417,7 @@ With a non-zero `fov_boost_degrees`, `camera_response_apply` MUST set the perspe
 - THEN the applied boost MUST be 10° × (1 − 1/e)
 
 ### Requirement: Lean toward sideways movement
-With a non-zero `lean_degrees`, `camera_response_apply` MUST roll the camera around its view direction by `lean_degrees` scaled by the sideways velocity divided by the reference speed, limited to `[-1, 1]`, toward the direction of movement. The view direction MUST NOT change. `camera_response_restore` MUST remove the applied lean before `player_look` runs, so look, movement and collision use the unleaned orientation; removing an unchanged lean MUST restore the previous rotation exactly. The lean MUST be limited to ±89°. When `enabled` is false, or while `PauseMenuState` is registered and not `Playing`, the camera MUST be back at its base field of view and unleaned rotation after the next run of `camera_response_apply`, without smoothing.
+With a non-zero `lean_degrees`, `camera_response_apply` MUST roll the camera around its view direction by `lean_degrees` scaled by the sideways velocity divided by the reference speed, limited to `[-1, 1]`, toward the direction of movement. The view direction MUST NOT change. `camera_response_restore` MUST remove the applied lean before `player_look` runs, so look, movement and collision use the unleaned orientation; removing an unchanged lean MUST restore the previous rotation exactly. The lean MUST be limited to ±89°. When `enabled` is false, or while `PauseState` exists and is `Paused`, the camera MUST be back at its base field of view and unleaned rotation after the next run of `camera_response_apply`, without smoothing.
 
 #### Scenario: Strafing
 - GIVEN a lean of 5° and an unrotated player
@@ -444,14 +437,14 @@ With a non-zero `lean_degrees`, `camera_response_apply` MUST roll the camera aro
 - AND after resuming, the response MUST return
 
 ### Requirement: One respawn for every death
-`respawn_system` MUST handle every `PlayerDied` message, whichever system sent it. For a frame with at least one `PlayerDied` it MUST set `PlayerHealth::health` to `max_health`, move the `Player` entity to `PlayerHealth::spawn_position`, set `Player::velocity` and `Player::vertical_velocity` to zero, and set `ViewerPosition` to the same position. It MUST keep the orientation of the player. The player MUST be immune to fall damage on its next landing, and gravity MUST stay suppressed until the terrain under the spawn point is loaded. `player_fall_damage` MUST NOT move the player.
+`respawn_system` MUST handle every `PlayerDied` message, whichever system sent it. For a frame with at least one `PlayerDied` it MUST fill the health stat to its maximum, move the `Player` entity to `PlayerSpawnPoint`, set `Player::velocity` and `Player::vertical_velocity` to zero, and set `ViewerPosition` to the same position. It MUST keep the orientation of the player. The player MUST be immune to fall damage on its next landing, and gravity MUST stay suppressed until the terrain under the spawn point is loaded. `player_fall_damage` MUST NOT move the player.
 
 `PlayerPlugin` MUST run `health_system` after `player_fall_damage`, and `respawn_system` after `health_system` and before `player_sync_viewer`, whether or not gameplay is paused.
 
 #### Scenario: Death by damage in free flight
 - GIVEN a player in free flight with a velocity, far from the spawn point
 - WHEN a `PlayerDamaged` message takes its health to zero
-- THEN in the same frame the player MUST be at `PlayerHealth::spawn_position` with zero velocity and full health, and `ViewerPosition` MUST equal that position
+- THEN in the same frame the player MUST be at `PlayerSpawnPoint` with zero velocity and full health, and `ViewerPosition` MUST equal that position
 
 #### Scenario: Death decided by the game
 - GIVEN a player with full health
@@ -459,12 +452,12 @@ With a non-zero `lean_degrees`, `camera_response_apply` MUST roll the camera aro
 - THEN the player MUST respawn as in any other death
 
 #### Scenario: Health set to zero by the game
-- GIVEN a system of the game that sets `PlayerHealth::health` to zero
+- GIVEN a system of the game that sets the health stat to its minimum
 - WHEN the frame runs
 - THEN the player MUST respawn
 
 #### Scenario: Respawn point moved at runtime
-- GIVEN `PlayerHealth::spawn_position` changed by the game after the spawn
+- GIVEN `PlayerSpawnPoint` changed by the game after the spawn
 - WHEN the player dies
 - THEN the player and the viewer MUST go to the new position, not to `PlayerConfig::spawn_position`
 
@@ -479,7 +472,7 @@ With a non-zero `lean_degrees`, `camera_response_apply` MUST roll the camera aro
 #### Scenario: Place of death
 - GIVEN a player at position P
 - WHEN it dies
-- THEN `PlayerRespawned::died_at` MUST equal P and `respawn_at` MUST equal `PlayerHealth::spawn_position`
+- THEN `PlayerRespawned::died_at` MUST equal P and `respawn_at` MUST equal `PlayerSpawnPoint`
 
 #### Scenario: Death by a fall
 - GIVEN a grounded player that lands at position P with a lethal speed
@@ -492,7 +485,7 @@ With a non-zero `lean_degrees`, `camera_response_apply` MUST roll the camera aro
 - THEN exactly one `PlayerRespawned` MUST be sent, with the real place of death
 
 ### Requirement: Fall damage is taken once
-`player_fall_damage` MUST NOT change `PlayerHealth`. For a landing above `fall_safe_speed` it MUST send one `PlayerDamaged` with the damage of the fall, and `health_system` MUST take that amount from the health once, reduced by damage resistance like any other damage. A lethal fall MUST produce one `PlayerDied`.
+`player_fall_damage` MUST NOT change the health stat. For a landing above `fall_safe_speed` it MUST send one `PlayerDamaged` with the damage of the fall, and `health_system` MUST take that amount from the health once, multiplied by `PlayerModifiers::damage_taken` like any other damage. A lethal fall MUST produce one `PlayerDied`.
 
 #### Scenario: A hard landing
 - GIVEN a landing 2 units per second above the safe speed, which is 4 points of damage
@@ -505,10 +498,10 @@ With a non-zero `lean_degrees`, `camera_response_apply` MUST roll the camera aro
 - THEN exactly one `PlayerDied` and one `PlayerRespawned` MUST be sent
 
 ### Requirement: Respawn in an app composed by hand
-`respawn_system` MUST NOT require `PlayerHealth`, `ViewerPosition`, a `Player` entity or the `PlayerRespawned` message type. Without `PlayerHealth` it MUST use `PlayerConfig::spawn_position`, and without both, the origin. Without a `Player` entity it MUST move the viewer and report the previous viewer position as `died_at`.
+`respawn_system` MUST NOT require `PlayerSpawnPoint`, `ViewerPosition`, a `Player` entity or the `PlayerRespawned` message type. Without `PlayerSpawnPoint` it MUST use `PlayerConfig::spawn_position`, and without both, the origin. Without a `Player` entity it MUST move the viewer and report the previous viewer position as `died_at`.
 
 #### Scenario: No player entity
-- GIVEN an app with `ViewerPosition` and `PlayerHealth` and no `Player` entity
+- GIVEN an app with `ViewerPosition` and `PlayerSpawnPoint` and no `Player` entity
 - WHEN `PlayerDied` is sent
 - THEN the viewer MUST move to the spawn point and the system MUST NOT panic
 
@@ -530,3 +523,124 @@ When `player_move` moved the player in a frame by more than half of `PLAYER_RADI
 - GIVEN a free-flight player in front of a solid wall, moving at 40 units per second toward it
 - WHEN a frame of 100 ms runs
 - THEN the player MUST stop touching the wall, with the other two coordinates unchanged
+
+### Requirement: Health is a stat of the player
+The `Player` component MUST require a `StatSet` component. The player's health MUST be the stat whose id is `PlayerConfig::health_stat` (default `"health"`) in that `StatSet`, and its maximum MUST be the stat's upper bound. `PlayerPlugin` MUST register `StatDefinition::new(id, 20.0).bounds(0.0, 20.0)` when `StatRegistry` has no stat of that id, and MUST keep a definition the game registered.
+
+#### Scenario: Default health
+- GIVEN an app with `PlayerPlugin` and no stat definitions of the game
+- WHEN the player exists
+- THEN its health MUST be 20 with a maximum of 20
+
+#### Scenario: Health defined by the game
+- GIVEN the game registered `"health"` with bounds `0..=40` and default 40
+- WHEN the player takes 5 points of damage
+- THEN its health MUST be 35
+
+### Requirement: Damage and death read the health stat
+`health_system` MUST take from the health stat each `PlayerDamaged::amount` multiplied by `PlayerModifiers::damage_taken` (a missing resource counts as `1.0`, a negative value as `0.0`) and MUST send `StatChanged` when the value changes. When the health is at the stat's minimum, from that damage or because a game system set it, it MUST send `PlayerDied` and fill the health to its maximum. `respawn_system` MUST fill the health to its maximum and move the player to `PlayerSpawnPoint`.
+
+#### Scenario: Damage taken halved
+- GIVEN `PlayerModifiers::damage_taken` of `0.5` and a landing worth 8 points of damage
+- WHEN the frame runs
+- THEN the `PlayerDamaged` message MUST carry 8 and the health MUST be 4 points lower
+
+### Requirement: The game owns effects
+The framework MUST NOT change the player's health over time by itself. `player_move` MUST multiply the horizontal speed by `PlayerModifiers::speed`, the jump impulse by `jump` and the gravity by `gravity`; `hotbar_to_tool_system` MUST multiply the tool speed by `mining_speed`. Without the resource every multiplier MUST be `1.0`.
+
+#### Scenario: Faster mining from the game
+- GIVEN a held tool of speed 2 and `PlayerModifiers::mining_speed` of `1.5`
+- WHEN `hotbar_to_tool_system` runs
+- THEN `ToolStats::tool_speed` MUST be 3
+
+### Requirement: Mobs hurt through damage messages
+A mob attack MUST send `PlayerDamaged` with the mob's attack damage instead of changing the health.
+
+#### Scenario: A mob attack
+- GIVEN an attacking mob within range and off cooldown
+- WHEN the attack system runs
+- THEN one `PlayerDamaged` with the attack damage MUST be sent
+
+### Requirement: A public ordering point for death
+`PlayerPlugin` MUST put `health_system` and `respawn_system` in the public system set `PlayerRespawnSystems`. A `PlayerDied` or `PlayerDamaged` message sent by a system ordered `.before(PlayerRespawnSystems)` MUST be answered by the respawn in the same frame.
+
+#### Scenario: Death from a stat of the game
+- GIVEN an app with `PlayerPlugin` and a game system ordered `.before(PlayerRespawnSystems)` that drains `oxygen` to its minimum and sends `PlayerDied` when `StatChanged::reached_min()` is true
+- WHEN one frame runs
+- THEN the player MUST be at `PlayerSpawnPoint` and one `PlayerRespawned` MUST be sent in that frame
+
+### Requirement: Player data follows the world storage
+`PlayerPlugin` MUST read and write `player_data.json` in
+`WorldStorage::world_dir()`. At startup a saved spawn position MUST be applied
+to `PlayerConfig::spawn_position` and `PlayerSpawnPoint`; without a file the
+configured spawn MUST be written. On `AppExit` the `PlayerSpawnPoint` MUST be
+written. With `WorldStorage::disabled()` the plugin MUST NOT read or write any
+file and the player MUST spawn at `PlayerConfig::spawn_position`.
+
+#### Scenario: First run under a chosen root
+- GIVEN `WorldStorage::new(temp, "w")` and no `player_data.json`
+- WHEN startup runs
+- THEN `temp/w/player_data.json` MUST hold the configured spawn
+
+#### Scenario: Saved spawn under a chosen root
+- GIVEN `temp/w/player_data.json` holding a spawn `P`
+- WHEN startup runs with `WorldStorage::new(temp, "w")`
+- THEN `PlayerSpawnPoint` MUST equal `P`
+
+#### Scenario: Running without storage
+- GIVEN `WorldStorage::disabled()`
+- WHEN startup runs and the app exits
+- THEN `PlayerSpawnPoint` MUST equal `PlayerConfig::spawn_position` and no `player_data.json` MUST be written
+
+### Requirement: Player pauses on the engine pause state
+`PlayerPlugin` MUST run look, movement and collision only while `PauseState`
+is `Playing` when the state exists, and every frame when it does not. When
+`PauseState` exists, `player_cursor_system` MUST NOT react to Escape, and a
+click while `Paused` MUST NOT capture the cursor. `camera_response_apply`
+MUST treat `Paused` like `enabled == false`. The `player` module MUST NOT
+use the `ui` module.
+
+#### Scenario: Paused by the game
+- GIVEN `PlayerPlugin` and `PausePlugin` without `PauseMenuPlugin`
+- WHEN the game sets `PauseState::Paused` while the player moves
+- THEN the player MUST come to rest and MUST NOT move until the state is `Playing`
+
+#### Scenario: Escape with the pause state
+- GIVEN `PauseState` in `Playing` and a captured cursor
+- WHEN Escape is pressed
+- THEN `player_cursor_system` MUST leave the cursor captured and the window open
+
+### Requirement: Grounded player by default
+`PlayerMode::default()`, and therefore `Player::default()` and
+`PlayerConfig::default()`, MUST be `PlayerMode::Grounded { gravity: 20.0,
+jump_speed: 8.0 }`. `FreeFlightSixDof { roll_mode }` and
+`FreeFlightAnchored` MUST be opt-in through `PlayerConfig::mode`, and
+`RollMode::default()` MUST remain `Continuous`.
+
+#### Scenario: Default mode
+- GIVEN `PlayerConfig::default()`
+- WHEN its `mode` is read
+- THEN it MUST equal `PlayerMode::Grounded { gravity: 20.0, jump_speed: 8.0 }`
+
+#### Scenario: Free flight chosen
+- GIVEN `PlayerConfig { mode: PlayerMode::FreeFlightSixDof { roll_mode: RollMode::Continuous }, ..default() }`
+- WHEN the player is spawned
+- THEN the player MUST move in six degrees of freedom without gravity, as before
+
+### Requirement: Gameplay input follows input ownership
+`PlayerPlugin` MUST run `GameplayInputSystems` only while `player_input_active` is true: the primary window is focused and its cursor is captured, or there is no primary window. Conditions configured on the set by the game or by `PauseMenuPlugin` MUST still apply.
+
+#### Scenario: Cursor free
+- GIVEN `PlayerPlugin` and the input adapters, and a focused primary window with a free cursor
+- WHEN a digit key is pressed
+- THEN the hotbar selection MUST NOT change
+
+#### Scenario: Cursor captured
+- GIVEN the same app with the cursor captured
+- WHEN a digit key is pressed
+- THEN the hotbar selection MUST change
+
+#### Scenario: No primary window
+- GIVEN `PlayerPlugin` and the input adapters with no primary window
+- WHEN a digit key is pressed
+- THEN the hotbar selection MUST change

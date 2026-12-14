@@ -4,12 +4,14 @@
 
 Define the record of voxel faces exposed by edits (`src/world/`), which a game reads to treat cut faces differently from the original surface.
 
-Source of truth: this file. Last updated by archive of `issue-29-exposed-faces` on 2026-12-05.
+Source of truth: this file. Last updated by archive of `voxel-edit-path` on 2026-12-14.
 
 ## Requirements
 
 ### Requirement: Generated chunks have no exposed faces
-A new chunk, and a chunk filled with `Chunk::set`, MUST report no exposed faces.
+A new chunk, and a chunk filled with `Chunk::set`, MUST report no exposed
+faces. The record MUST be updated by the `voxel-edits` entry point and by
+loading a saved chunk; `Chunk::set` MUST NOT update it.
 
 #### Scenario: Generated floor
 - GIVEN a chunk filled by a generator

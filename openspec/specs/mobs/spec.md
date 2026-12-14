@@ -6,7 +6,7 @@ Define how mob kinds are registered and how the rule-driven spawner decides
 when, where and which mobs appear and disappear around players
 (`src/mobs/`, `mobs` feature).
 
-Source of truth: this file. Last updated by archive of `mob-spawn-rules` on 2026-11-26.
+Source of truth: this file. Last updated by archive of `plugin-dependency-direction` on 2026-12-14.
 
 ## Requirements
 
@@ -30,7 +30,8 @@ Source of truth: this file. Last updated by archive of `mob-spawn-rules` on 2026
   midnight when the wrapped `start > end`. It MUST be empty when
   `start == end`, MUST always apply when `end - start >= 1`, and MUST NOT
   apply when a bound is not finite.
-- Without a `DayCycleConfig` resource only `TimeWindow::Any` rules MUST apply.
+- `time_of_day` MUST be `WorldClock::time_of_day`; without a `WorldClock` resource
+  only `TimeWindow::Any` rules MUST apply (see "Spawn windows read the world clock").
 - A rule MUST be eligible for a player only when its time window applies, its
   kind is registered, its weight is positive and finite, and fewer than `cap`
   live mobs of that kind are within the rule's outer ring distance of that
@@ -72,6 +73,22 @@ Source of truth: this file. Last updated by archive of `mob-spawn-rules` on 2026
 - Distance despawn in `MobPlugin` MUST measure to the nearest `Player`, so mobs
   left behind are removed with any number of players. With one player the
   behavior MUST be unchanged; with none nothing MUST be despawned.
+
+### Requirement: Spawn windows read the world clock
+`Day`, `Night` and `Range` spawn rules and `despawn_outside_window` MUST read
+`WorldClock::time_of_day`. Without a `WorldClock` resource only
+`TimeWindow::Any` rules MUST apply and no mob MUST be despawned for its
+window. The spawner MUST NOT need `DayCyclePlugin` or any lighting plugin.
+
+#### Scenario: Night rule without lighting
+- GIVEN `WorldClockPlugin`, a `Night` rule and `WorldClock::time_of_day = 0.0`, and no `DayCyclePlugin`
+- WHEN the spawner evaluates
+- THEN the rule MUST apply
+
+#### Scenario: No clock
+- GIVEN no `WorldClock`
+- WHEN a `Night` rule is evaluated
+- THEN it MUST NOT apply
 
 ## Scenarios
 

@@ -4,7 +4,7 @@
 
 Define the optional lighting plugins (`src/lighting/`): the scene sun, fill and ambient light, the headlamp, and point lights placed by voxel position.
 
-Source of truth: this file. Last updated by archive of `issue-30-lighting` on 2026-12-05.
+Source of truth: this file. Last updated by archive of `plugin-dependency-direction` on 2026-12-14.
 
 ## Requirements
 
@@ -120,3 +120,34 @@ When the chunk containing a record's voxel is not loaded, the record MUST be kep
 - GIVEN a record in a loaded chunk and a record in a chunk that was never loaded
 - WHEN a frame runs, the first chunk is unregistered, a frame runs, the chunk is registered again and a frame runs
 - THEN only the first record MUST have an entity at first, neither MUST have one while it is unloaded with both records still present, and the first MUST have one again after the reload
+
+### Requirement: World clock
+The Engine resource `WorldClock` MUST hold `time_of_day` in `[0, 1)`
+(`0.0` midnight, `0.5` noon; default `0.35`) and `day_length_secs`
+(default `600.0`). `WorldClockPlugin` MUST initialize it without replacing a
+resource the game inserted, and MUST advance `time_of_day` by
+`delta / day_length_secs` every `Update`, wrapping at `1.0`. A
+non-positive or non-finite day length MUST freeze the clock.
+
+#### Scenario: Advance and wrap
+- GIVEN `time_of_day = 0.99` and `day_length_secs = 10`
+- WHEN 0.2 seconds pass
+- THEN `time_of_day` MUST be `0.01` within rounding
+
+#### Scenario: Frozen
+- GIVEN `day_length_secs = 0`
+- WHEN time passes
+- THEN `time_of_day` MUST NOT change
+
+### Requirement: Day cycle reads the clock
+`DayCyclePlugin`, `DayCycleConfig` and `SunLight` MUST be in the `lighting`
+module. `DayCyclePlugin` MUST add `WorldClockPlugin` when it was not added,
+and MUST set the sun, ambient light and sky from `WorldClock::time_of_day`
+and the light parameters of `DayCycleConfig` (`max_illuminance`,
+`day_ambient`, `night_ambient`), with the same values as before for the same
+time of day.
+
+#### Scenario: Noon
+- GIVEN `DayCyclePlugin` and `WorldClock::time_of_day = 0.5` with a frozen clock
+- WHEN a frame runs
+- THEN the sun illuminance MUST be `DayCycleConfig::max_illuminance`
