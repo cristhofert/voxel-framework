@@ -12,8 +12,8 @@
 
 ## Plugin wiring and examples
 - [x] 7. Idempotent registration from `HotbarUiPlugin`, `VoxelHudPlugin`, `PickupNotificationPlugin`; prelude exports.
-- [ ] 8. `visual_check` flags for the visor mode and automation scripts for the flat, default-visor and motorcycle values.
+- [x] 8. `visual_check` flags for the visor mode and automation scripts for the flat, default-visor and motorcycle values.
 
 ## Docs and verification
 - [x] 9. README, AGENTS.md, `docs/hud.md`, rustdoc, CHANGELOG.
-- [ ] 10. fmt, both clippy lanes, `cargo doc`, examples, tests in both feature sets, doctests; screenshots; `verify-report.md`.
+- [x] 10. fmt, both clippy lanes, `cargo doc`, examples, tests in both feature sets, doctests; screenshots; `verify-report.md`.

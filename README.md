@@ -775,7 +775,9 @@ resolution:
 | `panel_backdrop_alpha` | alpha | 0 to 0.5 | `None` | Opacity of side-panel backgrounds; `None` keeps each panel's own colour |
 
 Values outside a range are clamped; values that are not finite count as the
-default. The HUD has three zones: the hotbar with its held-item label at the
+default. A negative `hotbar_curve` lowers the end slots by up to one slot size,
+and the hotbar sits 16 px above the bottom edge. With 50 px slots, the end
+slots start to cross the edge below about −0.32. The HUD has three zones: the hotbar with its held-item label at the
 bottom, and the left and right edges, which hold the retained HUD elements on
 the left or right `HudAnchor`s and the pickup notifications when they are
 anchored to a side. Centre anchors, the crosshair and the menus stay flat. A
