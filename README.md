@@ -1952,6 +1952,35 @@ The menus read `UiFonts` when they open; a change shows the next time a menu
 is shown. The arrows of the settings screen always use
 `PauseMenuConfig::symbol_font`.
 
+## Headless Tests
+
+`HeadlessPlugins` replaces `DefaultPlugins` in an integration test, a smoke run or a tool, so the game's own composition of framework plugins builds and updates with no window, GPU or audio device. Keep the composition in one function and call it from the desktop `main` and from the tests:
+
+```rust
+use bevy::prelude::*;
+use voxel_framework::prelude::*;
+
+fn game(app: &mut App) {
+    app.add_plugins(VoxelPlugin::<DefaultVoxel>::new())
+        .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
+        .add_plugins(PlayerPlugin::<DefaultVoxel>::new());
+}
+
+#[test]
+fn the_game_runs_headless() {
+    let mut app = App::new();
+    app.add_plugins(HeadlessPlugins::default()); // instead of DefaultPlugins
+    game(&mut app);
+    app.update();
+}
+```
+
+The group adds Bevy's task pools (terrain generation runs on the async compute pool, as on the desktop), time, frame count, assets, states, and keyboard and mouse input with the `MouseMotion` and `MouseWheel` messages, plus empty storage for `Mesh`, `Image`, `StandardMaterial`, `Font` and `AudioSource`. Nothing is drawn, played or decoded. Drive input as the window would: write `KeyboardInput` / `MouseButtonInput` messages, which `InputPlugin` turns into `ButtonInput` in `PreUpdate`, or press and release `ButtonInput` directly between updates.
+
+`HeadlessPlugins::without_generation()` adds `GenerationOffPlugin`, which keeps `GeneratorSystems` from running: requested chunks are neither generated nor restored from disk, and chunks the test spawns and registers in `ChunkManager` stay as they are. The generator plugins stay in the app, so the composition is the same.
+
+The group does not move saved data: `PlayerPlugin`, `PersistencePlugin` and `SettingsPlugin` still write under `worlds/<name>/`. In tests, insert `WorldDataDir` (after `PlayerPlugin`) and `PersistenceConfig` pointing at a temporary directory. The framework's `tests/headless.rs` runs a composition close to the `minetest` example this way.
+
 ## Test Automation
 
 With the `automation` cargo feature, `AutomationPlugin` lets a script or a remote client drive a running game: press keys, mouse buttons and UI buttons, turn the mouse wheel, move the camera, list the UI on screen, save screenshots, and exit with a status code. It exists so a change to something drawn can be checked without a person watching the window.

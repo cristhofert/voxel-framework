@@ -240,6 +240,12 @@ impl<V: VoxelType> ConveniencePlugin for crate::VoxelCorePlugin<V> {}
 impl<V: VoxelType> VoxelFrameworkPlugin for crate::VoxelPlugin<V> {}
 impl<V: VoxelType> ConveniencePlugin for crate::VoxelPlugin<V> {}
 
+impl VoxelFrameworkPlugin for crate::headless::HeadlessAssetsPlugin {}
+impl ConveniencePlugin for crate::headless::HeadlessAssetsPlugin {}
+
+impl VoxelFrameworkPlugin for crate::headless::GenerationOffPlugin {}
+impl ConveniencePlugin for crate::headless::GenerationOffPlugin {}
+
 #[cfg(feature = "automation")]
 impl VoxelFrameworkPlugin for crate::automation::AutomationPlugin {}
 #[cfg(feature = "automation")]
