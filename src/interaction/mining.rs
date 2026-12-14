@@ -478,7 +478,11 @@ impl Plugin for MiningPlugin {
 ///    hit, or the tool level is too low), calls [`stop_mining`].
 ///
 /// Both run in [`GameplayInputSystems`](crate::world::GameplayInputSystems), which
-/// [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin) stops while a menu is open.
+/// [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin) stops while a menu is open
+/// and [`PlayerPlugin`](crate::player::PlayerPlugin) stops while the window
+/// does not own input. In every frame where the set does not run, whatever
+/// condition stopped it, the plugin discards the mining progress as
+/// [`stop_mining`] does: the next press starts from zero.
 ///
 /// # Prerequisites
 ///
@@ -534,12 +538,42 @@ impl<V: VoxelType, I: ItemType> Plugin for MiningInputPlugin<V, I> {
     fn build(&self, app: &mut App) {
         app.init_resource::<ToolStats>();
         app.init_resource::<crate::world::InputBindings>();
+        app.init_resource::<MiningInputRan>();
         app.add_systems(
             Update,
-            (hotbar_to_tool_system::<I>, mining_input_system::<V>)
+            (
+                hotbar_to_tool_system::<I>,
+                mining_input_system::<V>,
+                mark_mining_input_ran,
+            )
                 .chain()
                 .in_set(crate::world::GameplayInputSystems),
         );
+        // Outside the set, so it runs whatever condition stops the set.
+        app.add_systems(
+            Update,
+            discard_stalled_mining.after(crate::world::GameplayInputSystems),
+        );
+    }
+}
+
+/// Whether `mining_input_system` ran in the current frame.
+#[cfg(feature = "items")]
+#[derive(Resource, Default)]
+struct MiningInputRan(bool);
+
+#[cfg(feature = "items")]
+fn mark_mining_input_ran(mut ran: ResMut<MiningInputRan>) {
+    ran.0 = true;
+}
+
+/// Discards half-done mining in a frame where the mining input did not run:
+/// otherwise the progress would wait, and the overlay keep showing it, until
+/// the input runs again.
+#[cfg(feature = "items")]
+fn discard_stalled_mining(mut ran: ResMut<MiningInputRan>, mut state: ResMut<MiningState>) {
+    if !std::mem::take(&mut ran.0) && state.target.is_some() {
+        stop_mining(&mut state);
     }
 }
 

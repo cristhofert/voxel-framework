@@ -1746,9 +1746,12 @@ The player starts with a free, visible cursor. Click the focused game window to
 control it. Losing focus releases control; returning requires another click.
 Look and movement ignore input while unfocused or released. Pointer capture does
 not grant OS keyboard focus or disable desktop shortcuts. Headless simulations
-without a primary window retain synthetic-input support. Other input systems can
-use `player_input_active` as a run condition; keep `player_look` scheduled so it
-can discard inactive mouse motion.
+without a primary window retain synthetic-input support. `PlayerPlugin` runs the
+`GameplayInputSystems` set (mining, placement and hotbar input, and any game
+system put in it) only while `player_input_active` is true, so those stop with
+look and movement; `MiningInputPlugin` then discards half-done mining. Other
+input systems can use `player_input_active` as a run condition; keep
+`player_look` scheduled so it can discard inactive mouse motion.
 
 For a native diagnostic, run `cargo run --example player_focus`. Click the window,
 move with WASD, press Escape, and Alt-Tab away and back. The example logs native
@@ -2262,6 +2265,8 @@ App::new()
 The built-in input adapters stop with the pause too. `MiningInputPlugin`, `PlacementInputPlugin` and `HotbarPlugin` run their systems in the `GameplayInputSystems` set, and `PausePlugin` runs that set only while `PauseState` is `Playing`: clicks, the wheel and the number keys used in a menu do not mine, place or change the hotbar. When the state returns to `Playing`, every mouse button is released, so the press on Resume does not keep mining. Put your own gameplay input systems in the same set (`.in_set(GameplayInputSystems)`) to get the same behavior.
 
 A game with its own pause or inventory screen adds `PausePlugin` (with or without the menu) and sets `NextState<PauseState>` itself: the player, the input adapters and the crosshair pause with it. While `PauseState` exists, `player_cursor_system` leaves Escape to the owner of the pause.
+
+A UI of its own that owns input can also configure the set directly: `app.configure_sets(Update, GameplayInputSystems.run_if(my_condition))`. All conditions on the set apply together; `PlayerPlugin` adds one for window focus and cursor capture. In every frame where the set does not run, `MiningInputPlugin` discards half-done mining, so the crack does not stay on screen and the next press starts from zero.
 
 Cursor ownership with both plugins:
 
