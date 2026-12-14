@@ -235,7 +235,7 @@ fn spawn_hotbar_ui(
                         HotbarSlot(i),
                         crate::ui::visor::VisorArcSlot {
                             index: i,
-                            count: hotbar.slots,
+                            count: hotbar.slot_count(),
                         },
                         AutomationId::new(format!("hotbar.slot.{i}")),
                         Node {
@@ -496,7 +496,7 @@ mod tests {
     #[test]
     fn the_hotbar_is_the_bottom_visor_zone_and_its_slots_follow_the_arc() {
         let mut app = App::new();
-        app.insert_resource(HotbarState::new(3))
+        app.insert_resource(HotbarState::with_slots(3))
             .add_plugins(HotbarUiPlugin);
         app.update();
         let world = app.world_mut();
@@ -521,7 +521,7 @@ mod tests {
     #[test]
     fn the_visor_slot_gap_is_in_slot_sizes_and_still_fits() {
         let mut app = App::new();
-        app.insert_resource(HotbarState::new(9))
+        app.insert_resource(HotbarState::with_slots(9))
             .insert_resource(crate::ui::HudMode::Visor(crate::ui::VisorHudConfig {
                 slot_gap: Some(0.2),
                 ..default()
