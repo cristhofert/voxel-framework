@@ -1047,10 +1047,11 @@ mod tests {
             .resource_mut::<Time>()
             .advance_by(Duration::from_secs_f32(dt));
         if let Some((progress, world_pos)) = progress {
-            app.world_mut().write_message(crate::interaction::MiningProgress {
-                progress,
-                world_pos,
-            });
+            app.world_mut()
+                .write_message(crate::interaction::MiningProgress {
+                    progress,
+                    world_pos,
+                });
         }
         app.update();
     }

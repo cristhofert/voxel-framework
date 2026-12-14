@@ -5,8 +5,8 @@
 | Command | Result |
 |---|---|
 | `cargo fmt --check` | ok |
-| `cargo test --all-features --lib --tests` | ok: 1082 lib, 21 + 4 integration (`module_cycles`) |
-| `cargo test --no-default-features --lib --tests` | ok: 777 lib, 21 + 4 integration |
+| `cargo test --all-features --lib --tests` | ok: 1148 lib, 5 headless, 21 integration, 4 `module_cycles`, 3 prelude surface (after the rebase onto the merge chain) |
+| `cargo test --no-default-features --lib --tests` | ok: 834 lib, 5 + 21 + 4 + 3 integration |
 | `cargo test --all-features --doc <f> -- --test-threads=1` for pause, clock, daycycle, manifest, interaction, spawner, player, settings, crosshair, lighting, input, `ui::`, crafting | ok |
 | `cargo doc --no-deps --all-features` | ok |
 | `scripts/check-examples.sh` | ok |
@@ -36,7 +36,6 @@ transitions (`Main` → `Settings` → `Main` → no sub-state).
 - Player: `a_pause_set_by_the_game_without_the_menu_stops_the_player`, cursor tests on `PauseState`.
 - World clock: `world::clock` tests; day cycle `plugin_follows_the_world_clock_after_it_advanced`.
 - Mobs: spawner time-window tests now insert `WorldClock` with no lighting plugin.
-- Manifest: `empty_recipe_list_is_left_out_of_the_file_and_reads_back_empty`, `a_file_with_recipes_reads_them`, `plugin_writes_the_manifest_with_items_only` (also run without `crafting` in the no-default lane is not applicable: manifest needs `items`), `crafting_plugin_publishes_its_recipes_to_the_world_manifest`.
 - UiPlugin: `ui_plugin_adds_no_item_typed_plugin`.
 - Cycles: `tests/module_cycles.rs` (4 tests, including the scanner and Tarjan unit checks).
 
@@ -45,3 +44,17 @@ transitions (`Main` → `Settings` → `Main` → no sub-state).
 - No "before" screenshots from a baseline worktree: the change is not meant to alter what is drawn, so only the "after" run was checked.
 - Motion (the player at rest while paused) is covered by headless tests only.
 - MSRV 1.89 lane not run locally.
+
+## Rebase onto the merge chain
+
+Rebased onto the branch that already holds #185, #183, #196, #182 and the
+other PRs merged before this one. #185 reduced `world.json` to the world
+configuration, so the manifest part of this change (`ManifestRecipes`,
+`WorldManifestSystems`, manifest on `items`) was dropped: `world::manifest`
+reads neither `items` nor `crafting` any more. The `module_cycles` baseline
+lost 12 edges that the merged PRs had already removed and gained
+`audio` ↔ `items` (the hotbar scroll sound, merged before this test). After
+the rebase: fmt, clippy (all features, no default features), `cargo doc`,
+`scripts/check-examples.sh`, tests in both feature sets and the doctests of
+pause, interaction, settings, manifest, lighting, crafting and audio pass.
+The automation screenshots were not retaken after the rebase.

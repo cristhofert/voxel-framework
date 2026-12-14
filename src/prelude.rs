@@ -105,11 +105,11 @@ pub use crate::interaction::{
 };
 
 // Placement API
+#[cfg(feature = "items")]
+pub use crate::interaction::PlacementInputPlugin;
 pub use crate::interaction::{
     PlacementConfig, PlacementPlugin, PlacementState, VoxelPlaced, tick_placement, try_place_voxel,
 };
-#[cfg(feature = "items")]
-pub use crate::interaction::PlacementInputPlugin;
 
 // Loading API
 pub use crate::world::{LoadingPlugin, LoadingProgress, WorldLoadingState, WorldReady};

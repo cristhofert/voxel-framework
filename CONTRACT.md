@@ -152,11 +152,10 @@ the drops of a broken voxel and the voxel an item places. **Holds.**
   plugin the game did not add. **Pending**: #180 removed the cycles
   through `ui` (pause state in the Engine module `pause`,
   `SaveSettingsRequest` in `settings`), the mob spawner's dependency on the
-  day cycle (`WorldClock`), and
-  moved mining and placement out of `world` into `interaction`. Other
-  cycles between top-level modules remain (for example `world` ↔ `items`,
-  `world` → `generator` / `skybox` through `world::config`); they are the
-  baseline of `tests/module_cycles.rs`, which fails on any new one.
+  day cycle (`WorldClock`), and moved mining and placement out of `world`
+  into `interaction`. Other cycles between top-level modules remain (for
+  example `world` ↔ `generator`, `mesh` ↔ `render`, `items` ↔ `audio`); they
+  are the baseline of `tests/module_cycles.rs`, which fails on any new one.
 - Generic plugins name no concrete voxel or item type. **Holds** since #180
   (`UiPlugin` no longer adds `PickupNotificationPlugin::<DefaultItem>`);
   `VoxelCorePlugin` and `VoxelPlugin` only default their type parameter to

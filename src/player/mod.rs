@@ -1763,7 +1763,7 @@ pub fn player_resolve_collision<V: VoxelType>(
 ///
 /// ## With the pause menu
 ///
-/// When [`PauseState`](crate::pause::PauseState) exists (added by
+/// When [`PauseState`] exists (added by
 /// [`PausePlugin`](crate::pause::PausePlugin), which
 /// [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin) adds) the owner of the
 /// pause owns Escape: this system ignores the key, so Escape opens the menu
