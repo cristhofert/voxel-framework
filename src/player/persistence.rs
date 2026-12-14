@@ -14,8 +14,9 @@
 //! * [`save_spawn_position`] creates or overwrites `{data_dir}/player_data.json`.
 //! * [`load_spawn_position`] returns `None` if the file is missing or
 //!   unparseable — callers should fall back to their configured default.
-//! * Both functions are infallible from the caller's perspective: errors are
-//!   logged with [`eprintln!`] but never propagate as panics.
+//! * [`save_spawn_position`] replaces the file atomically (a temporary file
+//!   renamed over it) and returns the error of a failed write; neither
+//!   function panics.
 
 use std::path::Path;
 
@@ -36,9 +37,14 @@ pub(crate) struct PlayerSaveData {
 
 /// Saves the spawn position to `{data_dir}/player_data.json`.
 ///
-/// Creates the directory and file if they do not exist; overwrites the file if
-/// it does.  Any I/O or serialisation error is logged with [`eprintln!`] and
-/// silently swallowed so that a disk failure never crashes the game.
+/// Creates the directory and file if they do not exist; replaces the file if
+/// it does. The new content is written to a temporary file next to it and
+/// renamed over it, so a failed or interrupted write keeps the previous file.
+///
+/// # Errors
+///
+/// Returns the I/O error if the directory cannot be created or the file
+/// cannot be written.
 ///
 /// # Examples
 ///
@@ -46,9 +52,10 @@ pub(crate) struct PlayerSaveData {
 /// use bevy::prelude::*;
 /// use voxel_framework::player::persistence::save_spawn_position;
 ///
-/// save_spawn_position(Vec3::new(8.0, 60.0, 8.0), "./worlds/survival");
+/// save_spawn_position(Vec3::new(8.0, 60.0, 8.0), "./worlds/survival")
+///     .expect("cannot save the spawn point");
 /// ```
-pub fn save_spawn_position(pos: Vec3, data_dir: impl AsRef<Path>) {
+pub fn save_spawn_position(pos: Vec3, data_dir: impl AsRef<Path>) -> std::io::Result<()> {
     let data_dir = data_dir.as_ref();
     let data = PlayerSaveData {
         spawn_x: pos.x,
@@ -56,28 +63,9 @@ pub fn save_spawn_position(pos: Vec3, data_dir: impl AsRef<Path>) {
         spawn_z: pos.z,
     };
     let path = data_dir.join("player_data.json");
-    if let Err(e) = std::fs::create_dir_all(data_dir) {
-        eprintln!(
-            "[warn] Failed to create world data directory '{}': {}",
-            data_dir.display(),
-            e
-        );
-        return;
-    }
-    match serde_json::to_string(&data) {
-        Ok(json) => {
-            if let Err(e) = std::fs::write(&path, json) {
-                eprintln!(
-                    "[warn] Failed to save spawn position to '{}': {}",
-                    path.display(),
-                    e
-                );
-            }
-        }
-        Err(e) => {
-            eprintln!("[warn] Failed to serialise spawn position: {}", e);
-        }
-    }
+    std::fs::create_dir_all(data_dir)?;
+    let json = serde_json::to_vec(&data).map_err(std::io::Error::other)?;
+    crate::atomic_write::atomic_write(&path, &json)
 }
 
 /// Loads the spawn position from `{data_dir}/player_data.json`.
@@ -101,7 +89,7 @@ pub fn load_spawn_position(data_dir: impl AsRef<Path>) -> Option<Vec3> {
     let data: PlayerSaveData = match serde_json::from_str(&json) {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("[warn] Failed to parse '{}': {}", path.display(), e);
+            tracing::warn!("failed to parse '{}': {}", path.display(), e);
             return None;
         }
     };
@@ -135,7 +123,7 @@ mod tests {
         let data_dir = temp.path();
         let pos = Vec3::new(-12.5, 70.25, 3.0);
 
-        save_spawn_position(pos, data_dir);
+        save_spawn_position(pos, data_dir).unwrap();
 
         assert_eq!(load_spawn_position(data_dir), Some(pos));
     }
@@ -145,7 +133,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let data_dir = temp.path().join("worlds").join("survival");
 
-        save_spawn_position(Vec3::ONE, &data_dir);
+        save_spawn_position(Vec3::ONE, &data_dir).unwrap();
 
         assert!(data_dir.join("player_data.json").is_file());
         assert_eq!(load_spawn_position(&data_dir), Some(Vec3::ONE));
@@ -156,8 +144,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let data_dir = temp.path();
 
-        save_spawn_position(Vec3::new(1.0, 2.0, 3.0), data_dir);
-        save_spawn_position(Vec3::new(4.0, 5.0, 6.0), data_dir);
+        save_spawn_position(Vec3::new(1.0, 2.0, 3.0), data_dir).unwrap();
+        save_spawn_position(Vec3::new(4.0, 5.0, 6.0), data_dir).unwrap();
 
         assert_eq!(
             load_spawn_position(data_dir),
@@ -203,14 +191,14 @@ mod tests {
     }
 
     #[test]
-    fn save_into_an_unwritable_location_does_not_panic() {
+    fn save_into_an_unwritable_location_returns_the_error() {
         // `data_dir` is an existing *file*, so the directory cannot be
-        // created. The contract is "log and carry on", never panic.
+        // created. The error is returned to the caller, never a panic.
         let temp = tempfile::tempdir().unwrap();
         let blocker = temp.path().join("not_a_dir");
         std::fs::write(&blocker, "x").unwrap();
 
-        save_spawn_position(Vec3::ONE, &blocker);
+        assert!(save_spawn_position(Vec3::ONE, &blocker).is_err());
 
         assert_eq!(load_spawn_position(&blocker), None);
     }

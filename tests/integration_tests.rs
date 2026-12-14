@@ -496,11 +496,13 @@ fn generator_plugin_restores_persisted_chunk_instead_of_generating() {
     saved_chunk.set(0, 0, 0, DefaultVoxel::RareMineral);
     let file = save_dir.join(chunk_filename(coord));
     save_chunk(&saved_chunk, &file).expect("save test chunk");
-    // Keep only the voxel half: a valid legacy file that any rewrite would
-    // replace with the full, twice as long format.
+    // Keep only the voxel bytes, without the 5-byte header (`VXCH` and the
+    // version): a valid legacy file that any rewrite would replace with the
+    // full, longer format.
     let voxel_bytes = CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE;
-    let mut legacy = std::fs::read(&file).expect("read saved chunk");
-    legacy.truncate(voxel_bytes);
+    let saved = std::fs::read(&file).expect("read saved chunk");
+    assert_eq!(&saved[..4], b"VXCH");
+    let legacy = saved[5..5 + voxel_bytes].to_vec();
     std::fs::write(&file, &legacy).expect("write legacy chunk");
 
     let generator_calls = Arc::new(AtomicUsize::new(0));

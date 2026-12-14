@@ -135,7 +135,7 @@ pub fn get_voxel_at<V: VoxelType>(
 /// # ) {
 /// let pos = Vec3::new(8.0, 64.0, 4.0);
 /// let ok = set_voxel_at(pos, DefaultVoxel::Rock, manager, &mut chunks, &mut modified);
-/// if !ok { eprintln!("chunk at {pos} is not loaded"); }
+/// if !ok { warn!("chunk at {pos} is not loaded"); }
 /// # }
 /// ```
 pub fn set_voxel_at<V: VoxelType>(

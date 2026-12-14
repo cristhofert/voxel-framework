@@ -739,7 +739,7 @@ pub fn lod_update_system<V: VoxelType>(
 ///    re-request the same coord if the viewer returns.
 /// 3. Despawns the entity.
 ///
-/// Save errors are reported with `eprintln!` and do not panic.
+/// Save errors are logged with `error!` and do not panic.
 ///
 /// This system is generic over `V` because it must query the [`Chunk<V>`]
 /// component to serialise voxel data. It is registered by [`MeshPlugin`](crate::mesh::MeshPlugin).

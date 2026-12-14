@@ -25,7 +25,7 @@
 //!     render_distance_chunks: 10,
 //!     sensitivity_pct: 100,
 //! };
-//! settings.save_to(&file);
+//! settings.save_to(&file).expect("cannot save the settings");
 //!
 //! // Load
 //! if let Some(saved) = PersistedSettings::load_from(&file) {
@@ -99,15 +99,16 @@ impl PersistedSettings {
     /// Saves these settings to the file at `path`, usually
     /// [`WorldStorage::settings_file`].
     ///
-    /// Creates the parent directory if it does not exist. Silently ignores I/O
-    /// errors so that a read-only filesystem does not crash the game.
-    pub fn save_to(&self, path: &Path) {
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(path, json);
-        }
+    /// Creates the parent directory if it does not exist. The content is
+    /// written to a temporary file next to `path` and renamed over it, so a
+    /// failed or interrupted write keeps the previous file.
+    ///
+    /// # Errors
+    ///
+    /// Returns the I/O error if the directory or the file cannot be written.
+    pub fn save_to(&self, path: &Path) -> std::io::Result<()> {
+        let json = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
+        write_settings_file(path, &json)
     }
 
     /// Loads settings from the file at `path`.
@@ -234,23 +235,27 @@ fn save_with_custom(
     settings: &PersistedSettings,
     custom: Option<&BTreeMap<String, SettingValue>>,
     path: &Path,
-) {
+) -> std::io::Result<()> {
     let Some(custom) = custom.filter(|custom| !custom.is_empty()) else {
-        settings.save_to(path);
-        return;
+        return settings.save_to(path);
     };
-    let (Ok(serde_json::Value::Object(mut root)), Ok(custom)) =
-        (serde_json::to_value(settings), serde_json::to_value(custom))
+    let serde_json::Value::Object(mut root) =
+        serde_json::to_value(settings).map_err(std::io::Error::other)?
     else {
-        return;
+        return Err(std::io::Error::other("settings are not a JSON object"));
     };
+    let custom = serde_json::to_value(custom).map_err(std::io::Error::other)?;
     root.insert(CUSTOM_KEY.to_string(), custom);
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
+    let json = serde_json::to_vec_pretty(&root).map_err(std::io::Error::other)?;
+    write_settings_file(path, &json)
+}
+
+/// Creates the parent directory of `path` and replaces the file atomically.
+fn write_settings_file(path: &Path, json: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
     }
-    if let Ok(json) = serde_json::to_string_pretty(&root) {
-        let _ = std::fs::write(path, json);
-    }
+    crate::atomic_write::atomic_write(path, json)
 }
 
 // ─── SettingsPlugin ───────────────────────────────────────────────────────────
@@ -378,7 +383,8 @@ pub fn load_settings_system(
 /// Writes the settings file when a [`SaveSettingsRequest`] arrives.
 ///
 /// Added by [`SettingsPlugin`] in `Update`, in [`SettingsSystems::Save`].
-/// Several requests in one frame write the file once.
+/// Several requests in one frame write the file once. A failed write is
+/// logged with `warn!` and the previous file is kept.
 pub fn save_settings_system(
     mut requests: MessageReader<SaveSettingsRequest>,
     storage: Res<WorldStorage>,
@@ -393,11 +399,16 @@ pub fn save_settings_system(
     let Some(file) = storage.settings_file() else {
         return;
     };
-    save_with_custom(
+    if let Err(error) = save_with_custom(
         &PersistedSettings::capture(player.as_deref(), world.as_deref(), sfx.as_deref()),
         custom.as_deref().map(CustomSettings::values),
         &file,
-    );
+    ) {
+        tracing::warn!(
+            "failed to save the settings to '{}': {error}",
+            file.display()
+        );
+    }
 }
 
 #[cfg(test)]
@@ -471,9 +482,20 @@ mod tests {
     }
 
     #[test]
+    fn a_settings_file_that_cannot_be_written_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocker = dir.path().join("not-a-dir");
+        std::fs::write(&blocker, b"x").unwrap();
+
+        let result = saved().save_to(&blocker.join("settings.json"));
+
+        assert!(result.is_err());
+    }
+
+    #[test]
     fn a_saved_file_is_applied_at_startup() {
         let dir = tempfile::tempdir().unwrap();
-        saved().save_to(&file_in(dir.path()));
+        saved().save_to(&file_in(dir.path())).unwrap();
         let mut app = settings_app(dir.path());
 
         app.update();
@@ -681,7 +703,7 @@ mod tests {
     #[test]
     fn the_plugin_runs_without_the_pause_menu_and_without_the_resources() {
         let dir = tempfile::tempdir().unwrap();
-        saved().save_to(&file_in(dir.path()));
+        saved().save_to(&file_in(dir.path())).unwrap();
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .add_plugins(SettingsPlugin)
@@ -755,7 +777,7 @@ mod tests {
     #[test]
     fn a_file_without_game_defined_options_leaves_them_at_their_defaults() {
         let dir = tempfile::tempdir().unwrap();
-        saved().save_to(&file_in(dir.path()));
+        saved().save_to(&file_in(dir.path())).unwrap();
         let mut app = settings_app(dir.path());
         chamfer_and_scale(&mut app);
 
@@ -809,7 +831,7 @@ mod tests {
     fn the_saved_field_of_view_reaches_the_spawned_camera() {
         use crate::player::{Player, spawn_player};
         let dir = tempfile::tempdir().unwrap();
-        saved().save_to(&file_in(dir.path()));
+        saved().save_to(&file_in(dir.path())).unwrap();
         let mut app = settings_app(dir.path());
         app.add_systems(Startup, spawn_player);
 

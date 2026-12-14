@@ -214,6 +214,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `WorldDataDir`, `PersistenceConfig::save_dir` or `SettingsFile`; use
   `PersistedSettings::save_to` / `load_from` with
   `WorldStorage::settings_file()` (#196).
+
+- **Breaking:** saved files are replaced atomically, chunk files carry a
+  versioned header, and write errors are reported. Chunk files,
+  `player_data.json`, `settings.json`, `world.json` and automation reports
+  are written to a temporary file in the same directory, synced and renamed
+  over the old file, so a crash mid-write no longer leaves a truncated save.
+  New chunk files start with `VXCH` and the format version `1`; headerless
+  files from older versions still load, but 0.14 and older cannot read the
+  new files. `save_spawn_position` and `PersistedSettings::save_to` now return
+  `std::io::Result<()>`, and the
+  settings plugin logs a failed save instead of discarding it. Every message
+  the framework printed with `eprintln!` is now an `info!`, `warn!` or
+  `error!` event of the `tracing` crate (the macros `bevy::log` re-exports),
+  so it follows the game's `LogPlugin` filter; a game without a log
+  subscriber no longer sees them. `tracing` becomes a regular dependency
+  (it already was one of Bevy's) and the `tracing` feature only turns on the
+  profiling spans (#182).
 - **Breaking:** the player's health is a stat and effects belong to the
   game. `PlayerHealth` is removed: the health is the stat
   `PlayerConfig::health_stat` (default `"health"`) in the `StatSet` that every

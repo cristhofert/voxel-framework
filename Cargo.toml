@@ -42,9 +42,10 @@ crafting = ["items"]
 # Hostile/passive mob entities (AI, pathing, damage). Independent of `items`.
 mobs = []
 # Internal profiling spans for hot paths (mesh gen, chunk load, occlusion, collision, raycast).
-# `tracing` is already a transitive dep of Bevy, but we still declare it as an
-# optional direct dep so we can name it from our code under a feature gate.
-tracing = ["dep:tracing"]
+# `tracing` itself is always a dependency (already a transitive dep of Bevy):
+# the framework logs through its macros, which reach the game's `LogPlugin`
+# without forcing Bevy's `bevy_log` feature on games.
+tracing = []
 # Routes tracing spans to a Tracy profiler client. Implies tracing.
 tracy = ["tracing", "dep:tracing-tracy", "dep:tracing-subscriber"]
 # Test automation and inspection: scripted steps, screenshots and a localhost-only
@@ -73,7 +74,7 @@ toml = "0.8"
 ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 # Profiling deps — pulled in only via the `tracing` / `tracy` features.
 # Versions match what Bevy 0.18 transitively resolves to (tracing 0.1, tracing-subscriber 0.3).
-tracing = { version = "0.1", optional = true }
+tracing = "0.1"
 tracing-subscriber = { version = "0.3", optional = true }
 tracing-tracy = { version = "0.11", optional = true }
 

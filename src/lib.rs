@@ -144,6 +144,7 @@
 
 #![deny(rustdoc::broken_intra_doc_links)]
 
+pub(crate) mod atomic_write;
 pub mod audio;
 pub mod automation;
 pub mod chunk;

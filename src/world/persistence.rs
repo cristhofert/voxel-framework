@@ -109,8 +109,8 @@ pub(crate) fn chunk_dir(
 
 /// Writes `chunk` to its file under `save_dir`, creating the directory first.
 ///
-/// Returns `true` when the chunk is on disk. Failures are reported with
-/// `eprintln!`; `context` says which path triggered the save.
+/// Returns `true` when the chunk is on disk. Failures are logged with
+/// `error!`; `context` says which path triggered the save.
 pub(crate) fn save_chunk_to_dir<V: VoxelType>(
     chunk: &Chunk<V>,
     coord: ChunkCoord,
@@ -122,8 +122,8 @@ pub(crate) fn save_chunk_to_dir<V: VoxelType>(
     if let Some(parent) = path.parent()
         && let Err(e) = std::fs::create_dir_all(parent)
     {
-        eprintln!(
-            "voxel-framework: failed to create chunk save directory '{}': {e}",
+        tracing::error!(
+            "failed to create chunk save directory '{}': {e}",
             parent.display()
         );
         return false;
@@ -132,8 +132,8 @@ pub(crate) fn save_chunk_to_dir<V: VoxelType>(
     match chunk_persistence::save_chunk(chunk, &path) {
         Ok(()) => true,
         Err(e) => {
-            eprintln!(
-                "voxel-framework: failed to save chunk {coord}{context} to '{}': {e}",
+            tracing::error!(
+                "failed to save chunk {coord}{context} to '{}': {e}",
                 path.display()
             );
             false
@@ -157,7 +157,7 @@ pub(crate) fn save_chunk_to_dir<V: VoxelType>(
 ///    [`save_chunk`](crate::chunk::persistence::save_chunk).
 /// 4. Marks the chunk clean, so it is not written again until the next edit.
 ///
-/// Errors are reported with `eprintln!` and do not panic. A chunk whose save
+/// Errors are logged with `error!` and do not panic. A chunk whose save
 /// failed stays dirty and is retried on its next [`ChunkModified`] or when it
 /// is unloaded.
 pub fn chunk_autosave_system<V: VoxelType>(
