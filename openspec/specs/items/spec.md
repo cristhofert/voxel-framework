@@ -10,7 +10,7 @@ It also covers drops made by the game (`spawn_dropped_item`), the drops a
 dead player leaves (`DeathDropsPlugin`) and how long drops stay
 (`DropLifetime`).
 
-Source of truth: this file. Last updated by archive of `drop-lifetime` on 2026-12-06.
+Source of truth: this file. Last updated by archive of `fixed-hotbar-layout`, `neutral-defaults`, `single-voxel-mining` on 2026-12-14.
 
 ## Requirements
 
@@ -112,25 +112,62 @@ Containers MUST expose optional `try_exchange_atomic(remove, add)` returning `Op
 
 ### Requirement: Representational Integrity
 
-Built-ins MUST reject capacity/length mismatch, zero or sentinel live stacks, or per-item totals above `u32::MAX`. `add` MUST bound accepted quantities by representational headroom, return every leftover, and reject malformed source or a positive sentinel without mutation. `count_of` MUST defensively saturate; no author stack limit SHALL be added.
+A capacity/length mismatch MUST NOT be constructible, because the fields of `Inventory` are private. Built-ins MUST reject zero or sentinel live stacks, or per-item totals above `u32::MAX`. `add` MUST bound accepted quantities by representational headroom, return every leftover, and reject malformed source or a positive sentinel without mutation. `count_of` MUST defensively saturate; no author stack limit SHALL be added.
 
 #### Scenario: Numeric ceiling
 
-- GIVEN A at `u32::MAX`, or malformed public fields
+- GIVEN A at `u32::MAX`, or a malformed source
 - WHEN adding A1 or counting A
 - THEN `add` MUST return all unaccepted items without wrap
 - AND the count MUST NOT overflow
 
-### Requirement: Per-voxel patch tool eligibility
-Every neighbor in the mining input adapter's 2x2 patch MUST independently require tool_level >= mining_level(). Ineligible neighbors MUST remain intact and MUST NOT emit VoxelBroken or create drops. Existing reach, patch selection, and other rules MUST remain unchanged.
-#### Scenario: Bare hands next to level-two ore
-- GIVEN a level-zero primary voxel with a level-two ore neighbor in its patch
-- WHEN level-zero hands complete mining
-- THEN eligible voxels SHALL break and the ore SHALL remain without a break message or drop.
-#### Scenario: Sufficient tool level
-- GIVEN the same patch and a level-two tool
-- WHEN mining completes
-- THEN all eligible patch voxels SHALL break and emit their own messages and drops.
+### Requirement: The mining adapter breaks one voxel
+When the voxel hit by the camera ray within `MiningConfig::reach` breaks,
+`mining_input_system` MUST break that voxel only, unless an
+`AreaMiningConfig` resource is present. `MiningConfig::reach` MUST default
+to `6.0`.
+
+#### Scenario: One voxel by default
+- GIVEN a wall of breakable voxels in front of the camera and no `AreaMiningPlugin`
+- WHEN the player holds the mine button until the hit voxel breaks
+- THEN exactly that voxel MUST become air and exactly one `VoxelBroken` MUST be sent
+
+#### Scenario: Reach comes from the configuration
+- GIVEN a breakable voxel 3.5 world units in front of the camera
+- WHEN `MiningConfig::reach` is `3.0`
+- THEN the voxel MUST NOT break
+- AND with the default reach it MUST break
+
+### Requirement: Opt-in area mining
+With `AreaMiningPlugin::new(size)`, when the primary voxel breaks the adapter
+MUST also break the other voxels of a `size × size` square on the struck
+face, in the plane of that face. An odd size MUST be centered on the primary
+voxel; an even size MUST extend from it toward the quadrant of the face the
+ray hit. A size of `0` or `1` MUST break only the primary voxel. Each extra
+voxel MUST independently require `tool_level >= mining_level`, MUST NOT
+break when its hardness is `0.0`, and MUST send `VoxelBroken` and
+`ChunkModified` when it breaks. Ineligible voxels MUST remain intact and
+MUST NOT send `VoxelBroken` or create drops.
+
+#### Scenario: 2×2 area
+- GIVEN `AreaMiningPlugin::new(2)` and a wall of breakable voxels
+- WHEN the ray hits the upper-right quadrant of a voxel's face and the voxel breaks
+- THEN that voxel and its right, upper and upper-right neighbors MUST break, and four `VoxelBroken` MUST be sent
+
+#### Scenario: 3×3 area
+- GIVEN `AreaMiningPlugin::new(3)` and a wall of breakable voxels
+- WHEN the hit voxel breaks
+- THEN the nine voxels of the square centered on it MUST break and nothing outside it
+
+#### Scenario: Neighbor above the tool level
+- GIVEN `AreaMiningPlugin::new(2)`, bare hands, and a level-two ore inside the square
+- WHEN the primary voxel breaks
+- THEN the ore MUST remain without a `VoxelBroken` or drop, and the other voxels MUST break
+
+#### Scenario: Unbreakable neighbor
+- GIVEN `AreaMiningPlugin::new(2)` and a voxel of hardness `0.0` inside the square
+- WHEN the primary voxel breaks
+- THEN that voxel MUST remain
 
 ### Requirement: Lossless partial drop collection
 DropsPlugin MUST add only accepted quantities to the primary inventory, emit
@@ -230,7 +267,6 @@ When motion is enabled at the time a drop's default visual is attached, the mesh
 - THEN the child's local transform MUST be the identity
 
 ## Inventory-backed hotbar icons
-
 
 - ItemIconPalette<I> MUST explicitly associate an item with RGBA or a voxel's
   color; equality MUST NOT depend on shared item/voxel byte ids.
@@ -418,3 +454,86 @@ The resource MUST be read when the drop is spawned. Inserting, changing or remov
 - GIVEN `DropLifetime::forever()` and a drop
 - WHEN a long time passes
 - THEN the drop MUST still exist
+
+### Requirement: Fixed hotbar size
+`HOTBAR_SLOTS` MUST be 9. `HotbarState::default()` MUST have 9 slots and
+select slot 0. `HotbarState` MUST NOT expose a public constructor that takes
+a size or a writable slot count. `selected()` MUST always be lower than
+`slot_count()`: `select` clamps and `scroll` wraps.
+
+#### Scenario: Default hotbar
+- GIVEN an app with `HotbarPlugin` and no layout plugin
+- WHEN the app starts
+- THEN `HotbarState::slot_count()` MUST be 9 and `selected()` MUST be 0
+
+#### Scenario: Out-of-range selection
+- GIVEN a 9-slot hotbar
+- WHEN `select(100)` is called
+- THEN `selected()` MUST be 8
+
+### Requirement: Dedicated layout plugin
+`HotbarLayoutPlugin::new(slots)` MUST be the only public way to obtain a
+`HotbarLayout` whose size is not `HOTBAR_SLOTS`. It MUST insert that layout
+and a `HotbarState` of the same size whatever the order it is added in
+relative to `HotbarPlugin`. A size of 0 MUST panic in `new`. No bundle MUST
+add it.
+
+#### Scenario: Larger hotbar through the plugin
+- GIVEN an app with `HotbarPlugin` and `HotbarLayoutPlugin::new(14)`, in either order
+- WHEN the app starts
+- THEN `HotbarState::slot_count()` and `HotbarLayout::hotbar_slots()` MUST be 14
+
+### Requirement: Player inventory
+`PlayerInventory<I>` MUST be a component with private fields that holds
+the hotbar slots and one equipment slot. `new()` and `default()` MUST give
+`HOTBAR_SLOTS` empty hotbar slots and an empty equipment slot;
+`with_layout(&layout)` MUST give `layout.hotbar_slots()` hotbar slots. Its
+number of hotbar slots MUST NOT change after construction. Hotbar slot *i*
+MUST be inventory hotbar slot *i*. `add`, `remove`, `count_of`, `is_full`
+and the `Container<I>` implementation MUST work on the hotbar slots only;
+the equipment slot MUST change only through the equipment methods.
+
+#### Scenario: Pickup never fills the equipment slot
+- GIVEN a player inventory whose 9 hotbar slots hold 9 distinct items and whose equipment slot is empty
+- WHEN `add` is called with a new item
+- THEN `add` MUST return the whole count and the equipment slot MUST stay empty
+
+#### Scenario: Swap with the equipment slot
+- GIVEN a player inventory with a stack in hotbar slot 2 and another in the equipment slot
+- WHEN `swap_equipment_with_hotbar(2)` is called
+- THEN the two stacks MUST have traded places and no item MUST be created or lost
+
+### Requirement: Checked slot writes
+`Inventory<I>` MUST keep its fields private. `set_slot`, the player
+inventory's slot setters and `set_equipment` MUST reject an index out of
+range, a zero count, a default or `is_empty` item, and a stack that would
+take an item's total above `u32::MAX`, returning an error and changing
+nothing. `remove_from_slot(index, n)` MUST take at most `n` from that slot
+only and clear it at zero.
+
+#### Scenario: Invalid stack rejected
+- GIVEN an empty inventory of 9 slots
+- WHEN `set_slot(3, Some(stack with count 0))` is called
+- THEN it MUST return an error and slot 3 MUST stay empty
+
+### Requirement: Framework systems read the player inventory
+Pickup, tool stats, the placement adapter, crafting, death drops and the
+hotbar content MUST read the unique `PlayerInventory<I>` entity; with none
+or several they MUST do nothing, as before. Death drops MUST drop every
+hotbar stack and the equipment stack.
+
+#### Scenario: Death drops include the equipment
+- GIVEN `DeathDropsPlugin<I>` and a player inventory with a stack in hotbar slot 0 and one in the equipment slot
+- WHEN the player dies
+- THEN two drops MUST be spawned and the player inventory MUST be empty
+
+### Requirement: Neutral demo items
+`DefaultItem` MUST hold only neutral demo items: the block items of the
+default palette, coal, iron ingot, log, snowball and the wooden, stone and
+iron pickaxes. It MUST NOT have asteroid items. Bytes 20, 21 and 22 MUST
+decode to `DefaultItem::Empty`; every other byte keeps its meaning.
+
+#### Scenario: Removed bytes
+- GIVEN the bytes 20, 21 and 22
+- WHEN each is decoded with `DefaultItem::from_byte`
+- THEN each MUST give `DefaultItem::Empty`

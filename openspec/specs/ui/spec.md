@@ -5,10 +5,10 @@
 Define the configurable presentation of the framework's default UI
 (`src/ui/`): what a game can theme and lay out, and the defaults that keep the
 built-in look, the fonts and crosshair it draws, the settings a game can
-save and extend, and the automation names of its elements. Behavior of the pause state machine and cursor handling is
-specified elsewhere or not yet specified.
+save and extend, and the automation names of its elements. The pause state itself (`PauseState`) is specified in
+`architecture`; this file covers the pause menu screens built on it.
 
-Source of truth: this file. Last updated by archive of `render-distance-display` and `saved-render-distance` on 2026-12-09.
+Source of truth: this file. Last updated by archive of `gameplay-input-paused`, `one-ui-color-space`, `world-storage`, `plugin-dependency-direction`, `gameplay-input-ownership` on 2026-12-14.
 
 ## Requirements
 
@@ -376,12 +376,20 @@ A styled shape MUST be a single child of the centering root. `Cross` MUST be a s
 - THEN it MUST count one
 
 ### Requirement: Settings file of a world
-`SettingsPlugin::with_world(name)` MUST insert `SettingsFile` with the path `worlds/{name}/settings.json`. A `SettingsFile` inserted after the plugin MUST be the file that is read and written.
+`SettingsPlugin` MUST read and write the file `WorldStorage::settings_file()`
+(`{root}/{world}/settings.json`). With `WorldStorage::disabled()` it MUST NOT
+read or write any file: the configured values stay, and a
+`SaveSettingsRequest` writes nothing.
 
-#### Scenario: Path of a world
-- GIVEN `SettingsFile::for_world("alpha")`
-- WHEN its path is read
-- THEN it MUST equal `worlds/alpha/settings.json`
+#### Scenario: Settings under a chosen root
+- GIVEN `WorldStorage::new(temp, "alpha")` and a `SaveSettingsRequest`
+- WHEN `Update` runs
+- THEN `temp/alpha/settings.json` MUST exist
+
+#### Scenario: Settings without storage
+- GIVEN `WorldStorage::disabled()` and a configured field of view
+- WHEN the app starts
+- THEN the field of view MUST be unchanged
 
 ### Requirement: Saved settings are applied at startup
 In `Startup`, `load_settings_system` MUST write the saved field of view and sensitivity to `PlayerConfig`, the saved volume to `SfxConfig`, and the saved render distance to `WorldConfig` and `ChunkManager`, each only when the resource exists. It MUST run before `spawn_player` and after the `world.toml` load of `WorldConfigPlugin`.
@@ -674,28 +682,17 @@ Each id MUST be on exactly one entity while its screen exists. An arrow id MUST 
 - WHEN the entities with `AutomationId` are listed
 - THEN `loading.screen`, `loading.heading`, `loading.status`, `loading.bar` and `loading.bar.fill` MUST each appear once
 
-### Requirement: Crosshair hidden while the pause menu is open
-When `PauseMenuState` exists, `CrosshairPlugin` MUST set the crosshair root to `Visibility::Hidden` in the frame the state becomes `Paused` or `Settings`, and to `Visibility::Inherited` in the frame it becomes `Playing`. A crosshair redrawn while the menu is open MUST stay hidden. The plugin MUST NOT write the visibility of the crosshair in a frame where the state did not change, and MUST NOT write it at all when `PauseMenuState` does not exist.
+### Requirement: Crosshair hidden while paused
+When `PauseState` exists, `CrosshairPlugin` MUST set the crosshair root to
+`Visibility::Hidden` in the frame the state becomes `Paused`, and to
+`Visibility::Inherited` in the frame it becomes `Playing`. It MUST NOT write
+the visibility in a frame where the state did not change, and MUST NOT write
+it at all when `PauseState` does not exist.
 
-#### Scenario: Menu opened and closed
-- GIVEN `PauseMenuState` and `CrosshairPlugin`
-- WHEN the state goes `Paused`, `Settings`, `Paused`, `Playing`
-- THEN the crosshair root MUST be hidden, hidden, hidden and then inherited, and the five crosshair nodes MUST still exist
-
-#### Scenario: Redraw while the menu is open
-- GIVEN an idle dot, a targeting diamond and the menu open
-- WHEN `CrosshairTarget` becomes `Targeting`
-- THEN the crosshair root MUST stay hidden, and MUST be inherited after the state returns to `Playing`
-
-#### Scenario: No pause menu
-- GIVEN `CrosshairPlugin` without `PauseMenuState`, and a game that hides the crosshair root
-- WHEN frames run
-- THEN the root MUST stay hidden
-
-#### Scenario: Game visibility while playing
-- GIVEN `PauseMenuState` in `Playing`, and a game that hides the crosshair root
-- WHEN frames run without a state change
-- THEN the root MUST stay hidden
+#### Scenario: Paused and resumed
+- GIVEN `PauseState` and `CrosshairPlugin`
+- WHEN the state goes `Paused` then `Playing`
+- THEN the crosshair root MUST be hidden and then inherited
 
 ### Requirement: Framework text uses the weight of its font file
 Text spawned by `LoadingScreenPlugin`, `VoxelHudPlugin`, `HotbarContentPlugin`, `PickupNotificationPlugin` and `PauseMenuPlugin` MUST have its `TextFont::weight` set to the weight class of the file of its font, before the UI text of the frame is laid out, once that font asset is loaded. Until the asset is loaded the weight MUST stay as spawned. When the font of such text changes, or its asset is reloaded, the weight MUST follow the new file. For a font collection the weight MUST be the one of its last face, the face Bevy uses. A file whose weight cannot be read MUST leave the weight unchanged.
@@ -735,3 +732,114 @@ The settings screen MUST show the render distance as the load distance of `World
 - GIVEN load distances of 150, 8 × 16, 31 × 16, 5 × 16, 32 × 16 and 4 × 16 world units
 - WHEN the increase or decrease arrow is pressed
 - THEN 150 MUST become 10 or 8 chunks, 8 chunks MUST become 10 or 6, 31 MUST increase to 32, 5 MUST decrease to 4, and 32 and 4 MUST stay at their limit
+
+### Requirement: Gameplay input set
+The framework MUST provide a public system set `GameplayInputSystems`, available with every feature combination. The `Update` systems added by `MiningInputPlugin`, `PlacementInputPlugin` and `HotbarPlugin` MUST belong to it. Without a run condition configured by the game or by `PausePlugin`, the set MUST run every frame.
+
+#### Scenario: No pause menu
+- GIVEN the input adapters without `PauseMenuPlugin`
+- WHEN the left button is held at a voxel, the right button is pressed at a voxel, or a digit key is pressed
+- THEN the voxel MUST be mined, a voxel MUST be placed, and the hotbar selection MUST change, as before
+
+#### Scenario: Condition of the game
+- GIVEN a game that configures `GameplayInputSystems` with a run condition that is false
+- WHEN a digit key is pressed
+- THEN the hotbar selection MUST NOT change
+
+### Requirement: Gameplay input stops while paused
+`PausePlugin` (added by `PauseMenuPlugin`) MUST run `GameplayInputSystems` only while `PauseState` is `Playing`. When the state becomes `Playing`, it MUST release every mouse button of `ButtonInput<MouseButton>`, so a button pressed while a menu was open is not held for gameplay afterwards.
+
+#### Scenario: Menu open
+- GIVEN `PauseMenuPlugin` and the input adapters, with `PauseState::Paused`
+- WHEN the right button is pressed at a voxel, the wheel turns, a digit key is pressed, and the left button is held at a voxel long enough to break it
+- THEN no voxel MUST be placed or broken and the hotbar selection MUST NOT change
+
+#### Scenario: Back to playing
+- GIVEN the menu closed after being open
+- WHEN the right button is pressed at a voxel or a digit key is pressed
+- THEN a voxel MUST be placed and the hotbar selection MUST change
+
+#### Scenario: Button held through Resume
+- GIVEN the left button pressed while the state is `Paused` and still held
+- WHEN the state becomes `Playing` and frames run long enough to break a voxel
+- THEN no voxel MUST be broken until the button is released and pressed again
+
+### Requirement: UI configuration colors are sRGB
+Every `[f32; 4]` color of the UI configuration (`HudTheme`,
+`HudStyleOverride`, `LoadingScreenConfig`, `PickupNotificationConfig`,
+`PickupNotificationLayout`, `PickupNotificationAccentBar`,
+`PickupNotificationLabel`, `HotbarUiConfig`, `HotbarSlotStyle`,
+`CrosshairConfig`, `CrosshairStyle`) MUST be read as non-linear sRGB
+components with straight alpha, that is as `Color::srgba(r, g, b, a)`, and
+MUST be documented as sRGB.
+
+#### Scenario: A HUD theme color is drawn as sRGB
+- GIVEN a `HudTheme` whose `text_color` is `[0.5, 0.25, 0.75, 1.0]`
+- WHEN a text element without a color override is rendered
+- THEN its `TextColor` MUST be `Color::srgba(0.5, 0.25, 0.75, 1.0)`
+
+#### Scenario: A HUD override color is drawn as sRGB
+- GIVEN an element whose `HudStyleOverride::background_color` is
+  `[0.1, 0.2, 0.3, 0.4]`
+- WHEN it is rendered
+- THEN its background MUST be `Color::srgba(0.1, 0.2, 0.3, 0.4)`
+
+#### Scenario: The same palette color looks the same in the HUD and the hotbar
+- GIVEN one `[f32; 4]` color used as `HudTheme::foreground_color` and as
+  `HotbarUiConfig::slot_color`
+- WHEN both are drawn
+- THEN the two Bevy colors MUST be equal
+
+#### Scenario: The default HUD keeps its look
+- GIVEN the default `HudTheme`
+- WHEN its colors are read as sRGB
+- THEN each MUST be within 0.001 per channel of the color the previous
+  release drew from the linear defaults
+
+### Requirement: Pause menu screens are a sub-state of the pause
+`PauseMenuPlugin` MUST add `PausePlugin` when it was not added, and MUST
+register `PauseMenuState { Main, Settings }` as a sub-state that exists only
+while `PauseState` is `Paused`, with `Main` as its default. Escape while
+`Playing` MUST set `PauseState::Paused`, which MUST show the pause menu.
+Resume, and Escape on the main screen, MUST set `PauseState::Playing`. The
+Settings button MUST set `PauseMenuState::Settings` and Back MUST set
+`PauseMenuState::Main`. The cursor MUST be released when `PauseState`
+becomes `Paused`. Every automation id of the menu MUST be unchanged.
+
+#### Scenario: Open, settings, back, resume
+- GIVEN `PauseMenuPlugin` while playing
+- WHEN Escape is pressed, Settings is activated, Back is activated and Resume is activated
+- THEN `PauseState` MUST be `Paused` with `PauseMenuState::Main`, then `Paused` with `Settings`, then `Paused` with `Main`, then `Playing` with no `PauseMenuState`
+
+### Requirement: Save request belongs to the settings
+`SaveSettingsRequest` MUST be defined in the `settings` module. The pause
+menu MUST write it when the player leaves the settings screen, and
+`SettingsPlugin` and `PauseMenuPlugin` MUST both register it.
+
+#### Scenario: Back writes the request
+- GIVEN `PauseMenuPlugin` on the settings screen
+- WHEN Back is activated
+- THEN one `settings::SaveSettingsRequest` MUST be written
+
+### Requirement: No pickup notifications from the UI bundle
+`UiPlugin` MUST add the crosshair, the loading screen and, with `items`, the
+hotbar UI, and MUST NOT add `PickupNotificationPlugin`. A game that wants
+notifications MUST add `PickupNotificationPlugin::<I>` for its item type.
+
+#### Scenario: Quick-start bundle
+- GIVEN `VoxelPlugin`
+- WHEN the app is built
+- THEN no pickup notification container MUST be spawned
+
+### Requirement: Mining progress is discarded while gameplay input is stopped
+In every `Update` in which `GameplayInputSystems` does not run the mining system of `MiningInputPlugin`, the plugin MUST reset `MiningState` as `stop_mining` does, whatever condition stopped the set.
+
+#### Scenario: Condition becomes false while mining
+- GIVEN `MiningInputPlugin`, the left button held at a voxel, and progress above zero
+- WHEN a run condition on `GameplayInputSystems` becomes false and `Update` runs
+- THEN `MiningState` MUST have no target and zero progress, and the voxel MUST still be solid
+
+#### Scenario: Mining resumes from zero
+- GIVEN the progress was discarded that way
+- WHEN the condition becomes true again and the button is still held at the same voxel
+- THEN the progress MUST start again from zero

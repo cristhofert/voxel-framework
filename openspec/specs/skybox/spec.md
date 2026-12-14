@@ -4,17 +4,17 @@
 
 Define the sky drawn behind the world (`src/skybox/`). This spec covers the static sky mode; the starfield and color modes have no accepted requirements yet.
 
-Source of truth: this file. Last updated by archive of `issue-26-static-sky` on 2026-12-05.
+Source of truth: this file. Last updated by archive of `neutral-defaults` on 2026-12-14.
 
 ## Requirements
 
 ### Requirement: Existing modes unchanged
-`SkyboxConfig::default()` MUST remain `SkyboxMode::Starfield` with the default `StarfieldConfig`. The `Starfield` and `Color` modes MUST produce the same `ClearColor` and entities as before this change.
+The default is no longer the starfield (see "Plain default sky"). The `Starfield` and `Color` modes MUST produce the same `ClearColor` and entities as before when chosen.
 
 #### Scenario: Default configuration
-- GIVEN no `SkyboxConfig` inserted by the game
+- GIVEN `SkyboxMode::Starfield(StarfieldConfig::default())` inserted by the game
 - WHEN `SkyboxPlugin` starts
-- THEN the mode MUST be the starfield with 800 stars, radius 900 and star size 0.5
+- THEN the sky MUST be the starfield with 800 stars, radius 900 and star size 0.5
 
 ### Requirement: Static sky description
 `SkyboxMode::Static(StaticSkyConfig)` MUST set `ClearColor` to `background` and spawn the figures of every layer as unlit meshes parented to one `SkyboxRoot` entity. `StaticSkyConfig::default()` MUST be a black background, radius 900, seed 0, `follow_viewer` true and no layers. `SkyLayer::default()` MUST be zero cubes of size 1, no colors (white), `Even` placement over the full sphere, `FaceCenter` orientation and no animation.
@@ -86,3 +86,14 @@ With `follow_viewer` true the sky root MUST carry `SkyFollowViewer`, and each fr
 - GIVEN one root with `SkyFollowViewer`, one without, and a `ViewerPosition`
 - WHEN a frame runs
 - THEN only the marked root MUST be at the viewer position
+
+### Requirement: Plain default sky
+`SkyboxConfig::default()` and `SkyboxMode::default()` MUST be
+`SkyboxMode::Color(DEFAULT_SKY_COLOR)`, a light daytime blue, and spawn no
+sky entities. `world.toml` has no sky section (see the `persistence`
+requirement "world.toml has no presentation sections").
+
+#### Scenario: Default configuration
+- GIVEN no `SkyboxConfig` inserted by the game
+- WHEN `SkyboxPlugin` starts
+- THEN `ClearColor` MUST be `DEFAULT_SKY_COLOR` and no `SkyboxRoot` entity MUST exist
