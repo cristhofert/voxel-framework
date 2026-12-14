@@ -85,9 +85,9 @@ rules.
 - Placement places the voxel of the held item and consumes one item.
   **Holds.**
 - Reach is fixed (6 world units, `INTERACTION_REACH`). **Holds.**
-- Gameplay input stops while the pause menu is open. **Holds** for the
-  built-in adapters, which run in `GameplayInputSystems`, and for the
-  player. Stopping it also while the window does not own input, and
+- Gameplay input stops while the game is paused (`PauseState::Paused`, set
+  by the pause menu or by the game). **Holds** for the built-in adapters,
+  which run in `GameplayInputSystems`, and for the player. Stopping it also while the window does not own input, and
   discarding partial mining progress, is **Pending (#195)**.
 
 ## 6. Input
@@ -149,8 +149,17 @@ the drops of a broken voxel and the voxel an item places. **Holds.**
   Implementation or Convenience. **Holds** (`src/plugin_category.rs`).
 - Dependencies point one way: Convenience → Default Implementation →
   Gameplay → World Data → Engine. No cycles, no hidden dependency on a
-  plugin the game did not add. **Pending (#180).**
-- Generic plugins name no concrete voxel or item type. **Pending (#180).**
+  plugin the game did not add. **Pending**: #180 removed the cycles
+  through `ui` (pause state in the Engine module `pause`,
+  `SaveSettingsRequest` in `settings`), the mob spawner's dependency on the
+  day cycle (`WorldClock`), and moved mining and placement out of `world`
+  into `interaction`. Other cycles between top-level modules remain (for
+  example `world` ↔ `generator`, `mesh` ↔ `render`, `items` ↔ `audio`); they
+  are the baseline of `tests/module_cycles.rs`, which fails on any new one.
+- Generic plugins name no concrete voxel or item type. **Holds** since #180
+  (`UiPlugin` no longer adds `PickupNotificationPlugin::<DefaultItem>`);
+  `VoxelCorePlugin` and `VoxelPlugin` only default their type parameter to
+  `DefaultVoxel`.
 - New domain behavior starts outside Convenience; bundles only compose.
   **Holds.**
 

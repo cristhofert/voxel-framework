@@ -26,7 +26,8 @@
 //!
 //! The simplest integration: add [`PlayerPlugin`] and everything is wired
 //! automatically. Systems run every frame, or only while unpaused when
-//! [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin) is installed.
+//! [`PauseState`] exists (for example with
+//! [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin)).
 //!
 //! ```rust,no_run
 //! use bevy::prelude::*;
@@ -99,8 +100,9 @@
 //! Look and movement require a focused primary window with a captured cursor.
 //! Headless calls without a primary window retain synthetic-input support.
 //!
-//! With [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin) installed the pause
-//! menu owns Escape: [`player_cursor_system`] ignores the key (Escape opens
+//! With [`PauseState`] registered (as
+//! [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin) does) the owner of the
+//! pause owns Escape: [`player_cursor_system`] ignores the key (Escape opens
 //! the menu and never closes the window) and keeps handling click-to-capture
 //! and focus-loss release while the game is unpaused. The menu releases the
 //! cursor when it opens and captures it again on resume.
@@ -116,7 +118,7 @@
 //! | Space        | Move along local up                 |
 //! | Shift        | Move along local down               |
 //! | Left click   | Lock cursor                         |
-//! | Escape       | Release cursor (if already free: close focused window); opens the pause menu instead when `PauseMenuPlugin` is installed |
+//! | Escape       | Release cursor (if already free: close focused window); left to the owner of the pause (the pause menu) when `PauseState` exists |
 
 use bevy::ecs::message::MessageWriter;
 use bevy::input::mouse::MouseMotion;
@@ -125,6 +127,7 @@ use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use crate::audio::{SfxEvent, SfxRequest};
 use crate::chunk::{CHUNK_SIZE, Chunk, VOXEL_SIZE, world_to_chunk_coord};
+use crate::pause::{PauseState, gameplay_running as gameplay_active};
 use crate::stats::{StatChanged, StatDefinition, StatId, StatRegistry, StatSet};
 use crate::voxel::VoxelType;
 use crate::world::{ChunkManager, ViewerPosition, WorldStorage, get_voxel_at};
@@ -1760,24 +1763,23 @@ pub fn player_resolve_collision<V: VoxelType>(
 ///
 /// ## With the pause menu
 ///
-/// When [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin) is installed (its
-/// [`PauseMenuState`](crate::ui::PauseMenuState) exists) the pause menu owns
-/// Escape: this system ignores the key, so Escape opens the menu instead of
-/// releasing the cursor or closing the window. Click-to-capture and
+/// When [`PauseState`] exists (added by
+/// [`PausePlugin`](crate::pause::PausePlugin), which
+/// [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin) adds) the owner of the
+/// pause owns Escape: this system ignores the key, so Escape opens the menu
+/// instead of releasing the cursor or closing the window. Click-to-capture and
 /// focus-loss release keep working while the state is `Playing`, and clicks
-/// are ignored while a menu is open, so menu buttons never capture the cursor.
+/// are ignored while paused, so menu buttons never capture the cursor.
 /// The two can be used together; [`PlayerPlugin`] does exactly that.
 pub fn player_cursor_system(
     mut commands: Commands,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     mut windows: Query<(Entity, &Window, &mut CursorOptions), With<PrimaryWindow>>,
-    pause: Option<Res<State<crate::ui::PauseMenuState>>>,
+    pause: Option<Res<State<PauseState>>>,
 ) {
-    use crate::ui::PauseMenuState;
-
     let pause_menu_installed = pause.is_some();
-    let menu_open = pause.is_some_and(|state| !matches!(state.get(), PauseMenuState::Playing));
+    let menu_open = pause.is_some_and(|state| *state.get() != PauseState::Playing);
 
     for (entity, window, mut cursor) in windows.iter_mut() {
         if !window.focused {
@@ -2265,10 +2267,10 @@ pub fn player_sync_viewer(
 /// [`Player::vertical_velocity`].
 ///
 /// [`PlayerPlugin`] runs it in [`PlayerSystems`] on the frames where gameplay
-/// is paused (any [`crate::ui::PauseMenuState`] other than `Playing`). The
-/// movement systems do not run on those frames, so without it the player
-/// would resume with the velocity it had when the menu opened and coast with
-/// no key held. Apps without the pause menu never run it.
+/// is paused ([`PauseState::Paused`]). The movement systems do not run on
+/// those frames, so without it the player would resume with the velocity it
+/// had when the pause started and coast with no key held. Apps without
+/// [`PauseState`] never run it.
 pub fn player_rest_while_paused(mut players: Query<&mut Player>) {
     for mut player in &mut players {
         // Compare first: writing would mark the component as changed on
@@ -2280,17 +2282,6 @@ pub fn player_rest_while_paused(mut players: Query<&mut Player>) {
             player.vertical_velocity = 0.0;
         }
     }
-}
-
-/// Returns `true` when gameplay should be active.
-///
-/// If [`crate::ui::PauseMenuState`] is registered, returns `true`
-/// only while in the `Playing` variant. If the state is not present (i.e.
-/// [`crate::ui::PauseMenuPlugin`] was not added), always returns `true` so the
-/// player systems run unconditionally.
-fn gameplay_active(state: Option<Res<bevy::prelude::State<crate::ui::PauseMenuState>>>) -> bool {
-    use crate::ui::PauseMenuState;
-    state.is_none_or(|s| matches!(s.get(), PauseMenuState::Playing))
 }
 
 // ─── System set ───────────────────────────────────────────────────────────────
@@ -2367,12 +2358,13 @@ pub struct PlayerRespawnSystems;
 ///
 /// ## Pause menu
 ///
-/// The plugin works together with [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin):
-/// when that plugin is installed, look, movement and collision run only in
-/// `PauseMenuState::Playing`, and Escape opens the menu. The cursor system,
-/// health and respawn keep running while paused; the cursor system then only
-/// releases the cursor on focus loss. Without the pause menu
-/// everything runs every frame.
+/// The plugin reads [`PauseState`]: when it exists (added by
+/// [`PausePlugin`](crate::pause::PausePlugin), for example through
+/// [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin)), look, movement and
+/// collision run only in `PauseState::Playing`, and Escape is left to the
+/// owner of the pause. The cursor system, health and respawn keep running
+/// while paused; the cursor system then only releases the cursor on focus
+/// loss. Without the state everything runs every frame.
 ///
 /// ## Player data
 ///
@@ -3252,10 +3244,7 @@ mod tests {
 
     /// App running only [`player_cursor_system`], with a focused primary
     /// window and, optionally, a pause-menu state resource.
-    fn cursor_app(
-        pause: Option<crate::ui::PauseMenuState>,
-        locked: bool,
-    ) -> (App, bevy::ecs::entity::Entity) {
+    fn cursor_app(pause: Option<PauseState>, locked: bool) -> (App, bevy::ecs::entity::Entity) {
         use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
         let mut app = App::new();
         app.init_resource::<ButtonInput<KeyCode>>()
@@ -3295,8 +3284,7 @@ mod tests {
 
     #[test]
     fn pause_menu_owns_escape_so_a_free_cursor_does_not_close_the_window() {
-        use crate::ui::PauseMenuState;
-        let (mut app, window) = cursor_app(Some(PauseMenuState::Playing), false);
+        let (mut app, window) = cursor_app(Some(PauseState::Playing), false);
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::Escape);
@@ -3311,9 +3299,8 @@ mod tests {
 
     #[test]
     fn pause_menu_owns_escape_so_a_captured_cursor_is_not_released_here() {
-        use crate::ui::PauseMenuState;
         use bevy::window::CursorGrabMode;
-        let (mut app, window) = cursor_app(Some(PauseMenuState::Playing), true);
+        let (mut app, window) = cursor_app(Some(PauseState::Playing), true);
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::Escape);
@@ -3326,9 +3313,8 @@ mod tests {
 
     #[test]
     fn with_pause_menu_a_focused_click_captures_and_focus_loss_releases() {
-        use crate::ui::PauseMenuState;
         use bevy::window::CursorGrabMode;
-        let (mut app, window) = cursor_app(Some(PauseMenuState::Playing), false);
+        let (mut app, window) = cursor_app(Some(PauseState::Playing), false);
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .press(MouseButton::Left);
@@ -3344,21 +3330,18 @@ mod tests {
     }
 
     #[test]
-    fn menu_clicks_do_not_capture_the_cursor_while_paused_or_in_settings() {
-        use crate::ui::PauseMenuState;
+    fn menu_clicks_do_not_capture_the_cursor_while_paused() {
         use bevy::window::CursorGrabMode;
-        for state in [PauseMenuState::Paused, PauseMenuState::Settings] {
-            // The system is added without a run condition, as a game composing
-            // the player systems by hand would.
-            let (mut app, window) = cursor_app(Some(state), false);
-            app.world_mut()
-                .resource_mut::<ButtonInput<MouseButton>>()
-                .press(MouseButton::Left);
+        // The system is added without a run condition, as a game composing
+        // the player systems by hand would.
+        let (mut app, window) = cursor_app(Some(PauseState::Paused), false);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
 
-            app.update();
+        app.update();
 
-            assert_eq!(grab_mode(&app, window), CursorGrabMode::None);
-        }
+        assert_eq!(grab_mode(&app, window), CursorGrabMode::None);
     }
 
     #[test]
@@ -3477,9 +3460,8 @@ mod tests {
 
     #[test]
     fn focus_loss_releases_the_cursor_even_while_a_menu_is_open() {
-        use crate::ui::PauseMenuState;
         use bevy::window::CursorGrabMode;
-        let (mut app, window) = cursor_app(Some(PauseMenuState::Paused), true);
+        let (mut app, window) = cursor_app(Some(PauseState::Paused), true);
         app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
 
         app.update();
@@ -3880,7 +3862,7 @@ mod tests {
     fn a_death_while_paused_does_not_wait_for_the_menu() {
         let (mut app, player) = plugin_app_with_player(Vec3::new(0.0, 0.0, 500.0));
         let spawn = spawn_point(&app);
-        app.insert_resource(State::new(crate::ui::PauseMenuState::Paused));
+        app.insert_resource(State::new(PauseState::Paused));
         app.world_mut()
             .write_message(PlayerDamaged { amount: 1000.0 });
 
@@ -4213,7 +4195,7 @@ mod tests {
         let position = Vec3::new(-64.0, 8.0, 128.0);
         let (mut app, player) = plugin_app_with_player(Vec3::ZERO);
         // What a pause menu does: the movement chain stops running.
-        app.insert_resource(State::new(crate::ui::PauseMenuState::Paused));
+        app.insert_resource(State::new(PauseState::Paused));
         app.world_mut()
             .get_mut::<Transform>(player)
             .unwrap()
@@ -4232,7 +4214,7 @@ mod tests {
             p.velocity = Vec3::new(8.0, 0.0, -3.0);
             p.vertical_velocity = -12.0;
         }
-        app.insert_resource(State::new(crate::ui::PauseMenuState::Paused));
+        app.insert_resource(State::new(PauseState::Paused));
 
         app.world_mut().run_schedule(Update);
 
@@ -4242,21 +4224,31 @@ mod tests {
     }
 
     #[test]
-    fn the_settings_screen_also_leaves_the_player_at_rest() {
+    fn a_pause_set_by_the_game_without_the_menu_stops_the_player() {
         let (mut app, player) = plugin_app_with_player(Vec3::ZERO);
+        app.add_plugins((bevy::state::app::StatesPlugin, crate::pause::PausePlugin));
+        app.update();
         app.world_mut().get_mut::<Player>(player).unwrap().velocity = Vec3::X * 8.0;
-        app.insert_resource(State::new(crate::ui::PauseMenuState::Settings));
+        app.world_mut()
+            .resource_mut::<NextState<PauseState>>()
+            .set(PauseState::Paused);
 
-        app.world_mut().run_schedule(Update);
+        app.update();
+        app.update();
 
         let p = app.world().get::<Player>(player).unwrap();
         assert_eq!(p.velocity, Vec3::ZERO);
+        assert_eq!(
+            app.world().get::<Transform>(player).unwrap().translation,
+            Vec3::ZERO,
+            "no movement while paused"
+        );
     }
 
     #[test]
     fn while_playing_the_velocity_is_not_reset() {
         let mut world = World::new();
-        world.insert_resource(State::new(crate::ui::PauseMenuState::Playing));
+        world.insert_resource(State::new(PauseState::Playing));
         let player = world
             .spawn(Player {
                 velocity: Vec3::X * 8.0,

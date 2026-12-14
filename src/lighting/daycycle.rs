@@ -1,20 +1,25 @@
 //! Procedural day/night cycle plugin for voxel worlds.
 //!
 //! [`DayCyclePlugin`] manages a single directional "sun" light whose
-//! illuminance and angle are updated every frame based on the current
-//! time of day.  The [`GlobalAmbientLight`] brightness also tracks the sun
+//! illuminance and angle are updated every frame from the time of day of
+//! [`WorldClock`].  The [`GlobalAmbientLight`] brightness also tracks the sun
 //! elevation (from `night_ambient` to `day_ambient`) so the world darkens
 //! naturally at night.
+//!
+//! The clock itself is not part of the lighting: [`WorldClock`] and
+//! [`WorldClockPlugin`] are Engine pieces that other systems (mob spawn
+//! windows) read too.
 //!
 //! # Integration
 //!
 //! ```no_run
 //! use bevy::prelude::*;
-//! use voxel_framework::world::daycycle::{DayCycleConfig, DayCyclePlugin};
+//! use voxel_framework::lighting::DayCyclePlugin;
+//! use voxel_framework::world::WorldClock;
 //!
 //! App::new()
 //!     .add_plugins(DefaultPlugins)
-//!     .insert_resource(DayCycleConfig {
+//!     .insert_resource(WorldClock {
 //!         day_length_secs: 300.0, // 5-minute days
 //!         ..Default::default()
 //!     })
@@ -26,27 +31,16 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use bevy::light::GlobalAmbientLight;
 use bevy::prelude::*;
 
+use crate::world::{WorldClock, WorldClockPlugin, WorldClockSystems};
+
 // ─── Resource ─────────────────────────────────────────────────────────────────
 
-/// Configuration and runtime state for the day/night cycle.
+/// Light parameters of the day/night cycle.
 ///
 /// Insert this resource before adding [`DayCyclePlugin`] to override the
-/// defaults, or mutate it at runtime to skip time, set a starting hour, etc.
-///
-/// `time_of_day` advances automatically: `0.0` = midnight, `0.25` = dawn,
-/// `0.5` = noon, `0.75` = dusk, `1.0` wraps back to midnight.
+/// defaults. The time of day and the length of a day are in [`WorldClock`].
 #[derive(Resource, Debug, Clone)]
 pub struct DayCycleConfig {
-    /// Length of one full day/night cycle in seconds. A value `<= 0.0`
-    /// freezes the clock at the current `time_of_day`.
-    ///
-    /// **Default: `600.0`** (10 minutes per day).
-    pub day_length_secs: f32,
-    /// Current time of day in the range `[0.0, 1.0)`.
-    ///
-    /// `0.0` = midnight, `0.5` = noon.  Wraps at `1.0`.
-    /// **Default: `0.35`** (starts mid-morning, with the sun up and lit).
-    pub time_of_day: f32,
     /// Maximum sun illuminance in lux, reached at solar noon.
     ///
     /// **Default: `100_000.0`.**
@@ -66,8 +60,6 @@ pub struct DayCycleConfig {
 impl Default for DayCycleConfig {
     fn default() -> Self {
         Self {
-            day_length_secs: 600.0,
-            time_of_day: 0.35, // start mid-morning — sun is visible and lit
             max_illuminance: 100_000.0,
             day_ambient: 800.0,
             night_ambient: 200.0,
@@ -96,18 +88,13 @@ fn spawn_sun(mut commands: Commands) {
 }
 
 fn advance_day_cycle(
-    time: Res<Time>,
-    mut config: ResMut<DayCycleConfig>,
+    clock: Res<WorldClock>,
+    config: Res<DayCycleConfig>,
     mut sun_q: Query<(&mut DirectionalLight, &mut Transform), With<SunLight>>,
     mut clear_color: ResMut<ClearColor>,
     ambient: Option<ResMut<GlobalAmbientLight>>,
 ) {
-    config.time_of_day = advance_time_of_day(
-        config.time_of_day,
-        time.delta_secs(),
-        config.day_length_secs,
-    );
-    let sun = sun_at(config.time_of_day, &config);
+    let sun = sun_at(clock.time_of_day, &config);
 
     clear_color.0 = sun.sky_color;
     if let Some(mut ambient) = ambient {
@@ -117,18 +104,6 @@ fn advance_day_cycle(
         light.illuminance = sun.illuminance;
         transform.rotation = sun.rotation;
     }
-}
-
-/// Moves `time_of_day` forward by `delta_secs` and wraps it into `[0.0, 1.0)`.
-///
-/// A non-positive (or non-finite) `day_length_secs` freezes the clock instead
-/// of producing `inf`/`NaN`, which would otherwise leave the sun and sky
-/// permanently broken.
-fn advance_time_of_day(time_of_day: f32, delta_secs: f32, day_length_secs: f32) -> f32 {
-    if !(day_length_secs > 0.0 && day_length_secs.is_finite()) {
-        return time_of_day.rem_euclid(1.0);
-    }
-    (time_of_day + delta_secs / day_length_secs).rem_euclid(1.0)
 }
 
 /// Sun light and sky values for a given time of day.
@@ -184,26 +159,28 @@ fn sun_at(time_of_day: f32, config: &DayCycleConfig) -> SunState {
 
 /// Plugin that adds a procedural day/night cycle.
 ///
-/// On startup, spawns a [`DirectionalLight`] tagged [`SunLight`] and advances
-/// its illuminance and angle every frame according to [`DayCycleConfig`].
-/// The sun illuminance uses a soft floor (`night_ambient / max_illuminance`)
-/// so the scene is never completely dark even when the sun is below the horizon.
+/// On startup, spawns a [`DirectionalLight`] tagged [`SunLight`]; every frame
+/// it sets its illuminance and angle, the ambient light and the clear color
+/// from [`WorldClock::time_of_day`] and [`DayCycleConfig`], after the clock
+/// advanced. The sun illuminance uses a soft floor
+/// (`night_ambient / max_illuminance`) so the scene is never completely dark
+/// even when the sun is below the horizon.
 ///
-/// Configure via [`DayCycleConfig`] inserted before this plugin. The
-/// `time_of_day` field advances automatically and wraps at `1.0`.
+/// Adds [`WorldClockPlugin`] when it is missing. Set the starting time and the
+/// length of a day in [`WorldClock`], the light in [`DayCycleConfig`].
 ///
 /// # Example
 ///
 /// ```no_run
 /// use bevy::prelude::*;
-/// use voxel_framework::world::daycycle::{DayCycleConfig, DayCyclePlugin};
+/// use voxel_framework::lighting::DayCyclePlugin;
+/// use voxel_framework::world::WorldClock;
 ///
 /// App::new()
 ///     .add_plugins(DefaultPlugins)
-///     .insert_resource(DayCycleConfig {
+///     .insert_resource(WorldClock {
 ///         day_length_secs: 120.0, // 2-minute days
 ///         time_of_day: 0.3,       // start mid-morning
-///         ..Default::default()
 ///     })
 ///     .add_plugins(DayCyclePlugin);
 /// ```
@@ -211,9 +188,12 @@ pub struct DayCyclePlugin;
 
 impl Plugin for DayCyclePlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<WorldClockPlugin>() {
+            app.add_plugins(WorldClockPlugin);
+        }
         app.init_resource::<DayCycleConfig>();
         app.add_systems(Startup, spawn_sun);
-        app.add_systems(Update, advance_day_cycle);
+        app.add_systems(Update, advance_day_cycle.after(WorldClockSystems));
     }
 }
 
@@ -232,27 +212,6 @@ mod tests {
     fn luminance(c: Color) -> f32 {
         let s = c.to_srgba();
         s.red + s.green + s.blue
-    }
-
-    #[test]
-    fn time_advances_by_fraction_of_day_length() {
-        let t = advance_time_of_day(0.25, 60.0, 600.0);
-        assert!((t - 0.35).abs() < 1e-6);
-    }
-
-    #[test]
-    fn time_wraps_into_zero_one() {
-        assert!((advance_time_of_day(0.9, 120.0, 600.0) - 0.1).abs() < 1e-5);
-        // A game that sets a negative time gets a valid one back.
-        assert!((advance_time_of_day(-0.25, 0.0, 600.0) - 0.75).abs() < 1e-6);
-    }
-
-    #[test]
-    fn zero_or_invalid_day_length_freezes_time_instead_of_nan() {
-        for len in [0.0, -10.0, f32::NAN, f32::INFINITY] {
-            let t = advance_time_of_day(0.4, 1.0 / 60.0, len);
-            assert_eq!(t, 0.4, "day_length_secs = {len}");
-        }
     }
 
     #[test]
@@ -316,15 +275,43 @@ mod tests {
     }
 
     #[test]
-    fn system_advances_time_and_updates_sun_and_sky() {
-        let mut world = World::new();
+    fn plugin_follows_the_world_clock_after_it_advanced() {
+        let mut app = App::new();
+        app.add_plugins(DayCyclePlugin);
         let mut time = Time::<()>::default();
         time.advance_by(Duration::from_secs(150)); // a quarter of the default day
-        world.insert_resource(time);
-        world.insert_resource(DayCycleConfig {
+        app.insert_resource(time);
+        app.insert_resource(WorldClock {
             time_of_day: DAWN,
             ..Default::default()
         });
+        app.insert_resource(ClearColor(Color::BLACK));
+        app.insert_resource(GlobalAmbientLight::default());
+        let sun = app
+            .world_mut()
+            .spawn((SunLight, DirectionalLight::default(), Transform::default()))
+            .id();
+
+        app.world_mut().run_schedule(Update);
+
+        let world = app.world();
+        assert!((world.resource::<WorldClock>().time_of_day - NOON).abs() < 1e-5);
+        let cfg = world.resource::<DayCycleConfig>();
+        let expected = sun_at(NOON, cfg);
+        let light = world.get::<DirectionalLight>(sun).unwrap();
+        assert!((light.illuminance - expected.illuminance).abs() < 1e-2);
+        assert!((light.illuminance - cfg.max_illuminance).abs() / cfg.max_illuminance < 0.01);
+        assert_eq!(world.resource::<ClearColor>().0, expected.sky_color);
+    }
+
+    #[test]
+    fn system_updates_sun_and_sky_from_the_clock() {
+        let mut world = World::new();
+        world.insert_resource(WorldClock {
+            time_of_day: NOON,
+            day_length_secs: 0.0,
+        });
+        world.insert_resource(DayCycleConfig::default());
         world.insert_resource(ClearColor(Color::BLACK));
         world.insert_resource(GlobalAmbientLight::default());
         let sun = world
@@ -336,7 +323,6 @@ mod tests {
             .expect("advance_day_cycle should run");
 
         let cfg = world.resource::<DayCycleConfig>().clone();
-        assert!((cfg.time_of_day - NOON).abs() < 1e-5);
         let expected = sun_at(NOON, &cfg);
         let light = world.get::<DirectionalLight>(sun).unwrap();
         assert!((light.illuminance - expected.illuminance).abs() < 1e-2);
@@ -348,7 +334,7 @@ mod tests {
     #[test]
     fn system_runs_without_an_ambient_light_resource() {
         let mut world = World::new();
-        world.insert_resource(Time::<()>::default());
+        world.insert_resource(WorldClock::default());
         world.insert_resource(DayCycleConfig::default());
         world.insert_resource(ClearColor(Color::BLACK));
 

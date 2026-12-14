@@ -18,14 +18,14 @@
 //! | Sub-module | Key types | Responsibility |
 //! |---|---|---|
 //! | [`drop_visuals`] | [`DropVisualPlugin`] | Optional shared, item-colored cube presentation |
-//! | [`drops`] | [`DroppedItem`], [`DropsPlugin`] | Spawn item entities on [`crate::world::VoxelBroken`]; magnet + pickup |
+//! | [`drops`] | [`DroppedItem`], [`DropsPlugin`] | Spawn item entities on [`crate::interaction::VoxelBroken`]; magnet + pickup |
 //! | [`inventory`] | [`Inventory`], [`InventorySlot`], [`ItemPickedUp`] | Slot-based storage resource |
 //! | [`hotbar`] | [`HotbarState`], [`HotbarSelectionChanged`], [`HotbarPlugin`] | Selection state and keyboard/scroll input |
 //! | [`persistence`] | [`save_inventory`], [`load_inventory`] | JSON serialisation to/from disk |
 //!
 //! # Relationship to the voxel system
 //!
-//! Drops fire in response to [`crate::world::VoxelBroken`] messages emitted by
+//! Drops fire in response to [`crate::interaction::VoxelBroken`] messages emitted by
 //! the mining subsystem.  [`DropsPlugin`] subscribes to those messages and
 //! rolls the drops of the broken voxel's block from
 //! [`crate::content::BlockDropRegistry`] to decide which items — and how

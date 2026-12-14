@@ -83,51 +83,33 @@
 //! applied directly to [`ChunkManager`]. If the file is absent or malformed,
 //! [`config::WorldConfig::default`] is used silently.
 
+pub mod clock;
 pub mod collision;
 pub mod config;
-pub mod daycycle;
 pub mod exposed_faces;
 pub mod input;
 pub mod loading;
 pub mod manifest;
-pub mod mining;
-pub mod mining_overlay;
 pub mod occlusion;
 pub mod persistence;
-pub mod placement;
 pub mod raycast;
 pub mod storage;
 pub mod systems;
 pub mod voxel_ops;
 
+pub use clock::{WorldClock, WorldClockPlugin, WorldClockSystems};
 pub use collision::{
     capsule_overlaps_voxels, resolve_capsule_collision, resolve_sphere_collision,
     sphere_overlaps_voxels,
 };
 pub use config::{WorldConfig, WorldConfigPlugin};
-pub use daycycle::{DayCycleConfig, DayCyclePlugin, SunLight};
 pub use exposed_faces::record_voxel_edit;
 pub use input::GameplayInputSystems;
 pub use loading::{LoadingPlugin, LoadingProgress, WorldLoadingState, WorldReady};
-#[cfg(feature = "items")]
-pub use mining::MiningInputPlugin;
-pub use mining::{
-    MiningConfig, MiningPlugin, MiningProgress, MiningState, VoxelBroken, mining_input_system,
-    stop_mining, tick_mining,
-};
-pub use mining_overlay::{
-    MiningOverlay, MiningOverlayConfig, MiningOverlayPlugin, MiningOverlayStage,
-    MiningOverlaySystems, mining_overlay_stage, mining_overlay_transform, update_mining_overlay,
-};
 pub use occlusion::{OcclusionPlugin, is_chunk_occluded};
 pub use persistence::{
     PersistenceConfig, PersistencePlugin, chunk_autosave_system, try_load_chunk,
 };
-pub use placement::{
-    PlacementConfig, PlacementPlugin, PlacementState, VoxelPlaced, tick_placement, try_place_voxel,
-};
-#[cfg(feature = "items")]
-pub use placement::{PlacementInputPlugin, placement_input_system};
 pub use raycast::{INTERACTION_REACH, RaycastHit, raycast};
 pub use storage::{DEFAULT_STORAGE_ROOT, DEFAULT_WORLD_NAME, WorldStorage};
 pub use systems::ViewerPosition;
@@ -205,8 +187,9 @@ pub struct ChunkUnloadRequest(pub ChunkCoord);
 /// neighbors, because a voxel change at a chunk boundary affects the neighbor's
 /// exposed faces as well.
 ///
-/// This event is emitted by high-level operations such as [`mining`] and
-/// [`placement`], and also by any system that calls [`voxel_ops::set_voxel_at`]
+/// This event is emitted by high-level operations such as
+/// [`mining`](crate::interaction::mining) and
+/// [`placement`](crate::interaction::placement), and also by any system that calls [`voxel_ops::set_voxel_at`]
 /// directly.
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ChunkModified(pub ChunkCoord);

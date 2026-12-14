@@ -17,7 +17,7 @@
 //!
 //! ```no_run
 //! use bevy::prelude::*;
-//! use voxel_framework::world::mining_overlay::{
+//! use voxel_framework::interaction::mining_overlay::{
 //!     MiningOverlayConfig, MiningOverlayPlugin, MiningOverlayStage,
 //! };
 //!
@@ -173,7 +173,7 @@ pub struct MiningOverlaySystems;
 /// # Examples
 ///
 /// ```
-/// use voxel_framework::world::mining_overlay::mining_overlay_stage;
+/// use voxel_framework::interaction::mining_overlay::mining_overlay_stage;
 ///
 /// assert_eq!(mining_overlay_stage(0.0, 4), Some(0));
 /// assert_eq!(mining_overlay_stage(0.5, 4), Some(2));
@@ -198,7 +198,7 @@ pub fn mining_overlay_stage(progress: f32, stage_count: usize) -> Option<usize> 
 ///
 /// ```
 /// use bevy::prelude::*;
-/// use voxel_framework::world::mining_overlay::mining_overlay_transform;
+/// use voxel_framework::interaction::mining_overlay::mining_overlay_transform;
 ///
 /// let transform = mining_overlay_transform(IVec3::new(1, 0, -1), (2, 3, 4), 1.0);
 /// assert_eq!(transform.translation, Vec3::new(18.5, 3.5, -11.5));
@@ -336,7 +336,7 @@ pub fn update_mining_overlay(
 /// configured.
 ///
 /// With the default config nothing is drawn: the game must supply at least
-/// one [`MiningOverlayStage`]. See the [module documentation](crate::world::mining_overlay) for an
+/// one [`MiningOverlayStage`]. See the [module documentation](crate::interaction::mining_overlay) for an
 /// example.
 ///
 /// While the target cannot be broken (hardness `0.0`) progress stays at zero
@@ -649,7 +649,7 @@ mod tests {
         app.update();
         assert_eq!(overlays(&mut app).len(), 1);
 
-        crate::world::mining::stop_mining(&mut app.world_mut().resource_mut::<MiningState>());
+        crate::interaction::mining::stop_mining(&mut app.world_mut().resource_mut::<MiningState>());
         app.update();
         assert!(overlays(&mut app).is_empty());
     }

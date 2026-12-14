@@ -325,15 +325,17 @@ framework features.
 | `world` | `ChunkManager`, `ViewerPosition`, lifecycle events, streaming system, `WorldPlugin`, `WorldConfig`, `PersistencePlugin` |
 | `world/occlusion` | `OcclusionPlugin`, `is_chunk_occluded` — hides chunks fully enclosed by solid neighbors |
 | `world/collision` | Sphere and capsule collision detection and resolution against solid voxels |
-| `world/mining` | `MiningPlugin`, `MiningConfig`, `MiningState`, `tick_mining`, `stop_mining`, `VoxelBroken`, `MiningProgress` |
-| `world/mining_overlay` | Optional `MiningOverlayPlugin`, `MiningOverlayConfig`, `MiningOverlayStage`, `mining_overlay_stage` |
-| `world/placement` | `PlacementPlugin`, `PlacementConfig`, `PlacementState`, `try_place_voxel`, `tick_placement`, `VoxelPlaced` |
+| `world/clock` | `WorldClock` (time of day) and `WorldClockPlugin`, read by mob spawn windows and the day cycle |
+| `interaction/mining` | `MiningPlugin`, `MiningConfig`, `MiningState`, `tick_mining`, `stop_mining`, `VoxelBroken`, `MiningProgress` |
+| `interaction/mining_overlay` | Optional `MiningOverlayPlugin`, `MiningOverlayConfig`, `MiningOverlayStage`, `mining_overlay_stage` |
+| `interaction/placement` | `PlacementPlugin`, `PlacementConfig`, `PlacementState`, `try_place_voxel`, `tick_placement`, `VoxelPlaced` |
+| `pause` | `PauseState` (`Playing` / `Paused`) and `PausePlugin`: the pause every gameplay system reads |
 | `world/loading` | `LoadingPlugin`, `LoadingProgress`, `WorldReady`, `WorldLoadingState` |
 | `render` | `RenderPlugin`: a shared `StandardMaterial` for vertex-colored chunks, or the texture-array `ChunkMaterial` when `ChunkTextureArray` is inserted; `TerrainMaterials` for per-voxel materials |
 | `player` | 6DOF jetpack player (`PlayerPlugin`, `PlayerConfig`, capsule collision) |
-| `lighting` | Optional `SceneLightingPlugin` (fixed sun, fill light, ambient), `HeadlampPlugin` and `PlacedLightsPlugin` |
-| `ui/pause_menu` | Optional `PauseMenuPlugin` with `PauseMenuState`, `PauseMenuConfig` and `PauseMenuTheme` |
-| `settings` | `PersistedSettings` and the optional `SettingsPlugin`, which loads and saves the pause menu settings of a world |
+| `lighting` | Optional `DayCyclePlugin` (sun following `WorldClock`), `SceneLightingPlugin` (fixed sun, fill light, ambient), `HeadlampPlugin` and `PlacedLightsPlugin` |
+| `ui/pause_menu` | Optional `PauseMenuPlugin` with the screen sub-state `PauseMenuState`, `PauseMenuConfig` and `PauseMenuTheme` |
+| `settings` | `PersistedSettings`, `SaveSettingsRequest` and the optional `SettingsPlugin`, which loads and saves the pause menu settings of a world |
 | `audio` | `SfxPlugin` request layer (`SfxRequest`, `PitchedSfxRequest`, `SfxConfig`), `DefaultAudioPlugin` playback, `SfxFilter` |
 | `prelude` | Convenience re-export of the game-facing API: plugins, main resources, components, messages, traits and the functions a game calls; helpers stay at their module path |
 
@@ -1033,7 +1035,7 @@ App::new()
 | `{root}/{world}/chunks/chunk_X_Y_Z.bin` | `PersistencePlugin<V>` |
 | `{root}/{world}/player_data.json` | `PlayerPlugin<V>` |
 | `{root}/{world}/settings.json` | `SettingsPlugin` |
-| `{root}/{world}/world.json` | `WorldManifestPlugin<V, I>` |
+| `{root}/{world}/world.json` | `WorldManifestPlugin` |
 
 The default is the root `worlds` and the world `world`, relative to the working directory. Insert the resource once while building the app, before or after the plugins; they initialize the default only when none is present:
 
@@ -1251,7 +1253,7 @@ app.add_plugins(MiningOverlayPlugin)
 | `scale` | `1.002` | Uniform scale that keeps the overlay just outside the voxel faces |
 
 A stage can carry its own mesh (`MiningOverlayStage::with_mesh`).
-`voxel_framework::world::mining_overlay_stage(progress, stage_count)` is the
+`voxel_framework::interaction::mining_overlay_stage(progress, stage_count)` is the
 pure mapping the plugin uses, in case a game wants the same stages for sound or UI. To add components
 to the overlay entity (a render layer, a shadow setting), query
 `Added<MiningOverlay>`.
@@ -1636,7 +1638,7 @@ let rules = MobSpawnRules::default()
 
 app.add_plugins(MobPlugin::<MyVoxel>::new())
     .add_plugins(MobSpawnerPlugin::<MyVoxel>::new())
-    .add_plugins(DayCyclePlugin)
+    .add_plugins(WorldClockPlugin) // or DayCyclePlugin, which adds it
     .insert_resource(registry)
     .insert_resource(rules);
 ```
@@ -1653,7 +1655,9 @@ app.add_plugins(MobPlugin::<MyVoxel>::new())
 
 The spawner evaluates every `MobSpawnRules::interval_secs` (default 2 s) and
 spawns at most one mob per player per evaluation, only in loaded chunks.
-Without `DayCyclePlugin` only `TimeWindow::Any` rules apply. Mobs despawn by
+Time windows read `WorldClock::time_of_day`; without a `WorldClock` (added by
+`WorldClockPlugin`, or by `DayCyclePlugin`) only `TimeWindow::Any` rules
+apply. No lighting plugin is needed. Mobs despawn by
 distance to the nearest `Player`; mob AI still assumes a single `Player`.
 
 ## Crosshair
@@ -1846,8 +1850,8 @@ configuration without a window.
 
 ## Pickup Notifications
 
-With `items`, `PickupNotificationPlugin<I>` (part of `UiPlugin` for
-`DefaultItem`) shows a timed `+N ItemName` line for each `ItemPickedUp<I>`
+With `items`, `PickupNotificationPlugin<I>` (no bundle adds it: add it for
+your item type) shows a timed `+N ItemName` line for each `ItemPickedUp<I>`
 message. Four resources configure it; the plugin initializes each one unless
 the game inserted it first, and the defaults give a plain white line per
 pickup in the top-right corner.
@@ -2062,19 +2066,21 @@ Scripts find UI elements by an `AutomationId`, which is always compiled and does
 
 ## Pause Menu
 
-`PauseMenuPlugin` is an optional plugin that provides a full pause menu with a settings submenu. It manages its own `PauseMenuState`. `PlayerPlugin` reads it automatically; gate your own gameplay systems on it:
+`PauseMenuPlugin` is an optional plugin that provides a full pause menu with a settings submenu. It pauses the game through the engine state `PauseState` (module `pause`, registered by `PausePlugin`, which the menu adds), and keeps its own screens in the sub-state `PauseMenuState`, which exists only while paused. `PlayerPlugin`, the camera response and the crosshair read `PauseState` automatically; gate your own gameplay systems on it:
 
 ```rust
-use voxel_framework::prelude::{PauseMenuPlugin, PauseMenuState};
+use voxel_framework::prelude::{PauseMenuPlugin, PauseState};
 
 App::new()
     .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
     .add_plugins(PauseMenuPlugin)
     .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
-    .add_systems(Update, my_gameplay_system.run_if(in_state(PauseMenuState::Playing)));
+    .add_systems(Update, my_gameplay_system.run_if(in_state(PauseState::Playing)));
 ```
 
-The built-in input adapters stop with the menu too. `MiningInputPlugin`, `PlacementInputPlugin` and `HotbarPlugin` run their systems in the `GameplayInputSystems` set, and `PauseMenuPlugin` runs that set only while the state is `Playing`: clicks, the wheel and the number keys used in a menu do not mine, place or change the hotbar. When the state returns to `Playing`, every mouse button is released, so the press on Resume does not keep mining. Put your own gameplay input systems in the same set (`.in_set(GameplayInputSystems)`) to get the same behavior. A game with its own pause screen and no `PauseMenuPlugin` can configure the set itself: `app.configure_sets(Update, GameplayInputSystems.run_if(my_condition))`.
+The built-in input adapters stop with the pause too. `MiningInputPlugin`, `PlacementInputPlugin` and `HotbarPlugin` run their systems in the `GameplayInputSystems` set, and `PausePlugin` runs that set only while `PauseState` is `Playing`: clicks, the wheel and the number keys used in a menu do not mine, place or change the hotbar. When the state returns to `Playing`, every mouse button is released, so the press on Resume does not keep mining. Put your own gameplay input systems in the same set (`.in_set(GameplayInputSystems)`) to get the same behavior.
+
+A game with its own pause or inventory screen adds `PausePlugin` (with or without the menu) and sets `NextState<PauseState>` itself: the player, the input adapters and the crosshair pause with it. While `PauseState` exists, `player_cursor_system` leaves Escape to the owner of the pause.
 
 Cursor ownership with both plugins:
 
@@ -2090,11 +2096,11 @@ If you register the player systems by hand instead of using `PlayerPlugin`, add 
 
 | State | Description |
 |---|---|
-| `PauseMenuState::Playing` | Normal gameplay — menus hidden |
-| `PauseMenuState::Paused` | Pause overlay visible (Resume / Settings / Quit) |
-| `PauseMenuState::Settings` | Settings submenu: FOV, SFX volume, render distance, mouse sensitivity and the options the game registered |
+| `PauseState::Playing` | Normal gameplay — menus hidden, no `PauseMenuState` |
+| `PauseState::Paused` + `PauseMenuState::Main` | Pause overlay visible (Resume / Settings / Quit) |
+| `PauseState::Paused` + `PauseMenuState::Settings` | Settings submenu: FOV, SFX volume, render distance, mouse sensitivity and the options the game registered |
 
-The Settings submenu edits four values: field of view (the camera's `Projection` and `PlayerConfig::fov_degrees`), SFX volume (`SfxConfig::volume`), render distance (`WorldConfig` and `ChunkManager`) and mouse sensitivity (`PlayerConfig::sensitivity` and every live `Player`). Leaving it writes `SaveSettingsRequest`.
+The Settings submenu edits four values: field of view (the camera's `Projection` and `PlayerConfig::fov_degrees`), SFX volume (`SfxConfig::volume`), render distance (`WorldConfig` and `ChunkManager`) and mouse sensitivity (`PlayerConfig::sensitivity` and every live `Player`). Leaving it writes `SaveSettingsRequest` (module `settings`).
 
 ### Saving the settings
 
@@ -2364,7 +2370,7 @@ App::new()
 | `fill` | `Option<FillLightConfig>` | A shadowless directional light tagged `SceneFillLight`: `color`, `illuminance`, optional `direction`. Without a direction it opposes the sun |
 | `ambient` | `Option<AmbientConfig>` | `color` and `brightness` written to Bevy's `GlobalAmbientLight`. `None` leaves it untouched |
 
-`DayCyclePlugin` animates its own sun (`SunLight`) and the ambient brightness. The two plugins use different markers and do not edit each other's lights; pick one for the sun. To add a fill light to a day cycle, set only `fill`, with an explicit `direction`.
+`DayCyclePlugin` animates its own sun (`SunLight`) and the ambient brightness from `WorldClock`; set the starting time and the length of a day in `WorldClock` and the light in `DayCycleConfig`. The two plugins use different markers and do not edit each other's lights; pick one for the sun. To add a fill light to a day cycle, set only `fill`, with an explicit `direction`.
 
 ### Headlamp
 

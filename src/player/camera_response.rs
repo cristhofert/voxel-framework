@@ -28,14 +28,14 @@
 //! anything else later (a settings menu, for example) becomes the new base.
 //! [`CameraResponse::base_fov_radians`] returns the base without the boost.
 //!
-//! While [`PauseMenuState`] is registered and not `Playing`, and while
+//! While [`PauseState`] is registered and not `Playing`, and while
 //! [`CameraResponseConfig::enabled`] is `false`, the camera is put back to
 //! its base field of view and unleaned orientation.
 
 use bevy::prelude::*;
 
 use super::Player;
-use crate::ui::PauseMenuState;
+use crate::pause::PauseState;
 
 /// Smallest field of view, in radians, that a boost may produce (1°).
 const MIN_BOOSTED_FOV: f32 = std::f32::consts::PI / 180.0;
@@ -349,13 +349,13 @@ pub fn camera_response_apply(
     )>,
     config: Option<Res<CameraResponseConfig>>,
     time: Res<Time>,
-    pause: Option<Res<State<PauseMenuState>>>,
+    pause: Option<Res<State<PauseState>>>,
 ) {
     let Ok((entity, player, mut transform, projection, state)) = query.single_mut() else {
         return;
     };
     let config = config.as_deref().copied().unwrap_or_default();
-    let playing = pause.is_none_or(|s| matches!(s.get(), PauseMenuState::Playing));
+    let playing = pause.is_none_or(|s| *s.get() == PauseState::Playing);
     let active = config.enabled && playing;
     let wants_effect = active && config.has_effect();
 
@@ -797,17 +797,17 @@ mod tests {
     #[test]
     fn pausing_puts_the_camera_back_and_resuming_brings_the_response_back() {
         let (mut app, player) = response_app(Some(config(10.0, 5.0)), Vec3::new(4.0, 0.0, 0.0));
-        app.insert_resource(State::new(PauseMenuState::Playing));
+        app.insert_resource(State::new(PauseState::Playing));
         app.update();
         app.update();
         assert!(fov(&app, player) > BASE_FOV);
 
-        app.insert_resource(State::new(PauseMenuState::Paused));
+        app.insert_resource(State::new(PauseState::Paused));
         app.update();
         assert_eq!(fov(&app, player), BASE_FOV);
         assert_eq!(rotation(&app, player), Quat::IDENTITY);
 
-        app.insert_resource(State::new(PauseMenuState::Playing));
+        app.insert_resource(State::new(PauseState::Playing));
         app.update();
         assert!(approx(fov(&app, player), BASE_FOV + 10_f32.to_radians()));
         assert_ne!(rotation(&app, player), Quat::IDENTITY);

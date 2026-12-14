@@ -66,7 +66,7 @@ use bevy::audio::{AddAudioSource, AudioPlugin, Sample as RodioSample, Source as 
 use bevy::prelude::*;
 use bevy::reflect::TypePath;
 
-use crate::world::{MiningProgress, VoxelBroken, VoxelPlaced};
+use crate::interaction::{MiningProgress, VoxelBroken, VoxelPlaced};
 
 // ─── SfxEvent ─────────────────────────────────────────────────────────────────
 
@@ -1047,10 +1047,11 @@ mod tests {
             .resource_mut::<Time>()
             .advance_by(Duration::from_secs_f32(dt));
         if let Some((progress, world_pos)) = progress {
-            app.world_mut().write_message(crate::world::MiningProgress {
-                progress,
-                world_pos,
-            });
+            app.world_mut()
+                .write_message(crate::interaction::MiningProgress {
+                    progress,
+                    world_pos,
+                });
         }
         app.update();
     }

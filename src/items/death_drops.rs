@@ -158,7 +158,7 @@ mod tests {
             .add_plugins(crate::world::WorldPlugin)
             .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
             // `DropsPlugin` reads it; `MiningPlugin` registers it in a game.
-            .add_message::<crate::world::VoxelBroken>()
+            .add_message::<crate::interaction::VoxelBroken>()
             .add_plugins(DropsPlugin::<crate::voxel::DefaultTerrainVoxel, DefaultItem>::new());
         if death_drops {
             app.add_plugins(DeathDropsPlugin::<DefaultItem>::new());
@@ -350,12 +350,13 @@ mod tests {
         app.insert_resource(DropLifetime::new(900.0));
         crate::items::drops::tests::drop_rule(&mut app, 7, DefaultItem::Coal, 2, 2);
         // Far from the respawn point, so the collector does not take it.
-        app.world_mut().write_message(crate::world::VoxelBroken {
-            chunk_coord: IVec3::ZERO,
-            local: (0, 0, 0),
-            voxel_byte: 7,
-            world_pos: DIED_AT + Vec3::X * 30.0,
-        });
+        app.world_mut()
+            .write_message(crate::interaction::VoxelBroken {
+                chunk_coord: IVec3::ZERO,
+                local: (0, 0, 0),
+                voxel_byte: 7,
+                world_pos: DIED_AT + Vec3::X * 30.0,
+            });
 
         kill(&mut app);
 

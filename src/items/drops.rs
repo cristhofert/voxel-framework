@@ -1,7 +1,7 @@
 //! Drops of broken voxels, world-entity lifecycle, and magnet pickup systems.
 //!
 //! When a voxel is destroyed the mining subsystem emits a
-//! [`crate::world::VoxelBroken`] message.  This module listens to that message
+//! [`crate::interaction::VoxelBroken`] message.  This module listens to that message
 //! and drives the full item-drop pipeline:
 //!
 //! 1. **Spawn** — `spawn_drops_system` looks the broken voxel up in
@@ -40,8 +40,8 @@ use std::marker::PhantomData;
 use bevy::prelude::*;
 
 use crate::content::{BlockDropRegistry, BlockRegistry};
+use crate::interaction::VoxelBroken;
 use crate::voxel::VoxelType;
-use crate::world::VoxelBroken;
 
 use super::inventory::{ItemPickedUp, ItemType, PlayerInventory};
 use crate::audio::{SfxEvent, SfxRequest};
@@ -159,7 +159,7 @@ impl Default for DropLifetime {
 /// Component on a world entity representing an uncollected item drop.
 ///
 /// `DroppedItem` entities are spawned by `spawn_drops_system` in response to
-/// [`crate::world::VoxelBroken`] messages and despawned by `magnet_system`
+/// [`crate::interaction::VoxelBroken`] messages and despawned by `magnet_system`
 /// when either collected or expired.
 ///
 /// The plugin spawns each drop with a [`Transform`] at the broken voxel's

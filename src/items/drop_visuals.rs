@@ -256,9 +256,9 @@ fn animate_drop_visuals(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::interaction::VoxelBroken;
     use crate::items::{DefaultItem, DropsPlugin, ItemCollector, ItemPickedUp, PlayerInventory};
     use crate::voxel::DefaultTerrainVoxel;
-    use crate::world::VoxelBroken;
     use bevy::camera::visibility::VisibilityPlugin;
     use bevy::transform::TransformPlugin;
 

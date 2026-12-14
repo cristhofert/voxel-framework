@@ -272,14 +272,28 @@ tools: chunks are generated and never saved, the player spawns at
 plugin; no bundle adds it. It applies the world's `settings.json` (field of
 view, SFX volume, render distance, mouse sensitivity) to the configuration
 resources at startup, before the player spawns, and writes the file when a
-`SaveSettingsRequest` arrives, which the pause menu sends when the player
-leaves its settings screen. See the README "Saving the settings" section.
+`SaveSettingsRequest` (module `settings`) arrives, which the pause menu
+sends when the player leaves its settings screen. See the README "Saving the settings" section.
 
 A game adds its own options to that screen with
 `app.register_setting(SettingDef::toggle(..))` or `SettingDef::stepper(..)`.
 The framework shows, stores and saves them (`CustomSettings`, under `custom`
 in the same file) and never interprets them: react to `SettingChanged { key }`
 in your own system.
+
+## Pause and time of day
+
+Every gameplay system reads one pause state, `PauseState` (`Playing` /
+`Paused`, module `pause`), registered by `PausePlugin`. `PauseMenuPlugin`
+adds it and sets it from Escape and its buttons; its screens are the
+sub-state `PauseMenuState { Main, Settings }`. A game with its own pause or
+inventory screen adds `PausePlugin` and sets `NextState<PauseState>`: the
+player, the input adapters (`GameplayInputSystems`) and the crosshair stop
+with it. Gate your own gameplay on `in_state(PauseState::Playing)`.
+
+The time of day is `WorldClock` (module `world`), advanced by
+`WorldClockPlugin`. Mob spawn windows read it; `DayCyclePlugin` (module
+`lighting`) adds the clock and lights the scene from it.
 
 ## Runtime contracts & gotchas (the things that bite)
 

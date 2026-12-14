@@ -11,7 +11,7 @@
 //!
 //! ```no_run
 //! # use bevy::prelude::*;
-//! # use voxel_framework::world::mining::{MiningPlugin, MiningConfig, MiningState,
+//! # use voxel_framework::interaction::mining::{MiningPlugin, MiningConfig, MiningState,
 //! #     MiningProgress, VoxelBroken, tick_mining, stop_mining};
 //! # use voxel_framework::world::{ChunkManager, ChunkModified};
 //! # use voxel_framework::chunk::Chunk;
@@ -61,7 +61,7 @@ use crate::items::{HotbarState, ItemType};
 use crate::player::PlayerModifiers;
 use crate::voxel::VoxelType;
 
-use super::{ChunkManager, ChunkModified, record_voxel_edit};
+use crate::world::{ChunkManager, ChunkModified, record_voxel_edit};
 
 // ─── Resources ───────────────────────────────────────────────────────────────
 
@@ -369,7 +369,7 @@ fn voxel_world_pos(chunk_coord: IVec3, local: (usize, usize, usize)) -> Vec3 {
 ///
 /// ```no_run
 /// # use bevy::prelude::*;
-/// # use voxel_framework::world::mining::{MiningConfig, MiningState, MiningProgress, VoxelBroken, tick_mining};
+/// # use voxel_framework::interaction::mining::{MiningConfig, MiningState, MiningProgress, VoxelBroken, tick_mining};
 /// # use voxel_framework::world::{ChunkManager, ChunkModified};
 /// # use voxel_framework::chunk::Chunk;
 /// # use voxel_framework::voxel::DefaultVoxel;
@@ -485,7 +485,7 @@ pub fn tick_mining<V: VoxelType>(
 /// # Examples
 ///
 /// ```no_run
-/// # use voxel_framework::world::mining::{MiningState, stop_mining};
+/// # use voxel_framework::interaction::mining::{MiningState, stop_mining};
 /// fn on_button_release(mut state: bevy::prelude::ResMut<MiningState>) {
 ///     stop_mining(&mut state);
 /// }
@@ -541,7 +541,7 @@ impl Plugin for MiningPlugin {
 ///    to accumulate break progress. When the button is released (or no voxel is
 ///    hit, or the tool level is too low), calls [`stop_mining`].
 ///
-/// Both run in [`GameplayInputSystems`](super::GameplayInputSystems), which
+/// Both run in [`GameplayInputSystems`](crate::world::GameplayInputSystems), which
 /// [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin) stops while a menu is open.
 ///
 /// # Prerequisites
@@ -558,7 +558,7 @@ impl Plugin for MiningPlugin {
 /// ```no_run
 /// use bevy::prelude::*;
 /// use voxel_framework::{VoxelPlugin, generator::{GeneratorPlugin, GeneratorResource}};
-/// use voxel_framework::world::mining::MiningInputPlugin;
+/// use voxel_framework::interaction::mining::MiningInputPlugin;
 /// use voxel_framework::voxel::DefaultTerrainVoxel;
 /// use voxel_framework::items::DefaultItem;
 ///
@@ -598,7 +598,7 @@ impl<V: VoxelType, I: ItemType> Plugin for MiningInputPlugin<V, I> {
             Update,
             (hotbar_to_tool_system::<I>, mining_input_system::<V>)
                 .chain()
-                .in_set(super::GameplayInputSystems),
+                .in_set(crate::world::GameplayInputSystems),
         );
     }
 }
@@ -681,10 +681,10 @@ pub fn mining_input_system<V: VoxelType>(
 
     // `transmute_lens` gives a read-only view without a second conflicting query.
     let mut lens = chunks.transmute_lens::<&crate::chunk::Chunk<V>>();
-    let Some(hit) = super::raycast::raycast(
+    let Some(hit) = crate::world::raycast::raycast(
         origin,
         direction,
-        super::raycast::INTERACTION_REACH,
+        crate::world::raycast::INTERACTION_REACH,
         &manager,
         &lens.query(),
     ) else {

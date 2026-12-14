@@ -77,9 +77,9 @@ pub use crate::mesh::MeshPlugin;
 // World streaming
 pub use crate::world::{
     ChunkLoadRequest, ChunkManager, ChunkModified, ChunkUnloadRequest, DEFAULT_LOAD_DISTANCE,
-    DEFAULT_UNLOAD_DISTANCE, DayCycleConfig, DayCyclePlugin, GameplayInputSystems, OcclusionPlugin,
-    PersistenceConfig, PersistencePlugin, SunLight, ViewerPosition, WorldConfig, WorldPlugin,
-    WorldStorage,
+    DEFAULT_UNLOAD_DISTANCE, GameplayInputSystems, OcclusionPlugin, PersistenceConfig,
+    PersistencePlugin, ViewerPosition, WorldClock, WorldClockPlugin, WorldClockSystems,
+    WorldConfig, WorldPlugin, WorldStorage,
 };
 
 // World interaction API
@@ -93,21 +93,21 @@ pub use crate::chunk::face_to_state;
 
 // Mining API
 #[cfg(feature = "items")]
-pub use crate::world::MiningInputPlugin;
-pub use crate::world::{
+pub use crate::interaction::MiningInputPlugin;
+pub use crate::interaction::{
     MiningConfig, MiningPlugin, MiningProgress, MiningState, VoxelBroken, stop_mining, tick_mining,
 };
 
 // Mining overlay (optional Default Implementation plugin)
-pub use crate::world::{
+pub use crate::interaction::{
     MiningOverlay, MiningOverlayConfig, MiningOverlayPlugin, MiningOverlayStage,
     MiningOverlaySystems,
 };
 
 // Placement API
 #[cfg(feature = "items")]
-pub use crate::world::PlacementInputPlugin;
-pub use crate::world::{
+pub use crate::interaction::PlacementInputPlugin;
+pub use crate::interaction::{
     PlacementConfig, PlacementPlugin, PlacementState, VoxelPlaced, tick_placement, try_place_voxel,
 };
 
@@ -153,10 +153,10 @@ pub use crate::skybox::{SkyboxConfig, SkyboxMode, SkyboxPlugin, StarfieldConfig}
 
 // Lighting
 pub use crate::lighting::{
-    AmbientConfig, FillLightConfig, Headlamp, HeadlampLight, HeadlampPlugin, LightingSystems,
-    PlacedLight, PlacedLightBudget, PlacedLightSource, PlacedLights, PlacedLightsPlugin,
-    SceneFillLight, SceneLightingConfig, SceneLightingPlugin, SceneSunLight, SunConfig,
-    placed_light_voxel,
+    AmbientConfig, DayCycleConfig, DayCyclePlugin, FillLightConfig, Headlamp, HeadlampLight,
+    HeadlampPlugin, LightingSystems, PlacedLight, PlacedLightBudget, PlacedLightSource,
+    PlacedLights, PlacedLightsPlugin, SceneFillLight, SceneLightingConfig, SceneLightingPlugin,
+    SceneSunLight, SunConfig, SunLight, placed_light_voxel,
 };
 
 // Items system
@@ -187,7 +187,7 @@ pub use crate::ui::{
     ButtonColors, ButtonOutline, CrosshairConfig, CrosshairPlugin, DebugOverlayPlugin,
     DebugOverlayState, LoadingScreenConfig, LoadingScreenLayout, LoadingScreenPlugin,
     LoadingScreenTheme, PauseMenuButtonOutlines, PauseMenuConfig, PauseMenuPlugin, PauseMenuState,
-    PauseMenuTheme, SaveSettingsRequest, ShadowedText, UiFonts, UiPlugin, UiTextShadow,
+    PauseMenuTheme, ShadowedText, UiFonts, UiPlugin, UiTextShadow,
 };
 pub use crate::ui::{
     CrosshairReach, CrosshairShape, CrosshairStyle, CrosshairStyles, CrosshairSystems,
@@ -227,9 +227,12 @@ pub use crate::world::manifest::{WorldManifest, WorldManifestPlugin};
 
 // Settings persistence
 pub use crate::settings::{
-    CustomSettings, PersistedSettings, RegisterSettingExt, SettingChanged, SettingDef, SettingKind,
-    SettingValue, SettingsPlugin, SettingsSystems,
+    CustomSettings, PersistedSettings, RegisterSettingExt, SaveSettingsRequest, SettingChanged,
+    SettingDef, SettingKind, SettingValue, SettingsPlugin, SettingsSystems,
 };
+
+// Pause
+pub use crate::pause::{PausePlugin, PauseState, gameplay_running};
 
 // Plugin catalog category marker traits
 pub use crate::plugin_category::{

@@ -1,16 +1,18 @@
 //! Optional pause menu with a settings submenu for FOV and SFX volume.
 //!
-//! This module implements a self-contained pause flow driven by the
-//! [`PauseMenuState`] state machine. Add [`PauseMenuPlugin`] to wire it up;
-//! then gate your own gameplay systems on [`PauseMenuState::Playing`] so they
-//! freeze automatically when the player pauses.
+//! The menu pauses the game through the engine state
+//! [`PauseState`](crate::pause::PauseState) and keeps its own screens in the
+//! sub-state [`PauseMenuState`]. Add [`PauseMenuPlugin`] to wire it up; then
+//! gate your own gameplay systems on `PauseState::Playing` so they freeze
+//! automatically when the player pauses.
 //!
 //! # State machine
 //!
 //! ```text
+//! PauseState          PauseMenuState (exists only while Paused)
 //!                  Escape
 //! ┌─────────┐ ──────────────► ┌────────┐
-//! │ Playing │                 │ Paused │ ◄─────────────────┐
+//! │ Playing │                 │  Main  │ ◄─────────────────┐
 //! └─────────┘ ◄────────────── └────────┘                   │
 //!                Resume btn /       │ Settings btn          │
 //!                Escape             ▼                       │
@@ -19,7 +21,7 @@
 //!                             └──────────┘
 //! ```
 //!
-//! **Cursor management:** entering `Paused` releases the primary window's
+//! **Cursor management:** entering `PauseState::Paused` releases the primary window's
 //! cursor (`CursorGrabMode::None`, visible). Returning to `Playing` re-locks
 //! it (`CursorGrabMode::Locked`, hidden) when the window is focused.
 //!
@@ -33,12 +35,13 @@
 //! # Integration
 //!
 //! [`PlayerPlugin`](crate::player::PlayerPlugin) pauses with the menu on its
-//! own. Gate your other gameplay systems on [`PauseMenuState::Playing`]:
+//! own. Gate your other gameplay systems on `PauseState::Playing`:
 //!
 //! ```rust,no_run
 //! use bevy::prelude::*;
 //! use voxel_framework::prelude::*;
-//! use voxel_framework::ui::{PauseMenuPlugin, PauseMenuState};
+//! use voxel_framework::pause::PauseState;
+//! use voxel_framework::ui::PauseMenuPlugin;
 //!
 //! fn my_gameplay_system() {}
 //!
@@ -47,7 +50,7 @@
 //!     .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
 //!     .add_plugins(PauseMenuPlugin)
 //!     .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
-//!     .add_systems(Update, my_gameplay_system.run_if(in_state(PauseMenuState::Playing)));
+//!     .add_systems(Update, my_gameplay_system.run_if(in_state(PauseState::Playing)));
 //! ```
 
 use bevy::asset::embedded_asset;
@@ -55,14 +58,15 @@ use bevy::prelude::*;
 
 use crate::audio::{SfxConfig, SfxEvent, SfxRequest};
 use crate::automation::AutomationId;
+use crate::pause::{PausePlugin, PauseState};
 use crate::player::{Player, PlayerConfig};
 use crate::settings::{
-    CustomSettings, RENDER_DISTANCE_STEP, RENDER_DISTANCE_UNLOAD_MARGIN, SettingChanged,
-    render_distance_chunks,
+    CustomSettings, RENDER_DISTANCE_STEP, RENDER_DISTANCE_UNLOAD_MARGIN, SaveSettingsRequest,
+    SettingChanged, render_distance_chunks,
 };
 use crate::ui::UiFonts;
 use crate::ui::fonts::{FontWeightFromFile, register_font_file_weight};
-use crate::world::{ChunkManager, GameplayInputSystems, WorldConfig};
+use crate::world::{ChunkManager, WorldConfig};
 
 /// Asset path of the NotoSans font embedded into the framework binary.
 ///
@@ -84,41 +88,28 @@ pub const EMBEDDED_NOTO_SYMBOLS_PATH: &str =
 
 // ─── State ────────────────────────────────────────────────────────────────────
 
-/// Bevy state enum that drives the pause menu lifecycle.
+/// The screen of the pause menu: a sub-state of
+/// [`PauseState::Paused`](crate::pause::PauseState::Paused).
 ///
-/// [`PauseMenuPlugin`] registers this as a Bevy `State` and transitions between
-/// variants automatically. Your own systems should use `run_if(in_state(…))`
-/// to participate in the pause flow.
+/// [`PauseMenuPlugin`] registers it. It exists only while the game is
+/// paused: Bevy creates it as `Main` when [`PauseState`] becomes `Paused` and
+/// removes it when the game resumes. To know whether gameplay runs, read
+/// [`PauseState`], not this state.
 ///
-/// # Variant transitions
+/// # Transitions
 ///
 /// | From | Trigger | To |
 /// |------|---------|-----|
-/// | `Playing` | Escape key | `Paused` |
-/// | `Paused` | Resume button or Escape | `Playing` |
-/// | `Paused` | Settings button | `Settings` |
-/// | `Settings` | Back button | `Paused` |
-///
-/// # Gating gameplay systems
-///
-/// ```rust,no_run
-/// # use bevy::prelude::*;
-/// # use voxel_framework::ui::PauseMenuState;
-/// # fn my_gameplay_system() {}
-/// App::new()
-///     .add_systems(Update,
-///         my_gameplay_system.run_if(in_state(PauseMenuState::Playing)),
-///     );
-/// ```
-#[derive(States, Debug, Clone, PartialEq, Eq, Hash, Default)]
+/// | `PauseState::Playing` | Escape key | `PauseState::Paused`, `Main` |
+/// | `Main` | Resume button or Escape | `PauseState::Playing` |
+/// | `Main` | Settings button | `Settings` |
+/// | `Settings` | Back button | `Main` |
+#[derive(SubStates, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[source(PauseState = PauseState::Paused)]
 pub enum PauseMenuState {
-    /// The game is running normally. Player input is active and the pause
-    /// menu is not visible. This is the default starting state.
+    /// The pause menu with Resume, Settings and Quit. The cursor is free.
     #[default]
-    Playing,
-    /// The game is paused. The pause menu overlay is displayed and gameplay
-    /// systems gated on `Playing` are inactive. The cursor is free.
-    Paused,
+    Main,
     /// The settings submenu is open. The pause menu overlay is replaced by the
     /// settings panel. FOV and SFX volume can be adjusted here.
     Settings,
@@ -532,17 +523,6 @@ impl ThemedButton for SettingsButton {
     }
 }
 
-// ─── Messages ─────────────────────────────────────────────────────────────────
-
-/// Emitted when the player clicks Back in the Settings submenu.
-///
-/// [`crate::settings::SettingsPlugin`] writes the current settings (FOV,
-/// volume, render distance, sensitivity) to disk when it arrives. Without
-/// that plugin the host game listens for this message and persists them with
-/// [`crate::settings::PersistedSettings`].
-#[derive(Message, Debug, Clone)]
-pub struct SaveSettingsRequest;
-
 // ─── Config ───────────────────────────────────────────────────────────────────
 
 /// Font configuration for [`PauseMenuPlugin`]. Colors and panel layout are in
@@ -601,7 +581,8 @@ pub struct PauseMenuConfig {
 
 /// Plugin that adds a full-screen pause menu with a settings submenu.
 ///
-/// Registers [`PauseMenuState`] and wires all transitions, UI spawning, and
+/// Adds [`PausePlugin`] when it is missing, registers [`PauseMenuState`] and
+/// wires all transitions, UI spawning, and
 /// cursor management. The settings submenu exposes real-time controls for FOV
 /// (±5° per click, clamped to `50°`–`120°`) and SFX volume (±10% per click,
 /// clamped to `0%`–`100%`).
@@ -615,17 +596,19 @@ pub struct PauseMenuConfig {
 /// [`PlayerPlugin`](crate::player::PlayerPlugin) registers and which defers
 /// Escape to this plugin when both are present.
 ///
-/// While a menu is open, [`GameplayInputSystems`] does not run: the built-in
-/// mining, placement and hotbar input ignore the clicks, wheel and number keys
-/// used in the menu. When the state returns to `Playing`, every mouse button
-/// is released, so the press on "Resume" does not keep mining.
+/// While a menu is open, [`PauseState`] is `Paused`, so
+/// [`GameplayInputSystems`](crate::world::GameplayInputSystems) does not run:
+/// the built-in mining, placement and hotbar input ignore the clicks, wheel
+/// and number keys used in the menu. When the state returns to `Playing`,
+/// [`PausePlugin`] releases every mouse button, so the press on "Resume" does
+/// not keep mining.
 ///
 /// # Simple usage
 ///
 /// ```rust,no_run
 /// use bevy::prelude::*;
 /// use voxel_framework::prelude::*;
-/// use voxel_framework::ui::{PauseMenuPlugin, PauseMenuState};
+/// use voxel_framework::ui::PauseMenuPlugin;
 ///
 /// App::new()
 ///     .add_plugins(DefaultPlugins)
@@ -644,7 +627,8 @@ pub struct PauseMenuConfig {
 /// use voxel_framework::prelude::*;
 /// use voxel_framework::player::{spawn_player, player_cursor_system, player_look,
 ///     player_move, player_resolve_collision};
-/// use voxel_framework::ui::{PauseMenuPlugin, PauseMenuState};
+/// use voxel_framework::pause::PauseState;
+/// use voxel_framework::ui::PauseMenuPlugin;
 ///
 /// App::new()
 ///     .add_plugins(DefaultPlugins)
@@ -655,30 +639,10 @@ pub struct PauseMenuConfig {
 ///         (player_cursor_system, player_look, player_move::<DefaultVoxel>,
 ///             player_resolve_collision::<DefaultVoxel>)
 ///             .chain()
-///             .run_if(in_state(PauseMenuState::Playing)),
+///             .run_if(in_state(PauseState::Playing)),
 ///     );
 /// ```
 pub struct PauseMenuPlugin;
-
-/// Runs [`GameplayInputSystems`] only while the state is `Playing`, and
-/// releases every mouse button when it becomes `Playing` again: the "Resume"
-/// button acts on the press, so the button is still held for a few frames and
-/// must not mine once the menu is gone.
-fn configure_gameplay_input(app: &mut App) {
-    app.configure_sets(
-        Update,
-        GameplayInputSystems.run_if(in_state(PauseMenuState::Playing)),
-    );
-    app.add_systems(OnEnter(PauseMenuState::Playing), release_mouse_buttons);
-}
-
-/// A released button stays released until a new press arrives, so the
-/// physical release that follows changes nothing.
-fn release_mouse_buttons(buttons: Option<ResMut<ButtonInput<MouseButton>>>) {
-    if let Some(mut buttons) = buttons {
-        buttons.reset_all();
-    }
-}
 
 impl Plugin for PauseMenuPlugin {
     fn build(&self, app: &mut App) {
@@ -692,7 +656,10 @@ impl Plugin for PauseMenuPlugin {
         app.init_resource::<PauseMenuConfig>();
         app.init_resource::<PauseMenuTheme>();
         app.init_resource::<PauseMenuButtonOutlines>();
-        app.init_state::<PauseMenuState>();
+        if !app.is_plugin_added::<PausePlugin>() {
+            app.add_plugins(PausePlugin);
+        }
+        app.add_sub_state::<PauseMenuState>();
         app.add_message::<SaveSettingsRequest>();
         // Written by the rows of game-defined options. `register_setting`
         // registers it too; the menu must also run when no option exists.
@@ -704,26 +671,19 @@ impl Plugin for PauseMenuPlugin {
         // menu, so the handle is always ready by the time the menu is built.
         app.add_systems(Startup, load_default_font);
 
-        configure_gameplay_input(app);
-
         // Playing — toggle on Escape
-        app.add_systems(
-            Update,
-            toggle_pause.run_if(in_state(PauseMenuState::Playing)),
-        );
+        app.add_systems(Update, toggle_pause.run_if(in_state(PauseState::Playing)));
 
         // Paused
+        app.add_systems(OnEnter(PauseState::Paused), release_cursor);
         app.add_systems(
-            OnEnter(PauseMenuState::Paused),
-            (
-                (spawn_pause_menu, outline_spawned_buttons::<PauseButton>).chain(),
-                release_cursor,
-            ),
+            OnEnter(PauseMenuState::Main),
+            (spawn_pause_menu, outline_spawned_buttons::<PauseButton>).chain(),
         );
-        app.add_systems(OnExit(PauseMenuState::Paused), despawn_pause_menu);
+        app.add_systems(OnExit(PauseMenuState::Main), despawn_pause_menu);
         app.add_systems(
             Update,
-            (handle_pause_buttons, escape_to_resume).run_if(in_state(PauseMenuState::Paused)),
+            (handle_pause_buttons, escape_to_resume).run_if(in_state(PauseMenuState::Main)),
         );
         // Not tied to a state: it only reacts to a changed interaction of a
         // button that has an outline.
@@ -779,9 +739,9 @@ fn load_default_font(
 
 // ─── Cursor helpers ───────────────────────────────────────────────────────────
 
-/// Releases the cursor when entering [`PauseMenuState::Paused`].
+/// Releases the cursor when entering [`PauseState::Paused`].
 ///
-/// Called via `OnEnter(Paused)`. Sets `CursorGrabMode::None` on the primary
+/// Called via `OnEnter(PauseState::Paused)`. Sets `CursorGrabMode::None` on the primary
 /// window and makes the cursor visible so the player can interact with the
 /// menu buttons.
 fn release_cursor(mut windows: PrimaryCursor) {
@@ -800,7 +760,7 @@ type PrimaryCursor<'w, 's> = Query<
     With<bevy::window::PrimaryWindow>,
 >;
 
-/// Re-locks the cursor when returning to [`PauseMenuState::Playing`].
+/// Re-locks the cursor when returning to [`PauseState::Playing`].
 ///
 /// Called as a plain function (not a system) from [`escape_to_resume`] and
 /// [`handle_pause_buttons`] so that cursor re-lock and state transition happen
@@ -822,15 +782,15 @@ fn lock_cursor(windows: &mut PrimaryCursor) {
 
 /// Transitions from `Playing` → `Paused` when Escape is pressed.
 ///
-/// Runs only in [`PauseMenuState::Playing`]. Also fires a
+/// Runs only in [`PauseState::Playing`]. Also fires a
 /// [`SfxEvent::PauseOpen`] sound request.
 fn toggle_pause(
     keys: Res<ButtonInput<KeyCode>>,
-    mut next: ResMut<NextState<PauseMenuState>>,
+    mut next: ResMut<NextState<PauseState>>,
     mut sfx: MessageWriter<SfxRequest>,
 ) {
     if keys.just_pressed(KeyCode::Escape) {
-        next.set(PauseMenuState::Paused);
+        next.set(PauseState::Paused);
         sfx.write(SfxRequest {
             event: SfxEvent::PauseOpen,
             position: None,
@@ -840,16 +800,16 @@ fn toggle_pause(
 
 /// Transitions from `Paused` → `Playing` when Escape is pressed.
 ///
-/// Runs only in [`PauseMenuState::Paused`]. Re-locks the cursor via
+/// Runs only in [`PauseMenuState::Main`]. Re-locks the cursor via
 /// [`lock_cursor`] in the same frame and fires [`SfxEvent::PauseClose`].
 fn escape_to_resume(
     keys: Res<ButtonInput<KeyCode>>,
-    mut next: ResMut<NextState<PauseMenuState>>,
+    mut next: ResMut<NextState<PauseState>>,
     mut windows: PrimaryCursor,
     mut sfx: MessageWriter<SfxRequest>,
 ) {
     if keys.just_pressed(KeyCode::Escape) {
-        next.set(PauseMenuState::Playing);
+        next.set(PauseState::Playing);
         lock_cursor(&mut windows);
         sfx.write(SfxRequest {
             event: SfxEvent::PauseClose,
@@ -971,7 +931,7 @@ fn menu_fonts(
     (title, config)
 }
 
-/// Spawns the pause menu overlay when entering [`PauseMenuState::Paused`].
+/// Spawns the pause menu overlay when entering [`PauseMenuState::Main`].
 ///
 /// Builds a full-screen semi-transparent overlay with a centered panel that
 /// holds the title and three buttons: Resume, Settings, and Quit. Colors and
@@ -1038,7 +998,7 @@ fn spawn_pause_menu(
         });
 }
 
-/// Despawns the pause menu overlay when leaving [`PauseMenuState::Paused`].
+/// Despawns the pause menu overlay when leaving [`PauseMenuState::Main`].
 ///
 /// Runs via `OnExit(Paused)`, which fires for both `Paused → Playing` and
 /// `Paused → Settings` transitions.
@@ -1050,9 +1010,9 @@ fn despawn_pause_menu(mut commands: Commands, q: Query<Entity, With<PauseMenuRoo
 
 /// Handles hover/press styling and click actions for pause menu buttons.
 ///
-/// Runs every frame in [`PauseMenuState::Paused`]. Updates button background
+/// Runs every frame in [`PauseMenuState::Main`]. Updates button background
 /// colors on hover and press from [`PauseMenuTheme`], then on `Pressed`
-/// dispatches: Resume → `Playing` (re-locks cursor), Settings → `Settings`,
+/// dispatches: Resume → `PauseState::Playing` (re-locks cursor), Settings → `Settings`,
 /// Quit → [`AppExit`].
 fn handle_pause_buttons(
     mut q: Query<
@@ -1060,6 +1020,7 @@ fn handle_pause_buttons(
         (Changed<Interaction>, With<Button>),
     >,
     mut next: ResMut<NextState<PauseMenuState>>,
+    mut pause: ResMut<NextState<PauseState>>,
     mut windows: PrimaryCursor,
     mut app_exit: MessageWriter<AppExit>,
     mut sfx: MessageWriter<SfxRequest>,
@@ -1073,7 +1034,7 @@ fn handle_pause_buttons(
         }
         match action {
             PauseButton::Resume => {
-                next.set(PauseMenuState::Playing);
+                pause.set(PauseState::Playing);
                 lock_cursor(&mut windows);
                 sfx.write(SfxRequest {
                     event: SfxEvent::PauseClose,
@@ -1417,7 +1378,7 @@ fn despawn_settings_menu(mut commands: Commands, q: Query<Entity, With<SettingsM
 /// - `SensitivityInc` / `SensitivityDec`: changes [`PlayerConfig::sensitivity`] by
 ///   ±1% (clamped `10`–`100`), applies it to every live [`Player`] so mouse
 ///   look changes immediately, and updates [`SensitivityLabel`] text.
-/// - `Back`: emits [`SaveSettingsRequest`] and transitions to [`PauseMenuState::Paused`].
+/// - `Back`: emits [`SaveSettingsRequest`] and transitions to [`PauseMenuState::Main`].
 fn handle_settings_buttons(
     mut q: Query<
         (&Interaction, &mut BackgroundColor, &SettingsButton),
@@ -1543,7 +1504,7 @@ fn handle_settings_buttons(
             }
             SettingsButton::Back => {
                 save_writer.write(SaveSettingsRequest);
-                next.set(PauseMenuState::Paused);
+                next.set(PauseMenuState::Main);
             }
         }
     }
@@ -1653,19 +1614,20 @@ mod tests {
     fn pause_cursor_app() -> (App, Entity) {
         let mut app = App::new();
         app.add_plugins(StatesPlugin);
-        app.init_state::<PauseMenuState>();
+        app.init_state::<PauseState>();
+        app.add_sub_state::<PauseMenuState>();
         app.add_message::<SfxRequest>();
         app.init_resource::<ButtonInput<KeyCode>>();
         app.init_resource::<ButtonInput<MouseButton>>();
         app.add_systems(
             Update,
             (
-                toggle_pause.run_if(in_state(PauseMenuState::Playing)),
-                escape_to_resume.run_if(in_state(PauseMenuState::Paused)),
-                player_cursor_system.run_if(in_state(PauseMenuState::Playing)),
+                toggle_pause.run_if(in_state(PauseState::Playing)),
+                escape_to_resume.run_if(in_state(PauseMenuState::Main)),
+                player_cursor_system.run_if(in_state(PauseState::Playing)),
             ),
         );
-        app.add_systems(OnEnter(PauseMenuState::Paused), release_cursor);
+        app.add_systems(OnEnter(PauseState::Paused), release_cursor);
         let window = app
             .world_mut()
             .spawn((
@@ -1702,11 +1664,8 @@ mod tests {
             .reset_all();
     }
 
-    fn pause_state(app: &App) -> PauseMenuState {
-        app.world()
-            .resource::<State<PauseMenuState>>()
-            .get()
-            .clone()
+    fn pause_state(app: &App) -> PauseState {
+        *app.world().resource::<State<PauseState>>().get()
     }
 
     fn grab(app: &App, window: Entity) -> CursorGrabMode {
@@ -1722,19 +1681,19 @@ mod tests {
 
         // Escape before the first click opens the menu; it must not close the window.
         tap(&mut app, KeyCode::Escape);
-        assert_eq!(pause_state(&app), PauseMenuState::Paused);
+        assert_eq!(pause_state(&app), PauseState::Paused);
         assert_eq!(grab(&app, window), CursorGrabMode::None);
 
         // Escape again resumes with the cursor captured.
         tap(&mut app, KeyCode::Escape);
-        assert_eq!(pause_state(&app), PauseMenuState::Playing);
+        assert_eq!(pause_state(&app), PauseState::Playing);
         assert_eq!(grab(&app, window), CursorGrabMode::Locked);
 
         // Losing focus releases the cursor without pausing.
         app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
         app.update();
         assert_eq!(grab(&app, window), CursorGrabMode::None);
-        assert_eq!(pause_state(&app), PauseMenuState::Playing);
+        assert_eq!(pause_state(&app), PauseState::Playing);
 
         // Regaining focus alone does not recapture; a click does.
         app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
@@ -1745,7 +1704,7 @@ mod tests {
 
         // Pausing from a captured cursor releases it for the menu.
         tap(&mut app, KeyCode::Escape);
-        assert_eq!(pause_state(&app), PauseMenuState::Paused);
+        assert_eq!(pause_state(&app), PauseState::Paused);
         assert_eq!(grab(&app, window), CursorGrabMode::None);
     }
 
@@ -1753,7 +1712,7 @@ mod tests {
     fn resuming_does_not_capture_an_unfocused_window() {
         let (mut app, window) = pause_cursor_app();
         tap(&mut app, KeyCode::Escape);
-        assert_eq!(pause_state(&app), PauseMenuState::Paused);
+        assert_eq!(pause_state(&app), PauseState::Paused);
         app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
 
         app.world_mut()
@@ -1768,7 +1727,7 @@ mod tests {
             .reset_all();
         app.update();
 
-        assert_eq!(pause_state(&app), PauseMenuState::Playing);
+        assert_eq!(pause_state(&app), PauseState::Playing);
         assert_eq!(grab(&app, window), CursorGrabMode::None);
     }
 
@@ -2053,7 +2012,7 @@ mod tests {
         assert_eq!(saves.iter_current_update_messages().count(), 1);
         assert!(matches!(
             *world.resource::<NextState<PauseMenuState>>(),
-            NextState::Pending(PauseMenuState::Paused)
+            NextState::Pending(PauseMenuState::Main)
         ));
     }
 
@@ -2890,6 +2849,7 @@ mod tests {
         let mut world = World::new();
         world.insert_resource(SfxConfig::default());
         world.init_resource::<NextState<PauseMenuState>>();
+        world.init_resource::<NextState<PauseState>>();
         world.init_resource::<Messages<SaveSettingsRequest>>();
         world.init_resource::<Messages<SfxRequest>>();
         world.init_resource::<Messages<AppExit>>();
@@ -3082,12 +3042,12 @@ mod tests {
 mod gameplay_input_tests {
     use super::*;
     use crate::chunk::Chunk;
+    use crate::interaction::{
+        MiningConfig, MiningInputPlugin, MiningPlugin, PlacementInputPlugin, PlacementPlugin,
+    };
     use crate::items::{DefaultItem, HotbarPlugin, HotbarState};
     use crate::voxel::DefaultTerrainVoxel as V;
-    use crate::world::{
-        ChunkModified, GameplayInputSystems, MiningConfig, MiningInputPlugin, MiningPlugin,
-        PlacementInputPlugin, PlacementPlugin,
-    };
+    use crate::world::{ChunkModified, GameplayInputSystems};
     use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
     use bevy::state::app::StatesPlugin;
 
@@ -3131,8 +3091,8 @@ mod gameplay_input_tests {
             .unwrap();
         app.world_mut().spawn(container);
         if pause_menu {
-            app.init_state::<PauseMenuState>();
-            configure_gameplay_input(&mut app);
+            app.add_plugins(PausePlugin);
+            app.add_sub_state::<PauseMenuState>();
         }
         let mut chunk = Chunk::<V>::new();
         for x in 0..16 {
@@ -3167,9 +3127,9 @@ mod gameplay_input_tests {
             .clear();
     }
 
-    fn set_state(app: &mut App, state: PauseMenuState) {
+    fn set_state(app: &mut App, state: PauseState) {
         app.world_mut()
-            .resource_mut::<NextState<PauseMenuState>>()
+            .resource_mut::<NextState<PauseState>>()
             .set(state);
         frame(app);
     }
@@ -3241,10 +3201,14 @@ mod gameplay_input_tests {
 
     #[test]
     fn menu_open_ignores_keys_wheel_and_placement_until_playing_again() {
-        for menu in [PauseMenuState::Paused, PauseMenuState::Settings] {
+        for menu in [PauseMenuState::Main, PauseMenuState::Settings] {
             let (mut app, chunk) = adapters_app(true);
             let before = solid(&app, chunk);
-            set_state(&mut app, menu.clone());
+            set_state(&mut app, PauseState::Paused);
+            app.world_mut()
+                .resource_mut::<NextState<PauseMenuState>>()
+                .set(menu);
+            frame(&mut app);
 
             tap_button(&mut app, MouseButton::Right);
             scroll(&mut app);
@@ -3254,7 +3218,7 @@ mod gameplay_input_tests {
             assert_eq!(solid(&app, chunk), before, "{menu:?}: no voxel changes");
             assert_eq!(selected(&app), 0, "{menu:?}: hotbar unchanged");
 
-            set_state(&mut app, PauseMenuState::Playing);
+            set_state(&mut app, PauseState::Playing);
             tap_key(&mut app, KeyCode::Digit4);
             assert_eq!(selected(&app), 3, "{menu:?}: keys work again");
             tap_button(&mut app, MouseButton::Right);
@@ -3270,13 +3234,13 @@ mod gameplay_input_tests {
     fn button_held_through_resume_breaks_nothing_until_pressed_again() {
         let (mut app, chunk) = adapters_app(true);
         let before = solid(&app, chunk);
-        set_state(&mut app, PauseMenuState::Paused);
+        set_state(&mut app, PauseState::Paused);
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .press(MouseButton::Left);
         frame(&mut app);
 
-        set_state(&mut app, PauseMenuState::Playing);
+        set_state(&mut app, PauseState::Playing);
         for _ in 0..4 {
             frame(&mut app);
         }

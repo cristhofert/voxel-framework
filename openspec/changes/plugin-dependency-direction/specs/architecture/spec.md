@@ -1,0 +1,48 @@
+# Architecture — delta for `plugin-dependency-direction`
+
+New capability: the dependencies between the top-level modules of the crate.
+
+### Requirement: Engine pause state
+The crate MUST provide an Engine module `pause` with a Bevy state
+`PauseState { Playing, Paused }` (default `Playing`) and a `PausePlugin` that
+registers it. `PausePlugin` MUST run `GameplayInputSystems` only while the
+state is `Playing`, and MUST release every mouse button when the state
+becomes `Playing`. Adding `PausePlugin` more than once through other plugins
+MUST NOT fail. No convenience bundle MUST add it.
+
+#### Scenario: Game pause without the menu
+- GIVEN `PausePlugin` and the hotbar input adapter, without `PauseMenuPlugin`
+- WHEN the game sets `PauseState::Paused` and a digit key is pressed
+- THEN the hotbar selection MUST NOT change
+
+#### Scenario: Button held through resume
+- GIVEN the left button held while `Paused`
+- WHEN the state becomes `Playing`
+- THEN `ButtonInput<MouseButton>` MUST report the button as not pressed
+
+### Requirement: No new module cycles
+An integration test MUST compute the dependency graph of the top-level
+modules of `src/` from `crate::<module>` paths in non-comment code outside
+`#[cfg(test)]` modules, and MUST fail when an edge that lies on a cycle is
+not in its baseline of known cycle edges. The edges `player` → `ui`,
+`settings` → `ui`, `mobs` → `lighting` and `world` → `crafting` MUST NOT be
+in the baseline, and `pause` MUST NOT depend on `ui`, `player` or
+`settings`.
+
+#### Scenario: New cycle
+- GIVEN a module `a` that depends on `b`
+- WHEN code in `b` starts using `crate::a`
+- THEN the test MUST fail and name the edge `b -> a`
+
+#### Scenario: The cycles of the issue
+- GIVEN the sources of this change
+- WHEN the test computes the graph
+- THEN `player` MUST NOT reach `ui` through a direct edge and `settings` MUST NOT depend on `ui`
+
+### Requirement: Generic UI bundle names no item type
+`UiPlugin` MUST NOT add a plugin that is generic over an item type.
+
+#### Scenario: Own item type
+- GIVEN an app with `UiPlugin` and the `items` feature
+- WHEN it is built
+- THEN `ShowPickupNotification<DefaultItem>` MUST NOT be registered

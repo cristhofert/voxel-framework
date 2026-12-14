@@ -33,9 +33,9 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
+use voxel_framework::interaction::mining::ToolStats;
 use voxel_framework::player::{Player, PlayerPlugin};
 use voxel_framework::prelude::*;
-use voxel_framework::world::mining::ToolStats;
 
 /// Where the player starts: in front of the origin asteroid, looking at it
 /// along `-Z`.
@@ -104,6 +104,7 @@ fn main() -> AppExit {
         .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
         .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
         .add_plugins(HotbarContentPlugin::<DefaultItem>::new())
+        .add_plugins(PickupNotificationPlugin::<DefaultItem>::new())
         .insert_resource(GeneratorResource::<DefaultVoxel> {
             generator: Arc::new(generator),
         })

@@ -48,6 +48,8 @@ flowchart TD
     Engine --> Mesh["MeshPlugin<V>"]
     Engine --> Occlusion["OcclusionPlugin<V>"]
     Engine --> Loading["LoadingPlugin"]
+    Engine --> Pause["PausePlugin"]
+    Engine --> Clock["WorldClockPlugin"]
 
     WorldData --> Generator["GeneratorPlugin<V>"]
     WorldData --> MultiGenerator["MultiGeneratorPlugin<V>"]
@@ -101,7 +103,7 @@ run framework systems, but it will not generate new chunks.
 
 | Category | Plugins |
 |---|---|
-| Engine | `WorldPlugin`, `WorldConfigPlugin`, `RenderPlugin<V>`, `MeshPlugin<V>`, `OcclusionPlugin<V>`, `LoadingPlugin` |
+| Engine | `WorldPlugin`, `WorldConfigPlugin`, `RenderPlugin<V>`, `MeshPlugin<V>`, `OcclusionPlugin<V>`, `LoadingPlugin`, `PausePlugin`, `WorldClockPlugin` |
 | World Data | `GeneratorPlugin<V>`, `MultiGeneratorPlugin<V>`, `PersistencePlugin<V>`, `WorldManifestPlugin` |
 | Gameplay | `MiningPlugin`, `PlacementPlugin`, `PlayerPlugin<V>`, `HotbarPlugin`, `HotbarLayoutPlugin`, `DropsPlugin<V, I>`, `DeathDropsPlugin<I>`, `CraftingPlugin<I>`, `MobPlugin<V>`, `MobSpawnerPlugin<V>`, `VoxelContentPlugin<V>`, `ItemContentPlugin<I>`, `BlockDropContentPlugin<I>`, `VoxelStatsPlugin`, `VoxelEffectsPlugin` |
 | Default Implementation | `FragmentPlugin`, `MiningOverlayPlugin`, `SkyboxPlugin`, `SfxPlugin`, `DefaultAudioPlugin`, `UiPlugin`, `CrosshairPlugin`, `LoadingScreenPlugin`, `HotbarUiPlugin`, `HotbarContentPlugin<I>`, `PickupNotificationPlugin<I>`, `DropVisualPlugin<I>`, `PauseMenuPlugin`, `SettingsPlugin`, `VoxelHudPlugin`, `DebugOverlayPlugin`, `DayCyclePlugin`, `AmbientParticlesPlugin`, `SceneLightingPlugin`, `HeadlampPlugin`, `PlacedLightsPlugin` |
@@ -384,7 +386,10 @@ is not a documented public contract yet.
 | `src/prelude.rs` | Public convenience re-exports |
 | `src/voxel.rs` | `VoxelType`, default palettes, palette-byte persistence contract |
 | `src/chunk/` | `Chunk<V>`, coordinates, LOD marker, low-level chunk persistence |
-| `src/world/` | Streaming, lifecycle messages, config, persistence, raycast, collision, mining, placement, occlusion |
+| `src/world/` | Streaming, lifecycle messages, config, persistence, world clock, raycast, collision, occlusion |
+| `src/interaction/` | Mining, placement and the mining overlay (Gameplay rules on top of `world`) |
+| `src/pause.rs` | `PauseState` and `PausePlugin`: the one pause state every gameplay system reads |
+| `src/lighting/` | Optional lights: day cycle (follows `WorldClock`), scene sun, headlamp, placed lights |
 | `src/generator/` | `ChunkGenerator<V>`, async generation pipeline, multi-generator composition |
 | `src/mesh/` | Neighbor-aware greedy meshing, LOD, chunk despawn/render component updates |
 | `src/render/` | Chunk materials and render integration |
@@ -392,4 +397,5 @@ is not a documented public contract yet.
 | `src/items/` | Inventory, hotbar, drops, pickup, item persistence |
 | `src/ui/` | Default UI: crosshair, loading screen, hotbar, notifications, pause and settings menus, retained HUD |
 | `src/plugin_category.rs` | Category marker traits and which plugin belongs to which |
+| `tests/module_cycles.rs` | Fails when a new dependency cycle appears between top-level modules |
 | `openspec/specs/<capability>/spec.md` | Formal spec of a capability, for example `player`, `items`, `ui` |

@@ -1,22 +1,24 @@
-//! Optional lighting plugins: a fixed scene sun with a fill light, a headlamp
-//! carried by an entity the game marks, and lights placed in the world.
+//! Optional lighting plugins: a fixed scene sun with a fill light, a
+//! day/night sun that follows the world clock, a headlamp carried by an
+//! entity the game marks, and lights placed in the world.
 //!
-//! The three plugins are independent Default Implementation plugins. None of
+//! The four plugins are independent Default Implementation plugins. None of
 //! them is part of [`VoxelCorePlugin`](crate::VoxelCorePlugin) or
 //! [`VoxelPlugin`](crate::VoxelPlugin); a game adds the ones it wants. Every
 //! color, intensity, angle and budget is supplied by the game.
 //!
 //! | Plugin | What it manages |
 //! |---|---|
+//! | [`DayCyclePlugin`] | A directional sun, the ambient light and the clear color that follow [`WorldClock`](crate::world::WorldClock), from [`DayCycleConfig`] |
 //! | [`SceneLightingPlugin`] | A fixed directional sun, a shadowless fill light and the global ambient light, from [`SceneLightingConfig`] |
 //! | [`HeadlampPlugin`] | A spot light child for every entity that carries a [`Headlamp`] component |
 //! | [`PlacedLightsPlugin`] | Point lights recorded by voxel position in [`PlacedLights`], with a nearest-N budget ([`PlacedLightBudget`]) |
 //!
 //! # Relationship with the day cycle
 //!
-//! [`DayCyclePlugin`](crate::world::DayCyclePlugin) animates its own sun
-//! (tagged [`SunLight`](crate::world::SunLight)) and writes the global ambient
-//! brightness every frame. [`SceneLightingPlugin`] uses different marker
+//! [`DayCyclePlugin`] animates its own sun (tagged [`SunLight`]) from the
+//! time of day of [`WorldClock`](crate::world::WorldClock) and writes the
+//! global ambient brightness every frame. [`SceneLightingPlugin`] uses different marker
 //! components ([`SceneSunLight`], [`SceneFillLight`]), so the two never edit
 //! each other's entities. A game normally picks one of them for the sun. To
 //! add a fill light to an animated day cycle, leave
@@ -57,10 +59,12 @@
 
 use bevy::prelude::*;
 
+pub mod daycycle;
 pub mod headlamp;
 pub mod placed;
 pub mod scene;
 
+pub use daycycle::{DayCycleConfig, DayCyclePlugin, SunLight};
 pub use headlamp::{Headlamp, HeadlampLight, HeadlampPlugin};
 pub use placed::{
     PlacedLight, PlacedLightBudget, PlacedLightSource, PlacedLights, PlacedLightsPlugin,

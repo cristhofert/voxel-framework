@@ -346,7 +346,7 @@ impl<V: VoxelType> BlockDefinition<V> {
     }
 
     /// Sets the hardness: the mining break time is
-    /// [`MiningConfig::break_time`](crate::world::MiningConfig::break_time)
+    /// [`MiningConfig::break_time`](crate::interaction::MiningConfig::break_time)
     /// times this value, and `0.0` makes the block unbreakable.
     ///
     /// Negative values become `0.0`; values that are not finite keep the
@@ -742,7 +742,7 @@ impl<I: ItemType> ItemDefinition<I> {
         self.tool_speed
     }
 
-    /// Makes the item place `voxel`: [`crate::world::PlacementInputPlugin`]
+    /// Makes the item place `voxel`: [`crate::interaction::PlacementInputPlugin`]
     /// puts it in the world and consumes one item. Air means the item places
     /// nothing.
     ///

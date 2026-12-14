@@ -169,8 +169,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `voxel_framework::generator::asteroid::DEFAULT_MINERAL_NOISE_FREQUENCY`
   - `voxel_framework::world::{is_chunk_occluded, capsule_overlaps_voxels,
     resolve_capsule_collision, resolve_sphere_collision,
-    sphere_overlaps_voxels, mining_input_system, placement_input_system,
-    mining_overlay_stage, mining_overlay_transform, update_mining_overlay}`
+    sphere_overlaps_voxels}`
+  - `voxel_framework::interaction::{mining_input_system,
+    placement_input_system, mining_overlay_stage, mining_overlay_transform,
+    update_mining_overlay}` (the `interaction` module is new in #180)
   - `voxel_framework::render::chunk_aabb`
   - `voxel_framework::particles::{ambient_particle_size, ambient_particle_state}`
   - `voxel_framework::skybox::{generate_sky_layer, generate_sky_layout,
@@ -231,6 +233,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   subscriber no longer sees them. `tracing` becomes a regular dependency
   (it already was one of Bevy's) and the `tracing` feature only turns on the
   profiling spans (#182).
+- **Breaking:** plugin dependencies point one way (#180).
+  - The pause is the new Engine state `pause::PauseState { Playing, Paused }`,
+    registered by the new `PausePlugin`, which also runs
+    `GameplayInputSystems` only while `Playing` and releases the mouse
+    buttons on resume. The player, the camera response, the crosshair and
+    the input adapters read it, so a game with its own pause screen sets it
+    directly. `PauseMenuPlugin` adds `PausePlugin` and keeps its screens in
+    the sub-state `PauseMenuState { Main, Settings }`, which exists only
+    while paused. Migration: `PauseMenuState::Playing` / `Paused` →
+    `PauseState::Playing` / `Paused`; the menu's first screen is
+    `PauseMenuState::Main`.
+  - `SaveSettingsRequest` moves from `ui` to `settings`.
+  - The time of day is the new Engine resource `world::WorldClock`
+    (`time_of_day`, `day_length_secs`), advanced by `WorldClockPlugin` in
+    `WorldClockSystems`. Mob spawn windows read it and no longer need a
+    lighting plugin. `DayCyclePlugin`, `DayCycleConfig` and `SunLight` move
+    from `world` to `lighting`; `DayCyclePlugin` adds `WorldClockPlugin` and
+    follows the clock. Migration: `DayCycleConfig::{time_of_day,
+    day_length_secs}` → `WorldClock::{time_of_day, day_length_secs}`.
+  - Mining, placement and the mining overlay move from `world` to the new
+    `interaction` module (`interaction::{mining, placement,
+    mining_overlay}`); `world` no longer re-exports them. The prelude exports
+    the same names.
+  - `UiPlugin`, and so `VoxelPlugin`, no longer adds
+    `PickupNotificationPlugin::<DefaultItem>`: add
+    `PickupNotificationPlugin::<I>::new()` for your item type.
+  - New `tests/module_cycles.rs` fails on a new dependency cycle between
+    top-level modules.
 - **Breaking:** the player's health is a stat and effects belong to the
   game. `PlayerHealth` is removed: the health is the stat
   `PlayerConfig::health_stat` (default `"health"`) in the `StatSet` that every

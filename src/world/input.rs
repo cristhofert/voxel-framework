@@ -4,16 +4,17 @@ use bevy::prelude::*;
 
 /// `Update` system set of the systems that turn player input into gameplay.
 ///
-/// [`MiningInputPlugin`](crate::world::MiningInputPlugin),
-/// [`PlacementInputPlugin`](crate::world::PlacementInputPlugin) and
+/// [`MiningInputPlugin`](crate::interaction::MiningInputPlugin),
+/// [`PlacementInputPlugin`](crate::interaction::PlacementInputPlugin) and
 /// [`HotbarPlugin`](crate::items::HotbarPlugin) put their systems here. A game
 /// can add its own gameplay input systems to it as well.
 ///
 /// The set runs every frame unless a run condition is configured on it.
-/// [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin) configures one: the set runs
-/// only while [`PauseMenuState`](crate::ui::PauseMenuState) is `Playing`, so
+/// [`PausePlugin`](crate::pause::PausePlugin) (added by
+/// [`PauseMenuPlugin`](crate::ui::PauseMenuPlugin)) configures one: the set
+/// runs only while [`PauseState`](crate::pause::PauseState) is `Playing`, so
 /// clicks, the wheel and number keys used in a menu do not mine, place or
-/// change the hotbar. A game with its own pause screen can do the same:
+/// change the hotbar. A game can add conditions of its own:
 ///
 /// ```rust
 /// use bevy::prelude::*;

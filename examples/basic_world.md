@@ -80,8 +80,8 @@
   (4) PersistencePlugin::<DefaultVoxel> — saves modified chunks to disk and restores them. Terrain you never edit is not saved.
   The chunks go to the chunks/ folder of the world chosen by (7).
 
-  (5) PauseMenuPlugin — the pause menu (Escape). It registers the PauseMenuState that drives
-  gameplay_active on the player. Together with PlayerPlugin, Escape opens the menu, a click in the
+  (5) PauseMenuPlugin — the pause menu (Escape). It adds PausePlugin, whose PauseState pauses
+  the player and the gameplay input. Together with PlayerPlugin, Escape opens the menu, a click in the
   focused window captures the cursor, and losing focus releases it.
 
   (6) PlayerPlugin::<DefaultVoxel> — the full player: camera, movement, collision, cursor capture,

@@ -24,14 +24,10 @@
 //!
 //! # Choosing between [`UiPlugin`] and individual plugins
 //!
-#![cfg_attr(
-    feature = "items",
-    doc = "Use [`UiPlugin`] when your game uses [`DefaultItem`] and wants all four HUD elements with zero configuration:"
-)]
-#![cfg_attr(
-    not(feature = "items"),
-    doc = "Use [`UiPlugin`] with the default `items` feature when your game uses `DefaultItem` and wants all four HUD elements with zero configuration:"
-)]
+//! Use [`UiPlugin`] for the crosshair, the loading screen and, with the
+//! `items` feature, the hotbar, with zero configuration. It adds no plugin
+//! that is generic over an item type: add
+//! `PickupNotificationPlugin::<YourItem>` yourself for pickup notifications.
 //!
 //! ```rust,no_run
 //! use bevy::prelude::*;
@@ -40,8 +36,7 @@
 //! App::new().add_plugins(UiPlugin);
 //! ```
 //!
-//! Use individual plugins when you need a custom item type for pickup
-//! notifications, want to omit specific HUD elements, or need to insert
+//! Use individual plugins when you want to omit specific HUD elements, or need to insert
 //! configuration resources before the plugin initializes them:
 //!
 //! ```rust,no_run
@@ -1167,9 +1162,8 @@ fn tick_notifications(
 /// The text uses [`UiFonts::text`]. A change to [`UiFonts`] also reaches the
 /// notifications that are already on screen.
 ///
-/// The plugin is **generic over the item type** `I: ItemType`. Use [`UiPlugin`]
-/// for the built-in [`DefaultItem`], or add this plugin manually with a custom
-/// item type:
+/// The plugin is **generic over the item type** `I: ItemType`, and no bundle
+/// adds it: add it for the item type of your game:
 ///
 /// ```rust,no_run
 /// use bevy::prelude::*;
@@ -1234,7 +1228,7 @@ impl<I: ItemType> Plugin for PickupNotificationPlugin<I> {
 mod pause_menu;
 pub use pause_menu::{
     ButtonColors, ButtonOutline, PauseMenuButtonOutlines, PauseMenuConfig, PauseMenuPlugin,
-    PauseMenuState, PauseMenuTheme, SaveSettingsRequest,
+    PauseMenuState, PauseMenuTheme,
 };
 
 // ─── Debug Overlay ────────────────────────────────────────────────────────────
@@ -1369,35 +1363,16 @@ impl Plugin for DebugOverlayPlugin {
 
 // ─── UiPlugin (umbrella) ──────────────────────────────────────────────────────
 
-#[cfg(feature = "items")]
-use crate::items::inventory::DefaultItem;
-
-#[cfg_attr(
-    feature = "items",
-    doc = "Umbrella plugin that adds all four HUD sub-plugins with [`DefaultItem`]."
-)]
-#[cfg_attr(
-    not(feature = "items"),
-    doc = "Umbrella plugin for the built-in HUD sub-plugins; item-specific overlays require the `items` feature."
-)]
+/// Umbrella plugin for the built-in HUD sub-plugins.
 ///
-#[cfg_attr(
-    feature = "items",
-    doc = "Equivalent to adding [`CrosshairPlugin`], [`LoadingScreenPlugin`], [`HotbarUiPlugin`], and [`PickupNotificationPlugin::<DefaultItem>`] in one call. Configuration resources for each sub-plugin can still be inserted individually before `UiPlugin` is added to override their defaults."
-)]
-#[cfg_attr(
-    not(feature = "items"),
-    doc = "Without the `items` feature, this adds [`CrosshairPlugin`] and [`LoadingScreenPlugin`]. Configuration resources for each sub-plugin can still be inserted individually before `UiPlugin` is added to override their defaults."
-)]
+/// Adds [`CrosshairPlugin`] and [`LoadingScreenPlugin`] and, with the `items`
+/// feature, `HotbarUiPlugin`. Configuration resources for each sub-plugin can
+/// still be inserted individually before `UiPlugin` is added to override their
+/// defaults.
 ///
-#[cfg_attr(
-    feature = "items",
-    doc = "To use a custom item type for pickup notifications, skip `UiPlugin` and add [`PickupNotificationPlugin::<YourItem>::new()`] alongside the other plugins individually."
-)]
-#[cfg_attr(
-    not(feature = "items"),
-    doc = "Enable the `items` feature before configuring item-specific pickup notifications or hotbar UI."
-)]
+/// It adds no plugin that is generic over an item type: for pickup
+/// notifications, add `PickupNotificationPlugin::<YourItem>::new()` (feature
+/// `items`) next to it.
 ///
 /// # Example
 ///
@@ -1417,8 +1392,6 @@ impl Plugin for UiPlugin {
         app.add_plugins(LoadingScreenPlugin);
         #[cfg(feature = "items")]
         app.add_plugins(HotbarUiPlugin);
-        #[cfg(feature = "items")]
-        app.add_plugins(PickupNotificationPlugin::<DefaultItem>::new());
     }
 }
 
@@ -1828,6 +1801,17 @@ mod loading_screen_tests {
 mod pickup_notification_tests {
     use super::*;
     use crate::items::inventory::DefaultItem;
+
+    #[test]
+    fn ui_plugin_adds_no_item_typed_plugin() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin, UiPlugin));
+        assert!(!app.is_plugin_added::<PickupNotificationPlugin<DefaultItem>>());
+        assert!(
+            !app.world()
+                .contains_resource::<bevy::ecs::message::Messages<ShowPickupNotification<DefaultItem>>>()
+        );
+    }
 
     const BACKGROUND: [f32; 4] = [0.0, 0.0, 0.0, 0.6];
     const ACCENT: [f32; 4] = [1.0, 0.8, 0.2, 1.0];

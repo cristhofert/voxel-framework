@@ -48,8 +48,8 @@ fn is_drawn<V: VoxelType>(voxel: V) -> bool {
 /// skipped. A chunk whose record changes becomes dirty and is saved like any
 /// edited chunk.
 ///
-/// [`set_voxel_at`](super::set_voxel_at), [`tick_mining`](super::tick_mining),
-/// the mining input adapter and [`try_place_voxel`](super::try_place_voxel)
+/// [`set_voxel_at`](super::set_voxel_at), [`tick_mining`](crate::interaction::tick_mining),
+/// the mining input adapter and [`try_place_voxel`](crate::interaction::try_place_voxel)
 /// call this. A game that edits chunks with [`Chunk::set`] directly calls it
 /// itself, or leaves the record alone on purpose.
 pub fn record_voxel_edit<V: VoxelType>(

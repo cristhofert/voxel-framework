@@ -150,8 +150,8 @@ fn keyboard_input_reaches_the_pause_menu() {
     game(&mut app, dir.path(), Arc::new(AtomicUsize::new(0)));
     app.update();
     assert_eq!(
-        *app.world().resource::<State<PauseMenuState>>().get(),
-        PauseMenuState::Playing
+        *app.world().resource::<State<PauseState>>().get(),
+        PauseState::Playing
     );
 
     app.world_mut()
@@ -162,8 +162,8 @@ fn keyboard_input_reaches_the_pause_menu() {
     app.update();
 
     assert_eq!(
-        *app.world().resource::<State<PauseMenuState>>().get(),
-        PauseMenuState::Paused
+        *app.world().resource::<State<PauseState>>().get(),
+        PauseState::Paused
     );
 }
 

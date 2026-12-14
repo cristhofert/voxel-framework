@@ -19,7 +19,7 @@ use crate::noise::hash3;
 use crate::player::Player;
 use crate::voxel::VoxelType;
 use crate::world::ChunkManager;
-use crate::world::daycycle::DayCycleConfig;
+use crate::world::WorldClock;
 use crate::world::voxel_ops::get_voxel_at;
 
 /// `time_of_day` at which [`TimeWindow::Day`] starts (dawn).
@@ -42,8 +42,8 @@ const MIN_GROUND_RING_WIDTH: f32 = 1.5;
 
 /// Part of the day in which a [`SpawnRule`] applies.
 ///
-/// Times use [`DayCycleConfig::time_of_day`]: `0.0` midnight, `0.5` noon.
-/// Without a [`DayCycleConfig`] resource only [`TimeWindow::Any`] applies.
+/// Times use [`WorldClock::time_of_day`]: `0.0` midnight, `0.5` noon.
+/// Without a [`WorldClock`] resource only [`TimeWindow::Any`] applies.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum TimeWindow {
     /// Always applies, with or without a day cycle.
@@ -566,7 +566,7 @@ fn mob_spawner_system<V: VoxelType>(
     rules: Res<MobSpawnRules>,
     registry: Res<MobRegistry>,
     mut state: ResMut<MobSpawnerState>,
-    day_cycle: Option<Res<DayCycleConfig>>,
+    clock: Option<Res<WorldClock>>,
     players: Query<(Entity, &Transform), With<Player>>,
     mobs: Query<(&MobKind, &Transform)>,
     manager: Res<ChunkManager>,
@@ -587,7 +587,7 @@ fn mob_spawner_system<V: VoxelType>(
     state.elapsed %= interval;
     state.evaluations = state.evaluations.wrapping_add(1);
 
-    let time_of_day = day_cycle.map(|day| day.time_of_day);
+    let time_of_day = clock.map(|clock| clock.time_of_day);
     let solid = |voxel: IVec3| {
         get_voxel_at::<V>(voxel.as_vec3() + Vec3::splat(0.5), &manager, &chunks)
             .map(|v| v.is_solid())
@@ -656,13 +656,13 @@ fn mob_spawner_system<V: VoxelType>(
 }
 
 fn mob_window_despawn_system(
-    day_cycle: Option<Res<DayCycleConfig>>,
+    clock: Option<Res<WorldClock>>,
     mobs: Query<(Entity, &DespawnOutsideWindow)>,
     mut commands: Commands,
 ) {
     // Without a readable clock nothing can be "outside" its window.
-    let Some(time_of_day) = day_cycle
-        .map(|day| day.time_of_day)
+    let Some(time_of_day) = clock
+        .map(|clock| clock.time_of_day)
         .filter(|time| time.is_finite())
     else {
         return;
@@ -685,9 +685,10 @@ fn mob_window_despawn_system(
 /// - It relies on [`ChunkManager`] and `Time` (the core voxel plugins and
 ///   Bevy's time plugin). Without `Assets<Mesh>` and
 ///   `Assets<StandardMaterial>` (headless apps) the spawner stays idle.
-/// - `Day`, `Night` and `Range` rules read [`DayCycleConfig`]; without
-///   [`DayCyclePlugin`](crate::world::DayCyclePlugin) only
-///   [`TimeWindow::Any`] rules ever apply.
+/// - `Day`, `Night` and `Range` rules read [`WorldClock`]; without it (add
+///   [`WorldClockPlugin`](crate::world::WorldClockPlugin), or a plugin that
+///   adds it such as `DayCyclePlugin`) only [`TimeWindow::Any`] rules ever
+///   apply. No lighting plugin is needed.
 /// - Every [`Player`] gets its own spawns, and mobs despawn by distance to
 ///   the nearest player. Mob AI still assumes a single player.
 ///
@@ -698,7 +699,7 @@ fn mob_window_despawn_system(
 ///     MobConfig, MobPlugin, MobRegistry, MobSpawnRules, MobSpawnerPlugin, SpawnRule, TimeWindow,
 /// };
 /// use voxel_framework::voxel::DefaultTerrainVoxel;
-/// use voxel_framework::world::DayCyclePlugin;
+/// use voxel_framework::world::WorldClockPlugin;
 ///
 /// let mut registry = MobRegistry::default();
 /// registry.register("slime", MobConfig::default());
@@ -719,7 +720,7 @@ fn mob_window_despawn_system(
 /// App::new()
 ///     .add_plugins(DefaultPlugins)
 ///     .add_plugins(VoxelPlugin::<DefaultTerrainVoxel>::new())
-///     .add_plugins(DayCyclePlugin)
+///     .add_plugins(WorldClockPlugin)
 ///     .add_plugins(MobPlugin::<DefaultTerrainVoxel>::new())
 ///     .add_plugins(MobSpawnerPlugin::<DefaultTerrainVoxel>::new())
 ///     .insert_resource(registry)
@@ -1210,7 +1211,7 @@ mod tests {
     }
 
     fn set_time(world: &mut World, time_of_day: f32) {
-        world.insert_resource(DayCycleConfig {
+        world.insert_resource(WorldClock {
             time_of_day,
             ..Default::default()
         });

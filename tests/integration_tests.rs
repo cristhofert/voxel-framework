@@ -18,6 +18,9 @@ use voxel_framework::chunk::persistence::{chunk_filename, save_chunk};
 use voxel_framework::chunk::{CHUNK_SIZE, Chunk};
 use voxel_framework::generator::asteroid::{AsteroidConfig, AsteroidGenerator};
 use voxel_framework::generator::{ChunkGenerator, GeneratorPlugin};
+use voxel_framework::interaction::{
+    MiningConfig, MiningPlugin, MiningProgress, MiningState, VoxelBroken, tick_mining,
+};
 use voxel_framework::mesh::lod::{compute_lod, lod_to_step};
 use voxel_framework::mesh::{
     ChunkNeighbors, generate_chunk_mesh, generate_chunk_mesh_with_neighbors,
@@ -25,8 +28,7 @@ use voxel_framework::mesh::{
 use voxel_framework::noise::fbm;
 use voxel_framework::voxel::{DefaultVoxel, VoxelType};
 use voxel_framework::world::{
-    ChunkLoadRequest, ChunkManager, ChunkModified, MiningConfig, MiningPlugin, MiningProgress,
-    MiningState, ViewerPosition, VoxelBroken, WorldPlugin, WorldStorage, tick_mining,
+    ChunkLoadRequest, ChunkManager, ChunkModified, ViewerPosition, WorldPlugin, WorldStorage,
 };
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
