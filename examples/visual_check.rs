@@ -24,6 +24,17 @@
 //!   --static-sky            `SkyboxMode::Static` with three layers
 //!   --font-display <file>   `UiFonts::display` read from a font file
 //!   --font-text <file>      `UiFonts::text` read from a font file
+//!   --hud-panels            `VoxelHudPlugin` with a text panel and a bar on
+//!                           the left edge and a text panel on the right edge
+//!   --visor                 `HudMode::Visor`, with the parameters below
+//!                           (each defaults to `VisorHudConfig::default()`);
+//!                           `V` switches between flat and visor at runtime
+//!   --visor-tilt <deg>      `hotbar_tilt_deg`
+//!   --visor-curve <slots>   `hotbar_curve`
+//!   --visor-gap <slots>     `slot_gap`
+//!   --visor-side <deg>      `side_tilt_deg`
+//!   --visor-perspective <w> `perspective`
+//!   --visor-backdrop <a>    `panel_backdrop_alpha`
 //!
 //! Built with `--features automation`, `--automation <script.json>` runs the
 //! steps in the file and exits, and `--automation-remote <port>` serves the
@@ -243,6 +254,34 @@ fn main() -> AppExit {
         };
         let ui_fonts = UiFonts::new(load(display), load(text));
         app.insert_resource(ui_fonts);
+    }
+
+    if has_flag("--hud-panels") {
+        app.add_plugins(VoxelHudPlugin)
+            .add_systems(Startup, register_hud_panels);
+    }
+
+    if has_flag("--visor") {
+        let number = |flag: &str| {
+            flag_value(flag).map(|value| {
+                value.parse::<f32>().unwrap_or_else(|_| {
+                    eprintln!("{flag} needs a number, got '{value}'");
+                    std::process::exit(2);
+                })
+            })
+        };
+        let default = VisorHudConfig::default();
+        let visor = HudMode::Visor(VisorHudConfig {
+            hotbar_tilt_deg: number("--visor-tilt").unwrap_or(default.hotbar_tilt_deg),
+            hotbar_curve: number("--visor-curve").unwrap_or(default.hotbar_curve),
+            slot_gap: number("--visor-gap").or(default.slot_gap),
+            side_tilt_deg: number("--visor-side").unwrap_or(default.side_tilt_deg),
+            perspective: number("--visor-perspective").unwrap_or(default.perspective),
+            panel_backdrop_alpha: number("--visor-backdrop").or(default.panel_backdrop_alpha),
+        });
+        app.insert_resource(visor)
+            .insert_resource(ConfiguredVisor(visor))
+            .add_systems(Update, toggle_visor_on_key);
     }
 
     #[cfg(feature = "automation")]
@@ -476,4 +515,72 @@ fn place_light_on_key(
             ..default()
         },
     );
+}
+
+/// Neutral HUD panels on both edges, so the side zones of the visor have
+/// something to turn.
+fn register_hud_panels(mut registry: ResMut<HudRegistry>, mut values: ResMut<HudValueSet>) {
+    let left = HudPlacement::new(HudAnchor::CenterLeft);
+    let right = HudPlacement::new(HudAnchor::CenterRight);
+    for definition in [
+        HudElementDefinition::new(
+            "left.title",
+            HudPresentation::Text(HudText::new("left.title")),
+        )
+        .placement(left)
+        .order(0),
+        HudElementDefinition::new("left.bar", HudPresentation::Bar(HudBar::new("left.bar")))
+            .placement(left)
+            .order(1),
+        HudElementDefinition::new(
+            "left.line",
+            HudPresentation::Text(HudText::new("left.line")),
+        )
+        .placement(left)
+        .order(2),
+        HudElementDefinition::new(
+            "right.title",
+            HudPresentation::Text(HudText::new("right.title")),
+        )
+        .placement(right)
+        .order(0),
+        HudElementDefinition::new(
+            "right.line",
+            HudPresentation::Text(HudText::new("right.line")),
+        )
+        .placement(right)
+        .order(1),
+    ] {
+        registry.register(definition).expect("unique HUD ids");
+    }
+    for (id, value) in [
+        ("left.title", HudValue::from("Left panel")),
+        ("left.line", HudValue::from("Second line of text")),
+        ("right.title", HudValue::from("Right panel")),
+        ("right.line", HudValue::from("Another line")),
+    ] {
+        values.insert_or_replace(id, value);
+    }
+    values.insert_or_replace(
+        "left.bar",
+        HudScalar::new(0.7, 0.0, 1.0).expect("valid scalar"),
+    );
+}
+
+/// The visor configuration given on the command line, for `V`.
+#[derive(Resource, Clone, Copy)]
+struct ConfiguredVisor(HudMode);
+
+fn toggle_visor_on_key(
+    keys: Res<ButtonInput<KeyCode>>,
+    configured: Res<ConfiguredVisor>,
+    mut mode: ResMut<HudMode>,
+) {
+    if keys.just_pressed(KeyCode::KeyV) {
+        *mode = if *mode == HudMode::Flat {
+            configured.0
+        } else {
+            HudMode::Flat
+        };
+    }
 }

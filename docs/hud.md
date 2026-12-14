@@ -240,6 +240,17 @@ player discovery, gameplay thresholds or notifications, rules, interactions, ver
 layout language, animation system, or JSON/YAML configuration. Those choices
 belong to the consuming game.
 
+## Visor mode
+
+`HudMode::Visor(VisorHudConfig { .. })` draws the HUD in perspective. Elements
+on the left anchors (`TopLeft`, `CenterLeft`, `BottomLeft`) turn with the left
+zone, those on the right anchors with the right zone, and the centre anchors
+stay flat. `panel_backdrop_alpha`, when set, replaces the alpha of each side
+element's background while the mode is on; the element gets its own colour
+back afterwards. The retained HUD needs no change for it: definitions, values
+and snapshots are the same in both modes. See the README section "Visor HUD
+Mode" for every parameter.
+
 ## Headless example
 
 The bundled example registers and updates all four presentation kinds across

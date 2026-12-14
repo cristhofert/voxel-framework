@@ -1056,6 +1056,35 @@ struct UiElement {
     rect: [f32; 4],
 }
 
+/// Left, top, width and height in logical pixels of the axis-aligned box
+/// around a node of physical `size` drawn with `transform`. A rotated, scaled
+/// or sheared node (the visor HUD, a pulse) is reported as drawn.
+fn drawn_rect(size: Vec2, transform: bevy::math::Affine2, scale: f32) -> [f32; 4] {
+    if transform.matrix2 == bevy::math::Mat2::IDENTITY {
+        let size = size * scale;
+        let center = transform.translation * scale;
+        return [
+            center.x - size.x * 0.5,
+            center.y - size.y * 0.5,
+            size.x,
+            size.y,
+        ];
+    }
+    let half = size * 0.5;
+    let corners = [
+        Vec2::new(-half.x, -half.y),
+        Vec2::new(half.x, -half.y),
+        Vec2::new(half.x, half.y),
+        Vec2::new(-half.x, half.y),
+    ]
+    .map(|corner| transform.transform_point2(corner) * scale);
+    let min = corners.iter().fold(Vec2::INFINITY, |min, c| min.min(*c));
+    let max = corners
+        .iter()
+        .fold(Vec2::NEG_INFINITY, |max, c| max.max(*c));
+    [min.x, min.y, max.x - min.x, max.y - min.y]
+}
+
 /// Buttons, text and tagged nodes currently in the UI tree.
 fn collect_ui(world: &mut World) -> Vec<UiElement> {
     let mut nodes = world.query_filtered::<(
@@ -1076,15 +1105,7 @@ fn collect_ui(world: &mut World) -> Vec<UiElement> {
             |(entity, id, text, is_button, interactive, computed, transform, visibility)| {
                 let rect = match (computed, transform) {
                     (Some(computed), Some(transform)) => {
-                        let scale = computed.inverse_scale_factor;
-                        let size = computed.size * scale;
-                        let center = transform.translation * scale;
-                        [
-                            center.x - size.x * 0.5,
-                            center.y - size.y * 0.5,
-                            size.x,
-                            size.y,
-                        ]
+                        drawn_rect(computed.size, **transform, computed.inverse_scale_factor)
                     }
                     _ => [0.0; 4],
                 };
@@ -1224,6 +1245,28 @@ mod tests {
     use super::*;
     use bevy::ecs::message::Messages;
     use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn ui_list_reports_the_box_of_a_node_as_drawn() {
+        use bevy::math::{Affine2, Mat2};
+        let size = Vec2::new(40.0, 20.0);
+        // Untransformed: the plain rect, in logical pixels.
+        let flat = Affine2::from_translation(Vec2::new(100.0, 60.0));
+        assert_eq!(drawn_rect(size, flat, 0.5), [40.0, 25.0, 20.0, 10.0]);
+        // A quarter turn swaps width and height around the same centre.
+        let turned = Affine2::from_mat2_translation(
+            Mat2::from_angle(std::f32::consts::FRAC_PI_2),
+            Vec2::new(100.0, 60.0),
+        );
+        let [x, y, w, h] = drawn_rect(size, turned, 1.0);
+        for (got, want) in [(x, 90.0), (y, 40.0), (w, 20.0), (h, 40.0)] {
+            assert!((got - want).abs() < 1e-3, "{got} != {want}");
+        }
+        // Half size.
+        let shrunk =
+            Affine2::from_mat2_translation(Mat2::from_diagonal(Vec2::splat(0.5)), Vec2::ZERO);
+        assert_eq!(drawn_rect(size, shrunk, 1.0), [-10.0, -5.0, 20.0, 10.0]);
+    }
 
     fn output_dir() -> tempfile::TempDir {
         tempfile::tempdir().expect("temp dir")

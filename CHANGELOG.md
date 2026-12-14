@@ -90,6 +90,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `AutomationStep` exhaustively: it has two new variants, and the new
   `MouseButtonName` names the buttons (#188).
 
+- Visor HUD mode: the `HudMode` resource (`Flat` by default, or
+  `Visor(VisorHudConfig)`) draws the hotbar with its held-item label and the
+  left and right HUD panels in perspective, as if projected on a helmet
+  visor. `VisorHudConfig` has `hotbar_tilt_deg` (−30 to 60), `hotbar_curve`
+  (−1 to 1 slot sizes), `slot_gap` (slot sizes), `side_tilt_deg` (0 to 45,
+  right mirrors left), `perspective` (0.5 to 3 viewport widths) and
+  `panel_backdrop_alpha`; its default looks exactly like the flat mode, and a
+  game that sets nothing renders as before. It is read every frame, it is
+  `serde` data, and pointer hit-testing follows the drawing. `VisorHudZone`
+  puts a game's own panel in a zone, and `register_visor_setting` with
+  `VisorHudParam` exposes a parameter as a player setting. The automation
+  `ui_list` rect of a rotated, scaled or sheared node is now the box around
+  it as drawn. `visual_check` has `--hud-panels` and `--visor*` flags (#194).
+
 ### Changed
 
 - **Breaking (visible):** every `[f32; 4]` color of the UI configuration is

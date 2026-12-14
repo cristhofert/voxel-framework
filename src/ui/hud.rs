@@ -1380,6 +1380,7 @@ impl Plugin for VoxelHudPlugin {
     fn build(&self, app: &mut App) {
         crate::ui::text_shadow::register_ui_text_shadow(app);
         crate::ui::fonts::register_font_file_weight(app);
+        crate::ui::visor::register_visor(app);
         app.init_resource::<HudRegistry>()
             .init_resource::<HudValueSet>()
             .init_resource::<HudTheme>()
@@ -1739,9 +1740,12 @@ fn reconcile_hud_entities(
             .first()
             .map(|(entity, _, _)| *entity)
             .unwrap_or_else(|| {
-                commands
-                    .spawn((HudAnchorRoot(key), anchor_node(key), ChildOf(canvas)))
-                    .id()
+                let mut anchor =
+                    commands.spawn((HudAnchorRoot(key), anchor_node(key), ChildOf(canvas)));
+                if let Some(zone) = crate::ui::visor::side_zone(key.anchor) {
+                    anchor.insert(zone);
+                }
+                anchor.id()
             });
         anchor_children.insert(
             key,
@@ -3997,6 +4001,39 @@ mod tests {
             .collect();
         unchanged_anchors.sort_by_key(|(key, _)| *key);
         assert_eq!(unchanged_anchors, anchors);
+    }
+
+    #[test]
+    fn side_anchor_roots_are_visor_zones_and_centre_ones_are_not() {
+        use crate::ui::VisorHudZone;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, VoxelHudPlugin));
+        app.update();
+        let mut query = app
+            .world_mut()
+            .query::<(&HudAnchorRoot, Option<&VisorHudZone>)>();
+        let zones: Vec<_> = query
+            .iter(app.world())
+            .map(|(root, zone)| (root.0.anchor, zone.copied()))
+            .collect();
+        assert_eq!(zones.len(), 18);
+        for (anchor, zone) in zones {
+            let expected = match anchor {
+                HudAnchor::TopLeft | HudAnchor::CenterLeft | HudAnchor::BottomLeft => {
+                    Some(VisorHudZone::Left)
+                }
+                HudAnchor::TopRight | HudAnchor::CenterRight | HudAnchor::BottomRight => {
+                    Some(VisorHudZone::Right)
+                }
+                _ => None,
+            };
+            assert_eq!(zone, expected, "{anchor:?}");
+        }
+        assert_eq!(
+            *app.world().resource::<crate::ui::HudMode>(),
+            crate::ui::HudMode::Flat
+        );
     }
 
     #[test]
