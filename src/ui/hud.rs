@@ -578,6 +578,11 @@ impl Default for HudPlacement {
 
 /// Default visual values used by the retained HUD renderer.
 ///
+/// Colors are `[r, g, b, a]` in sRGB with straight alpha, read as
+/// `Color::srgba`, like every `[f32; 4]` color of the UI configuration: a
+/// palette color can be passed as it is to the HUD, the hotbar, the loading
+/// screen and the notifications.
+///
 /// The default font is not part of the theme: text uses
 /// [`UiFonts::text`](crate::ui::UiFonts::text) unless the element sets
 /// [`HudElementDefinition::font`].
@@ -585,11 +590,14 @@ impl Default for HudPlacement {
 pub struct HudTheme {
     /// Default text size in logical pixels.
     pub font_size: f32,
-    /// Default linear RGBA text color.
+    /// Default text color: sRGB RGBA with straight alpha, like every
+    /// `[f32; 4]` color of the UI configuration.
     pub text_color: [f32; 4],
-    /// Default linear RGBA background color.
+    /// Default background color: sRGB RGBA with straight alpha, like every
+    /// `[f32; 4]` color of the UI configuration.
     pub background_color: [f32; 4],
-    /// Default linear RGBA foreground color.
+    /// Default foreground color: sRGB RGBA with straight alpha, like every
+    /// `[f32; 4]` color of the UI configuration.
     pub foreground_color: [f32; 4],
     /// Default logical-pixel padding in left, right, top, bottom order.
     pub padding: [f32; 4],
@@ -611,7 +619,7 @@ impl Default for HudTheme {
             font_size: 18.0,
             text_color: [1.0, 1.0, 1.0, 1.0],
             background_color: [0.0, 0.0, 0.0, 0.65],
-            foreground_color: [0.2, 0.8, 1.0, 1.0],
+            foreground_color: [0.4845, 0.9063, 1.0, 1.0],
             padding: [8.0, 8.0, 6.0, 6.0],
             gap: 6.0,
             bar_size: [220.0, 18.0],
@@ -629,11 +637,11 @@ impl Default for HudTheme {
 pub struct HudStyleOverride {
     /// Optional text size override in logical pixels.
     pub font_size: Option<f32>,
-    /// Optional linear RGBA text-color override.
+    /// Optional text-color override, sRGB RGBA with straight alpha.
     pub text_color: Option<[f32; 4]>,
-    /// Optional linear RGBA background-color override.
+    /// Optional background-color override, sRGB RGBA with straight alpha.
     pub background_color: Option<[f32; 4]>,
-    /// Optional linear RGBA foreground-color override.
+    /// Optional foreground-color override, sRGB RGBA with straight alpha.
     pub foreground_color: Option<[f32; 4]>,
     /// Optional logical-pixel padding override in left, right, top, bottom order.
     pub padding: Option<[f32; 4]>,
@@ -2422,8 +2430,10 @@ fn root_background_color(element: &ResolvedHudElement) -> Color {
     }
 }
 
+/// Reads a HUD color as sRGB with straight alpha, like every `[f32; 4]` color
+/// of the UI configuration.
 fn color_from_array(color: [f32; 4]) -> Color {
-    Color::linear_rgba(color[0], color[1], color[2], color[3])
+    Color::srgba(color[0], color[1], color[2], color[3])
 }
 
 fn replace_if_changed<T: PartialEq>(current: &mut Mut<T>, next: T) {
@@ -5463,5 +5473,108 @@ mod conditional_style_tests {
                 .conditional_styles()
                 .is_empty()
         );
+    }
+}
+
+#[cfg(test)]
+mod color_tests {
+    use super::tests::{children_for, root_for, text_definition};
+    use super::*;
+
+    fn app_with(theme: HudTheme, definition: HudElementDefinition) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, VoxelHudPlugin));
+        app.insert_resource(theme);
+        app.world_mut()
+            .resource_mut::<HudRegistry>()
+            .register(definition)
+            .unwrap();
+        app.world_mut()
+            .resource_mut::<HudValueSet>()
+            .insert_or_replace("value", "ready");
+        app.update();
+        app.update();
+        app
+    }
+
+    fn text_color(app: &mut App, id: &str) -> Color {
+        let entity = children_for(app, id)
+            .into_iter()
+            .find_map(|(kind, entity)| (kind == HudChildKind::Text).then_some(entity))
+            .unwrap();
+        app.world().get::<TextColor>(entity).unwrap().0
+    }
+
+    #[test]
+    fn a_theme_color_is_drawn_as_srgb() {
+        let theme = HudTheme {
+            text_color: [0.5, 0.25, 0.75, 1.0],
+            ..HudTheme::default()
+        };
+        let mut app = app_with(theme, text_definition("status", "value"));
+        assert_eq!(
+            text_color(&mut app, "status"),
+            Color::srgba(0.5, 0.25, 0.75, 1.0)
+        );
+    }
+
+    #[test]
+    fn an_override_color_is_drawn_as_srgb() {
+        let definition = text_definition("status", "value").style(HudStyleOverride {
+            background_color: Some([0.1, 0.2, 0.3, 0.4]),
+            ..HudStyleOverride::default()
+        });
+        let mut app = app_with(HudTheme::default(), definition);
+        let root = root_for(&mut app, "status");
+        assert_eq!(
+            app.world().get::<BackgroundColor>(root).unwrap().0,
+            Color::srgba(0.1, 0.2, 0.3, 0.4)
+        );
+    }
+
+    #[cfg(feature = "items")]
+    #[test]
+    fn one_palette_color_is_the_same_in_the_hud_and_the_hotbar() {
+        let palette = [0.9, 0.4, 0.1, 0.8];
+        let theme = HudTheme {
+            text_color: palette,
+            ..HudTheme::default()
+        };
+        let mut app = app_with(theme, text_definition("status", "value"));
+        let hotbar = crate::ui::hotbar::HotbarUiConfig {
+            slot_color: palette,
+            ..Default::default()
+        };
+        assert_eq!(
+            text_color(&mut app, "status"),
+            crate::ui::hotbar::slot_color(&hotbar, false, 1.0)
+        );
+    }
+
+    #[test]
+    fn the_default_theme_keeps_the_look_of_the_linear_defaults() {
+        let previous = [
+            [1.0, 1.0, 1.0, 1.0],
+            [0.0, 0.0, 0.0, 0.65],
+            [0.2, 0.8, 1.0, 1.0],
+        ];
+        let theme = HudTheme::default();
+        let current = [
+            theme.text_color,
+            theme.background_color,
+            theme.foreground_color,
+        ];
+        for (old, new) in previous.into_iter().zip(current) {
+            let old = Color::linear_rgba(old[0], old[1], old[2], old[3]).to_srgba();
+            let new = color_from_array(new).to_srgba();
+            for (a, b) in [
+                (old.red, new.red),
+                (old.green, new.green),
+                (old.blue, new.blue),
+                (old.alpha, new.alpha),
+            ] {
+                assert!((a - b).abs() < 0.001, "{old:?} vs {new:?}");
+            }
+        }
     }
 }

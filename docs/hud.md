@@ -188,6 +188,16 @@ next `Render` pass without rebuilding the element tree. A font handle is an
 asset reference, not definition data: it is not serialized and does not appear
 in `HudElementSnapshot`. `HudTheme` and `HudStyleOverride` have no font field.
 
+## Colors
+
+`HudTheme` and `HudStyleOverride` colors are `[r, g, b, a]` in sRGB with
+straight alpha, read as `Color::srgba`. Every `[f32; 4]` color of the UI
+configuration uses the same space (loading screen, pickup notifications,
+hotbar, crosshair), and so do `VoxelType::color` and `ItemIconPalette`: a
+game passes its palette colors as they are. Before 0.15 the HUD read them as
+linear; to keep a color chosen for that reading, register
+`Color::linear_rgba(r, g, b, a).to_srgba().to_f32_array()` instead.
+
 ## Fallbacks and diagnostics
 
 Missing values, incompatible kinds, invalid scalars, excessive segment counts,

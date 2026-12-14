@@ -39,6 +39,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking (visible):** every `[f32; 4]` color of the UI configuration is
+  sRGB with straight alpha (#200). `HudTheme` and `HudStyleOverride` colors
+  were read as linear and are now read as `Color::srgba`, like
+  `LoadingScreenConfig`, `PickupNotificationConfig` (and the
+  `PickupNotificationLayout` colors), `HotbarUiConfig`, `HotbarSlotStyle`,
+  `CrosshairConfig` and `CrosshairStyle`, whose docs said "linear sRGB" in
+  places and now say sRGB; those are read as before. A game passes one
+  palette, the same arrays as `VoxelType::color`, to all of them. The
+  default `HudTheme::foreground_color` is now `[0.4845, 0.9063, 1.0, 1.0]`,
+  the sRGB value of the old default, so the default HUD looks the same.
+  HUD colors a game chose as linear are drawn lighter: drop the conversion
+  to linear, or register
+  `Color::linear_rgba(r, g, b, a).to_srgba().to_f32_array()` to keep a color
+  as it was. No field changes type.
+
 - **Breaking:** the player's health is a stat and effects belong to the
   game. `PlayerHealth` is removed: the health is the stat
   `PlayerConfig::health_stat` (default `"health"`) in the `StatSet` that every

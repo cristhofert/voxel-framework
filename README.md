@@ -694,6 +694,13 @@ The plugin coexists with `UiPlugin` and custom Bevy UI, so custom overlays can
 migrate element by element: keep game-owned queries, explicitly publish neutral
 view values, verify each retained replacement, then remove the old entity.
 
+Colors in `HudTheme` and `HudStyleOverride` are `[r, g, b, a]` in sRGB with
+straight alpha, like every `[f32; 4]` color of the UI configuration (loading
+screen, pickup notifications, hotbar, crosshair) and like
+`VoxelType::color`: one palette can be passed as it is everywhere. Themes
+that take a Bevy `Color` (pause menu, loading screen bar, text shadow) say
+their space in the type.
+
 There are no reserved ids, vertical presets, automatic stats/effects/content
 bridges, player discovery, gameplay thresholds, rules, or interactions. See the complete
 [HUD guide](docs/hud.md) and run the feature-independent headless example:
@@ -1250,7 +1257,7 @@ fn progress_system(mut progress_events: MessageReader<LoadingProgress>) {
 
 ### Built-in overlay
 
-`LoadingScreenPlugin` (part of `UiPlugin`) draws a full-screen overlay with a title and a progress bar until the world is ready. Insert its resources before `Startup` to restyle it: `LoadingScreenConfig` for the background, text color, title and whether the bar is shown, and `LoadingScreenTheme` for the colors of the bar. The font of the title is `UiFonts::display` (see [UI Fonts](#ui-fonts)):
+`LoadingScreenPlugin` (part of `UiPlugin`) draws a full-screen overlay with a title and a progress bar until the world is ready. Insert its resources before `Startup` to restyle it: `LoadingScreenConfig` for the background, text color (sRGB `[r, g, b, a]`), title and whether the bar is shown, and `LoadingScreenTheme` for the colors of the bar. The font of the title is `UiFonts::display` (see [UI Fonts](#ui-fonts)):
 
 ```rust
 use voxel_framework::prelude::{LoadingScreenConfig, LoadingScreenTheme};

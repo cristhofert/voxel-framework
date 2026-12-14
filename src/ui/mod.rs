@@ -141,11 +141,12 @@ pub use crosshair::{
 /// | `show_progress_bar`| `true`                                    |
 #[derive(Resource, Debug, Clone)]
 pub struct LoadingScreenConfig {
-    /// RGBA background color of the full-screen overlay in linear sRGB. The
+    /// RGBA background color of the full-screen overlay, in sRGB with straight
+    /// alpha like every `[f32; 4]` color of the UI configuration. The
     /// default near-black with high alpha (`0.95`) fully obscures the 3D scene
     /// while the world loads.
     pub background_color: [f32; 4],
-    /// RGBA color of the loading title text in linear sRGB.
+    /// RGBA color of the loading title text, in sRGB with straight alpha.
     pub text_color: [f32; 4],
     /// Text displayed in the center of the overlay. Updated dynamically with
     /// `"Loading… X/Y chunks"` as [`LoadingProgress`] messages arrive.
@@ -547,7 +548,8 @@ pub struct PickupNotificationConfig {
     /// being automatically despawned. Applied per-notification via a
     /// [`Timer`].
     pub duration_secs: f32,
-    /// RGBA color of the notification text in linear sRGB.
+    /// RGBA color of the notification text, in sRGB with straight alpha like
+    /// every `[f32; 4]` color of the UI configuration.
     pub text_color: [f32; 4],
     /// Maximum number of notifications displayed at the same time. When a new
     /// pickup would exceed this limit, the oldest visible notification is
