@@ -654,6 +654,7 @@ impl Plugin for PauseMenuPlugin {
 
         register_font_file_weight(app);
         app.init_resource::<PauseMenuConfig>();
+        app.init_resource::<crate::world::InputBindings>();
         app.init_resource::<PauseMenuTheme>();
         app.init_resource::<PauseMenuButtonOutlines>();
         if !app.is_plugin_added::<PausePlugin>() {
@@ -780,16 +781,18 @@ fn lock_cursor(windows: &mut PrimaryCursor) {
 
 // ─── Toggle pause ─────────────────────────────────────────────────────────────
 
-/// Transitions from `Playing` → `Paused` when Escape is pressed.
+/// Transitions from `Playing` → `Paused` when
+/// [`InputAction::Pause`](crate::world::InputAction::Pause) is pressed
+/// (Escape by default).
 ///
 /// Runs only in [`PauseState::Playing`]. Also fires a
 /// [`SfxEvent::PauseOpen`] sound request.
 fn toggle_pause(
-    keys: Res<ButtonInput<KeyCode>>,
+    input: crate::world::ActionInput,
     mut next: ResMut<NextState<PauseState>>,
     mut sfx: MessageWriter<SfxRequest>,
 ) {
-    if keys.just_pressed(KeyCode::Escape) {
+    if input.just_pressed(crate::world::InputAction::Pause) {
         next.set(PauseState::Paused);
         sfx.write(SfxRequest {
             event: SfxEvent::PauseOpen,
@@ -798,17 +801,18 @@ fn toggle_pause(
     }
 }
 
-/// Transitions from `Paused` → `Playing` when Escape is pressed.
+/// Transitions from `Paused` → `Playing` when
+/// [`InputAction::Pause`](crate::world::InputAction::Pause) is pressed.
 ///
 /// Runs only in [`PauseMenuState::Main`]. Re-locks the cursor via
 /// [`lock_cursor`] in the same frame and fires [`SfxEvent::PauseClose`].
 fn escape_to_resume(
-    keys: Res<ButtonInput<KeyCode>>,
+    input: crate::world::ActionInput,
     mut next: ResMut<NextState<PauseState>>,
     mut windows: PrimaryCursor,
     mut sfx: MessageWriter<SfxRequest>,
 ) {
-    if keys.just_pressed(KeyCode::Escape) {
+    if input.just_pressed(crate::world::InputAction::Pause) {
         next.set(PauseState::Playing);
         lock_cursor(&mut windows);
         sfx.write(SfxRequest {
@@ -1673,6 +1677,24 @@ mod tests {
             .get::<CursorOptions>(window)
             .expect("window should still exist")
             .grab_mode
+    }
+
+    #[test]
+    fn rebinding_pause_changes_what_opens_and_closes_the_menu() {
+        use crate::world::{InputAction, InputBindings};
+        let (mut app, _) = pause_cursor_app();
+        let mut bindings = InputBindings::default();
+        bindings.set(InputAction::Pause, [KeyCode::KeyP]);
+        app.insert_resource(bindings);
+
+        tap(&mut app, KeyCode::Escape);
+        assert_eq!(pause_state(&app), PauseState::Playing);
+        tap(&mut app, KeyCode::KeyP);
+        assert_eq!(pause_state(&app), PauseState::Paused);
+        tap(&mut app, KeyCode::Escape);
+        assert_eq!(pause_state(&app), PauseState::Paused);
+        tap(&mut app, KeyCode::KeyP);
+        assert_eq!(pause_state(&app), PauseState::Playing);
     }
 
     #[test]
@@ -3106,6 +3128,7 @@ mod gameplay_input_tests {
             .register(IVec3::ZERO, entity);
         app.world_mut().spawn((
             Camera3d::default(),
+            crate::world::InteractionCamera,
             GlobalTransform::from_translation(Vec3::new(8.5, 8.5, 9.0)),
         ));
         app.update();

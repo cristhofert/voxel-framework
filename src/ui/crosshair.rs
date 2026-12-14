@@ -668,18 +668,19 @@ fn voxel_target<V: VoxelType>(
 /// direction.
 ///
 /// The state is [`CrosshairTarget::Targeting`] when the first solid voxel
-/// within [`CrosshairReach::max_distance`] of the single [`Camera3d`] has a
+/// within [`CrosshairReach::max_distance`] of the
+/// [`InteractionCamera`](crate::world::InteractionCamera) has a
 /// mining level ([`BlockRegistry::mining_level_of`](crate::content::BlockRegistry::mining_level_of))
 /// that the current [`ToolStats::tool_level`] satisfies, and
 /// [`CrosshairTarget::Idle`] otherwise. A missing [`ToolStats`] resource
 /// counts as tool level `0`, and a missing block registry as an empty one.
-/// Without exactly one [`Camera3d`], or without a [`ChunkManager`], the state
+/// Without exactly one interaction camera, or without a [`ChunkManager`], the state
 /// is `Idle`. The resource is only marked as changed when the state changes.
 ///
 /// Added by [`CrosshairTargetPlugin`]. It needs the [`CrosshairReach`] and
 /// [`CrosshairTarget`] resources, which that plugin initializes.
 pub fn crosshair_target_system<V: VoxelType>(
-    camera_q: Query<&GlobalTransform, With<Camera3d>>,
+    mut camera: crate::world::InteractionRay,
     manager: Option<Res<ChunkManager>>,
     chunks: Query<&Chunk<V>>,
     tool_stats: Option<Res<ToolStats>>,
@@ -690,10 +691,10 @@ pub fn crosshair_target_system<V: VoxelType>(
     let tool_level = tool_stats.as_deref().map_or(0, |stats| stats.tool_level);
     let no_blocks = crate::content::BlockRegistry::default();
     let blocks = blocks.as_deref().unwrap_or(&no_blocks);
-    let next = match (camera_q.single(), manager.as_deref()) {
-        (Ok(camera), Some(manager)) => voxel_target(
-            camera.translation(),
-            camera.forward().as_vec3(),
+    let next = match (camera.ray(), manager.as_deref()) {
+        (Some((origin, direction)), Some(manager)) => voxel_target(
+            origin,
+            direction,
             reach.max_distance,
             tool_level,
             blocks,
@@ -1293,6 +1294,7 @@ mod tests {
             .register(IVec3::ZERO, entity);
         app.world_mut().spawn((
             Camera3d::default(),
+            crate::world::InteractionCamera,
             GlobalTransform::from_translation(Vec3::new(4.5, 4.5, 8.0)),
         ));
         app
@@ -1383,6 +1385,29 @@ mod tests {
 
         // Once when the resource is first seen and set; not on later frames.
         assert_eq!(app.world().resource::<Changes>().0, 1);
+    }
+
+    #[test]
+    fn target_follows_the_interaction_camera_only() {
+        let mut app = reach_app(ReachVoxel::Soft);
+        // A second 3D camera looking elsewhere does not change the target.
+        app.world_mut().spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(Vec3::new(20.0, 20.0, 8.0)),
+        ));
+        app.update();
+        assert_eq!(target(&app), CrosshairTarget::Targeting);
+
+        // Without the marker there is no interaction camera: idle.
+        let mut marked = app
+            .world_mut()
+            .query_filtered::<Entity, With<crate::world::InteractionCamera>>();
+        let camera = marked.single(app.world()).unwrap();
+        app.world_mut()
+            .entity_mut(camera)
+            .remove::<crate::world::InteractionCamera>();
+        app.update();
+        assert_eq!(target(&app), CrosshairTarget::Idle);
     }
 
     #[test]

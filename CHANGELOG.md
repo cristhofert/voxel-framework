@@ -261,6 +261,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `PickupNotificationPlugin::<I>::new()` for your item type.
   - New `tests/module_cycles.rs` fails on a new dependency cycle between
     top-level modules.
+- **Breaking:** input bindings and an explicit interaction camera (#181).
+  Every built-in system that reads a key or a mouse button (player movement,
+  look and cursor, hotbar, mining and placement adapters, pause menu,
+  crafting menu toggle, debug overlay) reads an `InputAction` through the new
+  `InputBindings` resource, whose defaults are the previous keys; a game
+  rebinds with `set` / `add` / `clear`, turns the wheel's hotbar selection
+  off with `scroll_wheel_selects_hotbar`, and reads actions in its own
+  systems with the `ActionInput` system parameter. Mining, placement and the
+  crosshair target raycast from the one entity with the new
+  `InteractionCamera` component instead of the only `Camera3d`, so a second
+  3D camera no longer disables them; `spawn_player` puts it on the player
+  camera. A game that spawns its own camera and uses `MiningInputPlugin`,
+  `PlacementInputPlugin` or `CrosshairTargetPlugin` (or their systems) must
+  add `InteractionCamera` to it; without it they do nothing and log one
+  warning. New `InteractionRay` system parameter. The automation camera
+  steps move the interaction camera when there is one.
 - **Breaking:** the player's health is a stat and effects belong to the
   game. `PlayerHealth` is removed: the health is the stat
   `PlayerConfig::health_stat` (default `"health"`) in the `StatSet` that every

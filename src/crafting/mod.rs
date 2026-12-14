@@ -282,16 +282,17 @@ fn spawn_crafting_menu(mut commands: Commands) {
     ));
 }
 
-fn toggle_crafting_menu(keys: Res<ButtonInput<KeyCode>>, mut state: ResMut<CraftingMenuState>) {
-    if keys.just_pressed(KeyCode::KeyC) {
+fn toggle_crafting_menu(input: crate::world::ActionInput, mut state: ResMut<CraftingMenuState>) {
+    use crate::world::InputAction;
+    if input.just_pressed(InputAction::ToggleCrafting) {
         state.visible = !state.visible;
         if state.visible {
             state.rebuild = true;
         }
     }
-    // ESC closes crafting menu if open (without consuming the event — pause menu
-    // handles its own ESC separately).
-    if keys.just_pressed(KeyCode::Escape) && state.visible {
+    // Pause (Escape) closes the crafting menu if open, without consuming the
+    // press: the pause menu handles its own.
+    if input.just_pressed(InputAction::Pause) && state.visible {
         state.visible = false;
     }
 }

@@ -115,7 +115,7 @@ script is loaded.
 | `scroll` | `y` (lines; positive turns the wheel away from the user) | Sends one `MouseWheel` message for the primary window |
 | `ui_activate` | `target` | Presses a UI element, as a click would |
 | `ui_list` | `name` (optional) | Lists UI elements; with `name`, saves `<name>.json` |
-| `camera_teleport` | `position: [x, y, z]` | Moves the camera to a world position |
+| `camera_teleport` | `position: [x, y, z]` | Moves the camera (the `InteractionCamera` if there is one, else the first `Camera3d`) to a world position |
 | `camera_look_at` | `target: [x, y, z]` | Turns the camera toward a world position |
 | `screenshot` | `name` | Saves `<name>.png` of the primary window |
 | `quit` | | Exits successfully |

@@ -943,11 +943,17 @@ fn condition_holds(world: &mut World, condition: &AutomationCondition) -> Result
     }
 }
 
-/// The entity whose transform moves the 3D camera: the camera, or the top of
-/// its hierarchy when it is a child of something else.
+/// The entity whose transform moves the 3D camera: the
+/// [`InteractionCamera`](crate::world::InteractionCamera) when there is one,
+/// otherwise the first [`Camera3d`]; or the top of its hierarchy when it is a
+/// child of something else.
 fn camera_root(world: &mut World) -> Result<Entity, String> {
+    let mut marked = world.query_filtered::<Entity, With<crate::world::InteractionCamera>>();
+    let first_marked = marked.iter(world).next();
     let mut cameras = world.query_filtered::<Entity, With<Camera3d>>();
-    let mut entity = cameras.iter(world).next().ok_or("there is no 3D camera")?;
+    let mut entity = first_marked
+        .or_else(|| cameras.iter(world).next())
+        .ok_or("there is no 3D camera")?;
     while let Some(parent) = world.get::<ChildOf>(entity) {
         entity = parent.parent();
     }
@@ -1889,6 +1895,32 @@ mod tests {
         app.update();
         let transform = *app.world().get::<Transform>(rig).unwrap();
         assert!(transform.forward().distance(Vec3::NEG_Z) < 1e-4);
+    }
+
+    #[test]
+    fn camera_commands_move_the_interaction_camera_first() {
+        let dir = output_dir();
+        let mut app = build(config(
+            &dir,
+            r#"[{"do": "camera_teleport", "position": [1.0, 2.0, 3.0]}]"#,
+        ));
+        app.init_resource::<ViewerPosition>();
+        let other = app
+            .world_mut()
+            .spawn((Camera3d::default(), Transform::default()))
+            .id();
+        let marked = app
+            .world_mut()
+            .spawn((
+                Camera3d::default(),
+                crate::world::InteractionCamera,
+                Transform::default(),
+            ))
+            .id();
+        app.update();
+        let at = |e| app.world().get::<Transform>(e).unwrap().translation;
+        assert_eq!(at(marked), Vec3::new(1.0, 2.0, 3.0));
+        assert_eq!(at(other), Vec3::ZERO);
     }
 
     #[test]

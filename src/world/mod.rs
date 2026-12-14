@@ -83,11 +83,13 @@
 //! applied directly to [`ChunkManager`]. If the file is absent or malformed,
 //! [`config::WorldConfig::default`] is used silently.
 
+pub mod bindings;
 pub mod clock;
 pub mod collision;
 pub mod config;
 pub mod exposed_faces;
 pub mod input;
+pub mod interaction_camera;
 pub mod loading;
 pub mod manifest;
 pub mod occlusion;
@@ -97,6 +99,7 @@ pub mod storage;
 pub mod systems;
 pub mod voxel_ops;
 
+pub use bindings::{ActionInput, InputAction, InputBinding, InputBindings};
 pub use clock::{WorldClock, WorldClockPlugin, WorldClockSystems};
 pub use collision::{
     capsule_overlaps_voxels, resolve_capsule_collision, resolve_sphere_collision,
@@ -105,6 +108,7 @@ pub use collision::{
 pub use config::{WorldConfig, WorldConfigPlugin};
 pub use exposed_faces::record_voxel_edit;
 pub use input::GameplayInputSystems;
+pub use interaction_camera::{InteractionCamera, InteractionRay};
 pub use loading::{LoadingPlugin, LoadingProgress, WorldLoadingState, WorldReady};
 pub use occlusion::{OcclusionPlugin, is_chunk_occluded};
 pub use persistence::{

@@ -111,6 +111,11 @@ pub use crate::interaction::{
     PlacementConfig, PlacementPlugin, PlacementState, VoxelPlaced, tick_placement, try_place_voxel,
 };
 
+// Input bindings and the interaction camera
+pub use crate::world::{
+    ActionInput, InputAction, InputBinding, InputBindings, InteractionCamera, InteractionRay,
+};
+
 // Loading API
 pub use crate::world::{LoadingPlugin, LoadingProgress, WorldLoadingState, WorldReady};
 

@@ -1283,7 +1283,7 @@ fn spawn_debug_overlay(mut commands: Commands) {
 }
 
 fn update_debug_overlay(
-    keys: Res<ButtonInput<KeyCode>>,
+    input: crate::world::ActionInput,
     mut state: ResMut<DebugOverlayState>,
     mut overlay_q: Query<&mut Visibility, With<DebugOverlay>>,
     mut line_q: Query<(&DebugLine, &mut Text)>,
@@ -1291,8 +1291,8 @@ fn update_debug_overlay(
     manager: Res<ChunkManager>,
     diagnostics: Res<DiagnosticsStore>,
 ) {
-    // Toggle visibility on F3 press.
-    if keys.just_pressed(KeyCode::F3) {
+    // Toggle visibility on ToggleDebugOverlay (F3 by default).
+    if input.just_pressed(crate::world::InputAction::ToggleDebugOverlay) {
         state.visible = !state.visible;
         if let Ok(mut vis) = overlay_q.single_mut() {
             *vis = if state.visible {
@@ -1355,6 +1355,7 @@ impl Plugin for DebugOverlayPlugin {
         app.add_plugins(FrameTimeDiagnosticsPlugin::default());
         app.init_resource::<DebugOverlayState>();
         app.add_systems(Startup, spawn_debug_overlay);
+        app.init_resource::<crate::world::InputBindings>();
         app.add_systems(Update, update_debug_overlay);
     }
 }
