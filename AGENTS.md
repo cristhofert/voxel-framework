@@ -35,7 +35,11 @@ Add it to your `Cargo.toml` (see the README Quick Start for git/tag forms) and:
 use voxel_framework::prelude::*;
 ```
 
-The prelude re-exports every public type you normally need.
+The prelude re-exports the game-facing API: plugins, the main resources,
+components, messages and traits, and the functions a game calls itself.
+Implementation helpers and low-level algorithms (noise, mesh generation,
+chunk files, collision primitives) are imported from their module, for
+example `voxel_framework::noise::fbm`.
 
 ## Core model (three abstractions)
 
@@ -339,5 +343,5 @@ does nothing:
 - **[docs/hud.md](./docs/hud.md)** and
   **[examples/hud.rs](./examples/hud.rs)** — retained HUD publication,
   scheduling, migration, fallbacks, inspection, and a neutral headless example.
-- **`src/prelude.rs`** — the full list of re-exported public types.
+- **`src/prelude.rs`** — the list of names the prelude re-exports.
 - **`src/lib.rs`** — crate-level rustdoc with the plugin architecture overview.

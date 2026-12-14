@@ -54,6 +54,7 @@ pub use tracing::{Level, instrument, span};
 ///     // expensive work
 /// }
 /// ```
+#[doc(hidden)]
 #[macro_export]
 macro_rules! profile_span {
     ($name:expr) => {
