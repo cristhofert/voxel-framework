@@ -101,7 +101,6 @@ tempfile = "=3.27.0"
 [[example]]
 name = "basic_world"
 path = "examples/basic_world.rs"
-# `crafting` for `WorldManifestPlugin` and `WorldConfig::from_world_dir`.
 required-features = ["items", "crafting"]
 
 [[example]]

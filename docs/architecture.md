@@ -52,7 +52,7 @@ flowchart TD
     WorldData --> Generator["GeneratorPlugin<V>"]
     WorldData --> MultiGenerator["MultiGeneratorPlugin<V>"]
     WorldData --> Persistence["PersistencePlugin<V>"]
-    WorldData --> Manifest["WorldManifestPlugin<V, I>"]
+    WorldData --> Manifest["WorldManifestPlugin"]
 
     Gameplay --> Mining["MiningPlugin"]
     Gameplay --> Placement["PlacementPlugin"]
@@ -102,7 +102,7 @@ run framework systems, but it will not generate new chunks.
 | Category | Plugins |
 |---|---|
 | Engine | `WorldPlugin`, `WorldConfigPlugin`, `RenderPlugin<V>`, `MeshPlugin<V>`, `OcclusionPlugin<V>`, `LoadingPlugin` |
-| World Data | `GeneratorPlugin<V>`, `MultiGeneratorPlugin<V>`, `PersistencePlugin<V>`, `WorldManifestPlugin<V, I>` |
+| World Data | `GeneratorPlugin<V>`, `MultiGeneratorPlugin<V>`, `PersistencePlugin<V>`, `WorldManifestPlugin` |
 | Gameplay | `MiningPlugin`, `PlacementPlugin`, `PlayerPlugin<V>`, `HotbarPlugin`, `DropsPlugin<V, I>`, `DeathDropsPlugin<I>`, `CraftingPlugin<I>`, `MobPlugin<V>`, `MobSpawnerPlugin<V>`, `VoxelContentPlugin<V>`, `ItemContentPlugin<I>`, `BlockDropContentPlugin<I>`, `VoxelStatsPlugin`, `VoxelEffectsPlugin` |
 | Default Implementation | `FragmentPlugin`, `MiningOverlayPlugin`, `SkyboxPlugin`, `SfxPlugin`, `DefaultAudioPlugin`, `UiPlugin`, `CrosshairPlugin`, `LoadingScreenPlugin`, `HotbarUiPlugin`, `HotbarContentPlugin<I>`, `PickupNotificationPlugin<I>`, `DropVisualPlugin<I>`, `PauseMenuPlugin`, `SettingsPlugin`, `VoxelHudPlugin`, `DebugOverlayPlugin`, `DayCyclePlugin`, `AmbientParticlesPlugin`, `SceneLightingPlugin`, `HeadlampPlugin`, `PlacedLightsPlugin` |
 | Convenience | `VoxelCorePlugin<V>`, `VoxelPlugin<V>`, `MiningInputPlugin<V, I>`, `PlacementInputPlugin<V, I>`, `CraftingUiPlugin<I>`, `CrosshairTargetPlugin<V>`, `AutomationPlugin` |

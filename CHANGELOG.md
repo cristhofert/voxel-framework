@@ -100,6 +100,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Color::linear_rgba(r, g, b, a).to_srgba().to_f32_array()` to keep a color
   as it was. No field changes type.
 
+- **Breaking:** `world.toml` has no `[lighting]` or `[skybox]` section any
+  more, and `world.json` is a read contract. `WorldConfig::lighting`,
+  `WorldConfig::skybox`, `LightingConfig`, `SkyboxConfigToml` and
+  `WorldConfig::build_skybox_config` are removed: nothing applied them.
+  `world.json` (schema version 2) now holds exactly `world_name`, `seed`,
+  `spawn_position`, `load_distance`, `unload_distance` and `asteroids`, and
+  `WorldConfig::from_world_dir` restores all of them; it used to reset the
+  asteroid settings to their defaults, so a reopened `basic_world` generated
+  different asteroids. The never-read palette, item, drop, recipe, audio,
+  player speed and lighting fields are dropped, with `VoxelPaletteEntry`,
+  `ItemEntry`, `RecipeEntry` and `DropEntry`. `WorldManifestPlugin` is no
+  longer generic, and it, `WorldManifest` and `from_world_dir` no longer
+  need the `crafting` feature. New: `WorldManifest::from_config` and
+  `WorldManifest::into_config` (#185).
+
+  Migration: a `world.toml` with `[lighting]` or `[skybox]` still loads,
+  with those sections ignored; insert `SceneLightingConfig` (with
+  `SceneLightingPlugin`) and `SkyboxConfig` instead.
+  `WorldManifestPlugin::<V, I>::new("Name")` becomes `WorldManifestPlugin`.
+  A version-1 `world.json` still reads (its asteroids take the defaults);
+  delete it to have it rewritten with the world's current `world.toml`.
+  Tools that read the palette, drops or recipes from `world.json` read the
+  registries instead (`snapshot()`, `CraftingRegistry::recipes`).
 - **Breaking:** the player's health is a stat and effects belong to the
   game. `PlayerHealth` is removed: the health is the stat
   `PlayerConfig::health_stat` (default `"health"`) in the `StatSet` that every

@@ -231,9 +231,8 @@ pub use crate::mobs::{
     spawn_mob_kind,
 };
 
-// World manifest (requires crafting because the manifest writer reads the recipe registry)
-#[cfg(feature = "crafting")]
-pub use crate::world::manifest::{VoxelPaletteEntry, WorldManifest, WorldManifestPlugin};
+// World manifest (`world.json`)
+pub use crate::world::manifest::{WorldManifest, WorldManifestPlugin};
 
 // Settings persistence
 pub use crate::settings::{

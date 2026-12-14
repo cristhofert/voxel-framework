@@ -735,7 +735,7 @@ cargo run --no-default-features --example hud
 
 The framework reads `world.toml` from the working directory at startup via `WorldConfigPlugin` (included in `VoxelPlugin`). If the file is absent or malformed, all values fall back to their defaults.
 
-The bundled examples also support loading persisted world metadata from `worlds/<name>/world.json` when re-opening an existing saved world.
+The bundled examples also reopen a saved world from `worlds/<name>/world.json` (see [world.json](#worldjson) below).
 
 ### world.toml format
 
@@ -751,24 +751,36 @@ seed = 42
 count = 20
 min_radius = 15.0
 max_radius = 40.0
-
-[lighting]
-sun_illuminance = 15000.0
-ambient_brightness = 0.1
-
-[skybox]
-mode = "starfield"   # or "color"
-star_count = 800
-star_radius = 900.0
-# background_color = [0.0, 0.0, 0.0, 1.0]   # "color" mode only
 ```
 
 Every key is optional; the values above are the defaults. `WorldConfigPlugin`
 itself applies only `load_distance` and `unload_distance` (to `ChunkManager`).
 The other keys are data for the game: `world_name` names the folder under
 `./worlds/`, `build_asteroid_generator()` reads `[asteroids]` (its own `seed`, not the top-level one),
-`build_skybox_config()` turns `[skybox]` into a `SkyboxConfig`, and `seed`,
-`spawn_position` and `[lighting]` are read by the game's own systems.
+and `seed` and `spawn_position` are read by the game's own systems.
+
+Lighting and the sky are not configured here: insert `SceneLightingConfig`
+(see [Lighting](#lighting)) and `SkyboxConfig`. A `world.toml` written for
+an older version may still have `[lighting]` or `[skybox]` sections; they
+are ignored.
+
+### world.json
+
+`WorldManifestPlugin` writes `worlds/<name>/world.json` on the first start
+of a world, from `WorldConfig`, and never overwrites it.
+`WorldConfig::from_world_dir(name)` reads it back. The file is a read
+contract: it holds exactly `schema_version` (2), `world_name`, `seed`,
+`spawn_position`, `load_distance`, `unload_distance` and `asteroids`, and
+`from_world_dir` restores all of them, so a reopened world gets the
+configuration it was created with. Game data (the voxel palette, items,
+drops, recipes) is not saved there; it lives in the registries. A
+version-1 file still reads, with the asteroid settings at their defaults.
+
+```rust
+App::new()
+    .add_plugins(WorldManifestPlugin)
+    .insert_resource(WorldConfig::from_world_dir("survival"));
+```
 
 `WorldConfig` is inserted as a Bevy resource after loading and can be read in any system:
 

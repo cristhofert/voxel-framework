@@ -48,7 +48,8 @@ struct PendingTextures {
 ///
 /// Load order:
 /// 1. `worlds/<name>/world.json` — if the world has been run before, load from
-///    the self-contained manifest written by [`WorldManifestPlugin`].
+///    the manifest written by [`WorldManifestPlugin`], which restores the
+///    whole configuration the world was created with.
 /// 2. `examples/<name>.toml` — template config for the first run.
 /// 3. [`WorldConfig::default`] with `world_name` set — if neither file exists.
 fn load_world_config(default_name: &str) -> WorldConfig {
@@ -196,9 +197,7 @@ fn main() -> AppExit {
         .add_plugins(PlayerPlugin::<DefaultVoxel>::with_world(
             &world_config.world_name,
         ))
-        .add_plugins(WorldManifestPlugin::<DefaultVoxel, DefaultItem>::new(
-            "DefaultVoxel",
-        ))
+        .add_plugins(WorldManifestPlugin)
         // Applies `worlds/{name}/settings.json` at startup and writes it when
         // the player leaves the settings screen.
         .add_plugins(SettingsPlugin::with_world(world_name))
