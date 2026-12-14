@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-14
+
+Breaking: most games need changes. The prelude holds the game-facing API
+only; the hotbar has 9 slots plus one equipment slot in `PlayerInventory`;
+the player's health is a stat and effects belong to the game; hardness,
+tools and drops are game data in the registries; keys and buttons are
+`InputAction`s and mining, placement and the crosshair need an
+`InteractionCamera`; the mining adapter breaks one voxel by default;
+`WorldStorage` chooses where a world is stored; the pause is `PauseState`;
+`DefaultVoxel` is the neutral block palette, and the asteroid generator
+and its palette are behind the `asteroid` feature; and chunk files
+written by 0.15 cannot be read by 0.14 or older (older files still load).
+Every entry marked **Breaking** under Changed says what to change.
+
 ### Added
 
 - A HUD element's style can follow a value without replacing its
