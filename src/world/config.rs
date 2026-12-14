@@ -3,9 +3,12 @@
 //! # Overview
 //!
 //! [`WorldConfig`] is a Bevy [`Resource`] that centralises every
-//! data-driven parameter the engine needs at startup: the world seed,
-//! streaming distances, asteroid generation settings, scene lighting, and
-//! skybox mode.
+//! data-driven parameter the engine needs at startup: the world name and
+//! seed, the spawn position, the streaming distances and the asteroid
+//! generation settings.
+//!
+//! Lighting and the sky are not part of it: they are configured through
+//! [`crate::lighting::SceneLightingConfig`] and [`crate::skybox::SkyboxConfig`].
 //!
 //! # Where it is read from
 //!
@@ -32,9 +35,7 @@
 use bevy::prelude::*;
 
 use crate::generator::asteroid::{AsteroidConfig, AsteroidGenerator};
-use crate::skybox::{SkyboxConfig, SkyboxMode, StarfieldConfig};
 use crate::world::ChunkManager;
-#[cfg(feature = "crafting")]
 use crate::world::manifest::WorldManifest;
 
 // ─── Config structs ───────────────────────────────────────────────────────────
@@ -54,7 +55,7 @@ use crate::world::manifest::WorldManifest;
 /// | `count` | `20` | Number of asteroids to place |
 /// | `min_radius` | `15.0` | Minimum asteroid radius in world units |
 /// | `max_radius` | `40.0` | Maximum asteroid radius in world units |
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AsteroidConfigToml {
     /// Seed for deterministic asteroid placement. Truncated to `u32` at runtime.
     pub seed: u64,
@@ -73,64 +74,6 @@ impl Default for AsteroidConfigToml {
             count: 20,
             min_radius: 15.0,
             max_radius: 40.0,
-        }
-    }
-}
-
-/// Skybox parameters as read from the `[skybox]` TOML section.
-///
-/// Converted into a [`crate::skybox::SkyboxConfig`] at startup by
-/// [`WorldConfig::build_skybox_config`].
-///
-/// | Field | Default | Description |
-/// |---|---|---|
-/// | `mode` | `"starfield"` | `"starfield"` or `"color"` |
-/// | `star_count` | `800` | Number of point-light stars (starfield mode only) |
-/// | `star_radius` | `900.0` | Distance of stars from the origin in world units |
-/// | `background_color` | `None` | RGBA clear color as `[r, g, b, a]` (color mode only) |
-#[derive(Debug, Clone, serde::Deserialize)]
-pub struct SkyboxConfigToml {
-    /// Skybox rendering mode: `"starfield"` or `"color"`. Default: `"starfield"`.
-    pub mode: String,
-    /// Number of stars rendered in starfield mode. Default: `800`.
-    pub star_count: u32,
-    /// Radius at which stars are placed from the world origin. Default: `900.0`.
-    pub star_radius: f32,
-    /// Clear color in `[r, g, b, a]` format, used only in `"color"` mode.
-    /// Defaults to opaque black `[0.0, 0.0, 0.0, 1.0]` when `None`.
-    pub background_color: Option<[f32; 4]>,
-}
-
-impl Default for SkyboxConfigToml {
-    fn default() -> Self {
-        Self {
-            mode: "starfield".to_string(),
-            star_count: 800,
-            star_radius: 900.0,
-            background_color: None,
-        }
-    }
-}
-
-/// Scene lighting parameters as read from the `[lighting]` TOML section.
-///
-/// | Field | Default | Description |
-/// |---|---|---|
-/// | `sun_illuminance` | `15000.0` | Directional sun light illuminance in lux |
-/// | `ambient_brightness` | `0.1` | Global ambient light intensity (0 = dark, 1 = full) |
-#[derive(Debug, Clone, serde::Deserialize)]
-pub struct LightingConfig {
-    /// Illuminance of the directional sun light in lux. Default: `15000.0`.
-    pub sun_illuminance: f32,
-    /// Brightness of the scene's ambient light, in the range `[0.0, 1.0]`. Default: `0.1`.
-    pub ambient_brightness: f32,
-}
-
-impl Default for LightingConfig {
-    fn default() -> Self {
-        Self {
-            sun_illuminance: 15000.0,
-            ambient_brightness: 0.1,
         }
     }
 }
@@ -156,11 +99,14 @@ fn default_unload_distance() -> f32 {
 /// panic occurs. See the [module docs](self) for the full fallback and
 /// application flow.
 ///
-/// After loading, call the builder helpers to construct runtime types:
-/// - [`build_asteroid_generator`](WorldConfig::build_asteroid_generator) →
-///   [`crate::generator::asteroid::AsteroidGenerator`]
-/// - [`build_skybox_config`](WorldConfig::build_skybox_config) →
-///   [`crate::skybox::SkyboxConfig`]
+/// After loading, call
+/// [`build_asteroid_generator`](WorldConfig::build_asteroid_generator) to
+/// construct the [`crate::generator::asteroid::AsteroidGenerator`].
+///
+/// A `world.toml` written for an older version may still contain
+/// `[lighting]` or `[skybox]` sections: they are ignored. Configure lighting
+/// with [`crate::lighting::SceneLightingConfig`] and the sky with
+/// [`crate::skybox::SkyboxConfig`].
 ///
 /// # Field defaults (when `world.toml` is absent)
 ///
@@ -172,8 +118,6 @@ fn default_unload_distance() -> f32 {
 /// | `load_distance` | `150.0` |
 /// | `unload_distance` | `200.0` |
 /// | `asteroids` | see [`AsteroidConfigToml::default`] |
-/// | `lighting` | see [`LightingConfig::default`] |
-/// | `skybox` | see [`SkyboxConfigToml::default`] |
 ///
 /// # Example
 ///
@@ -214,13 +158,6 @@ pub struct WorldConfig {
     /// Asteroid generation parameters from the `[asteroids]` section.
     #[serde(default)]
     pub asteroids: AsteroidConfigToml,
-    /// Scene lighting parameters from the `[lighting]` section.
-    #[serde(default)]
-    pub lighting: LightingConfig,
-    /// Skybox configuration from the `[skybox]` section. Defaults to a
-    /// starfield when the section is absent.
-    #[serde(default)]
-    pub skybox: SkyboxConfigToml,
 }
 
 impl Default for WorldConfig {
@@ -232,8 +169,6 @@ impl Default for WorldConfig {
             load_distance: 150.0,
             unload_distance: 200.0,
             asteroids: AsteroidConfigToml::default(),
-            lighting: LightingConfig::default(),
-            skybox: SkyboxConfigToml::default(),
         }
     }
 }
@@ -294,26 +229,6 @@ impl WorldConfig {
         }
     }
 
-    /// Converts [`SkyboxConfigToml`] into a [`SkyboxConfig`] runtime resource.
-    ///
-    /// - `"starfield"` → [`SkyboxMode::Starfield`] using `star_count` and `star_radius`.
-    /// - `"color"` → [`SkyboxMode::Color`] using `background_color` (falls back to black).
-    /// - Any other value falls back to the default starfield.
-    pub fn build_skybox_config(&self) -> SkyboxConfig {
-        let mode = match self.skybox.mode.as_str() {
-            "color" => {
-                let [r, g, b, a] = self.skybox.background_color.unwrap_or([0.0, 0.0, 0.0, 1.0]);
-                SkyboxMode::Color(Color::srgba(r, g, b, a))
-            }
-            _ => SkyboxMode::Starfield(StarfieldConfig {
-                count: self.skybox.star_count,
-                radius: self.skybox.star_radius,
-                ..StarfieldConfig::default()
-            }),
-        };
-        SkyboxConfig { mode }
-    }
-
     /// Returns the base data directory for this world: `./worlds/{world_name}`.
     ///
     /// All world-specific files (chunks, player data) are stored under this path.
@@ -330,8 +245,8 @@ impl WorldConfig {
     /// - **I/O failure** — the file does not exist, is not readable, or the
     ///   process lacks permission to open it.
     /// - **Parse failure** — the file content is not valid TOML, or a required
-    ///   top-level field (`seed`, `spawn_position`, `load_distance`,
-    ///   `unload_distance`, `asteroids`, `lighting`) is missing.
+    ///   value has the wrong type. Every key is optional; an `[asteroids]`
+    ///   section, when present, must set all four of its keys.
     ///
     /// The typical usage pattern is to fall back to [`Default`] on any error:
     ///
@@ -355,9 +270,11 @@ impl WorldConfig {
 
     /// Loads [`WorldConfig`] from a world directory's `world.json` manifest.
     ///
-    /// Reads `worlds/{world_name}/world.json` and extracts the fields that are
-    /// stored there (`seed`, `spawn_position`, `load_distance`,
-    /// `unload_distance`). All other fields keep their [`Default`] values.
+    /// Reads `worlds/{world_name}/world.json` and restores every field the
+    /// manifest holds: `world_name`, `seed`, `spawn_position`,
+    /// `load_distance`, `unload_distance` and `asteroids` (see
+    /// [`WorldManifest::into_config`]). A world reopened this way gets the
+    /// configuration it was created with.
     ///
     /// Returns defaults (with `world_name` set) if the file is missing or
     /// cannot be parsed — no panic occurs.
@@ -372,18 +289,10 @@ impl WorldConfig {
     /// let config = WorldConfig::from_world_dir("survival");
     /// println!("seed = {}", config.seed);
     /// ```
-    #[cfg(feature = "crafting")]
     pub fn from_world_dir(world_name: &str) -> Self {
         let world_dir = std::path::Path::new("worlds").join(world_name);
         match WorldManifest::read(&world_dir) {
-            Ok(manifest) => Self {
-                world_name: manifest.world_name,
-                seed: manifest.seed,
-                spawn_position: manifest.spawn_position,
-                load_distance: manifest.load_distance,
-                unload_distance: manifest.unload_distance,
-                ..Self::default()
-            },
+            Ok(manifest) => manifest.into_config(),
             Err(e) => {
                 eprintln!(
                     "voxel-framework: could not read worlds/{}/world.json ({e}), using defaults",
@@ -479,8 +388,6 @@ mod tests {
         assert_eq!(config.asteroids.count, 20);
         assert_eq!(config.asteroids.min_radius, 15.0);
         assert_eq!(config.asteroids.max_radius, 40.0);
-        assert_eq!(config.lighting.sun_illuminance, 15000.0);
-        assert_eq!(config.lighting.ambient_brightness, 0.1);
     }
 
     #[test]
@@ -496,15 +403,6 @@ seed = 7
 count = 5
 min_radius = 10.0
 max_radius = 50.0
-
-[lighting]
-sun_illuminance = 20000.0
-ambient_brightness = 0.2
-
-[skybox]
-mode = "starfield"
-star_count = 800
-star_radius = 900.0
 "#;
 
         let config = WorldConfig::from_toml_str(toml).expect("TOML should parse without error");
@@ -517,8 +415,6 @@ star_radius = 900.0
         assert_eq!(config.asteroids.count, 5);
         assert_eq!(config.asteroids.min_radius, 10.0);
         assert_eq!(config.asteroids.max_radius, 50.0);
-        assert_eq!(config.lighting.sun_illuminance, 20000.0);
-        assert_eq!(config.lighting.ambient_brightness, 0.2);
     }
 
     #[test]
@@ -534,6 +430,52 @@ seed = 7
 
         assert_eq!(config.world_name, "survival");
         assert_eq!(config.seed, 7);
+    }
+
+    #[test]
+    fn old_presentation_sections_are_ignored() {
+        let toml = r#"
+seed = 99
+
+[asteroids]
+seed = 7
+count = 5
+min_radius = 10.0
+max_radius = 50.0
+
+[lighting]
+sun_illuminance = 20000.0
+ambient_brightness = 0.2
+
+[skybox]
+mode = "color"
+background_color = [0.1, 0.2, 0.3, 1.0]
+"#;
+
+        let config = WorldConfig::from_toml_str(toml)
+            .expect("[lighting] and [skybox] must not fail parsing");
+
+        assert_eq!(config.seed, 99);
+        assert_eq!(config.asteroids.count, 5);
+        assert_eq!(config.asteroids.max_radius, 50.0);
+    }
+
+    #[test]
+    fn example_configurations_have_no_presentation_sections() {
+        for (name, text) in [
+            (
+                "basic_world",
+                include_str!("../../examples/basic_world.toml"),
+            ),
+            ("minetest", include_str!("../../examples/minetest.toml")),
+        ] {
+            for section in ["[lighting]", "[skybox]"] {
+                assert!(
+                    !text.lines().any(|line| line.trim() == section),
+                    "examples/{name}.toml still has {section}"
+                );
+            }
+        }
     }
 
     #[test]

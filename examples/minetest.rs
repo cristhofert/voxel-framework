@@ -263,7 +263,8 @@ fn update_block_info(
 ///
 /// Load order:
 /// 1. `worlds/<name>/world.json` — if the world has been run before, load from
-///    the self-contained manifest written by [`WorldManifestPlugin`].
+///    the manifest written by [`WorldManifestPlugin`], which restores the
+///    whole configuration the world was created with.
 /// 2. `examples/<name>.toml` — template config for the first run.
 /// 3. [`WorldConfig::default`] with `world_name` set — if neither file exists.
 fn load_world_config(default_name: &str) -> WorldConfig {
@@ -386,9 +387,7 @@ fn main() -> AppExit {
         // ── Audio (real bevy_audio playback) ────────────────────────────────
         .add_plugins(DefaultAudioPlugin)
         // ── World manifest (writes world.json on first run) ──────────────────
-        .add_plugins(
-            WorldManifestPlugin::<DefaultTerrainVoxel, DefaultItem>::new("DefaultTerrainVoxel"),
-        )
+        .add_plugins(WorldManifestPlugin)
         // ── Stats and effects: the health stat and the example's effects ─────
         .add_plugins(VoxelStatsPlugin)
         .add_plugins(VoxelEffectsPlugin)

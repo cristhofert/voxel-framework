@@ -47,7 +47,6 @@ use crate::ui::{
 #[cfg(feature = "items")]
 use crate::ui::{HotbarContentPlugin, HotbarUiPlugin, PickupNotificationPlugin};
 use crate::voxel::VoxelType;
-#[cfg(feature = "crafting")]
 use crate::world::manifest::WorldManifestPlugin;
 use crate::world::mining::MiningPlugin;
 use crate::world::mining_overlay::MiningOverlayPlugin;
@@ -122,10 +121,8 @@ impl<I: ItemType> VoxelFrameworkPlugin for BlockDropContentPlugin<I> {}
 #[cfg(feature = "items")]
 impl<I: ItemType> GameplayPlugin for BlockDropContentPlugin<I> {}
 
-#[cfg(feature = "crafting")]
-impl<V: VoxelType, I: ItemType> VoxelFrameworkPlugin for WorldManifestPlugin<V, I> {}
-#[cfg(feature = "crafting")]
-impl<V: VoxelType, I: ItemType> WorldDataPlugin for WorldManifestPlugin<V, I> {}
+impl VoxelFrameworkPlugin for WorldManifestPlugin {}
+impl WorldDataPlugin for WorldManifestPlugin {}
 
 impl VoxelFrameworkPlugin for MiningPlugin {}
 impl GameplayPlugin for MiningPlugin {}

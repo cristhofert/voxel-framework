@@ -89,7 +89,6 @@ pub mod daycycle;
 pub mod exposed_faces;
 pub mod input;
 pub mod loading;
-#[cfg(feature = "crafting")]
 pub mod manifest;
 pub mod mining;
 pub mod mining_overlay;

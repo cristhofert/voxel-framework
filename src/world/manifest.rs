@@ -1,100 +1,95 @@
-//! World manifest — serialised snapshot of all world configuration.
+//! World manifest — the saved identity of a world.
 //!
-//! Written to `{world_dir}/world.json` on first startup. The file is
-//! self-describing: a reader can determine the voxel palette, item palette,
-//! drop overrides, crafting recipes, audio, and key player parameters without
-//! parsing any game code.
+//! [`WorldManifestPlugin`] writes `{world_dir}/world.json` on the first start
+//! of a world, and [`WorldConfig::from_world_dir`] reads it back when the
+//! world is reopened.
+//!
+//! # The contract
+//!
+//! `world.json` is a read contract, not a debug dump. It holds exactly what
+//! is needed to reopen a world with the configuration it was created with:
+//!
+//! | Key | Source |
+//! |---|---|
+//! | `schema_version` | [`WorldManifest::schema_version`] (currently `2`) |
+//! | `world_name` | [`WorldConfig::world_name`] |
+//! | `seed` | [`WorldConfig::seed`] |
+//! | `spawn_position` | [`WorldConfig::spawn_position`] |
+//! | `load_distance` | [`WorldConfig::load_distance`] |
+//! | `unload_distance` | [`WorldConfig::unload_distance`] |
+//! | `asteroids` | [`WorldConfig::asteroids`] |
+//!
+//! Game data (the voxel palette, items, drops, recipes) is not saved here:
+//! it lives in the registries, which the game fills at startup.
+//!
+//! A version-1 file, written before 0.15, still reads: its extra fields are
+//! ignored and the missing `asteroids` takes its defaults.
 
-use std::collections::HashMap;
-use std::marker::PhantomData;
 use std::path::Path;
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::audio::SfxConfig;
-use crate::content::{
-    BlockDropRegistry, BlockRegistry, DEFAULT_HARDNESS, DEFAULT_MINING_LEVEL, ItemRegistry,
-};
-use crate::crafting::CraftingRegistry;
-use crate::items::inventory::ItemType;
-use crate::player::PlayerConfig;
-use crate::voxel::VoxelType;
-use crate::world::config::WorldConfig;
+use crate::world::config::{AsteroidConfigToml, WorldConfig};
 use crate::world::persistence::WorldDataDir;
-
-// ─── Palette entry types ──────────────────────────────────────────────────────
-
-/// One entry in the voxel palette section of the manifest.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct VoxelPaletteEntry {
-    pub byte: u8,
-    pub name: String,
-    pub color: [f32; 4],
-    pub hardness: f32,
-    pub mining_level: u8,
-    pub alpha: f32,
-    pub is_solid: bool,
-}
-
-/// One entry in the item palette section of the manifest.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ItemEntry {
-    pub byte: u8,
-    pub name: String,
-    pub color: [f32; 4],
-    pub tool_level: u8,
-    pub tool_speed: f32,
-}
-
-/// One crafting recipe.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RecipeEntry {
-    pub name: String,
-    pub inputs: Vec<(u8, u32)>,  // (item_byte, count)
-    pub outputs: Vec<(u8, u32)>, // (item_byte, count)
-}
-
-/// One explicit drop override (identity drops are implicit — not listed).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DropEntry {
-    pub voxel_byte: u8,
-    pub item_byte: u8,
-    pub min_count: u32,
-    pub max_count: u32,
-    #[serde(default = "default_drop_chance")]
-    pub chance: f32,
-}
-
-fn default_drop_chance() -> f32 {
-    1.0
-}
 
 // ─── WorldManifest ────────────────────────────────────────────────────────────
 
-/// Root world manifest — written to `world.json` on first startup.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Contents of `world.json`: the saved [`WorldConfig`] of a world.
+///
+/// Build it with [`WorldManifest::from_config`] and turn it back with
+/// [`WorldManifest::into_config`]. See the [module docs](self) for the
+/// contract.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorldManifest {
+    /// Version of the file layout. [`WorldManifest::schema_version`] when
+    /// written by this version.
     pub schema_version: u32,
+    /// [`WorldConfig::world_name`].
     pub world_name: String,
+    /// [`WorldConfig::seed`].
     pub seed: u64,
+    /// [`WorldConfig::spawn_position`].
     pub spawn_position: [f32; 3],
+    /// [`WorldConfig::load_distance`].
     pub load_distance: f32,
+    /// [`WorldConfig::unload_distance`].
     pub unload_distance: f32,
-    pub voxel_type: String,
-    pub voxel_palette: Vec<VoxelPaletteEntry>,
-    pub items: Vec<ItemEntry>,
-    pub drop_overrides: Vec<DropEntry>,
-    pub crafting_recipes: Vec<RecipeEntry>,
-    pub audio: HashMap<String, Vec<String>>,
-    pub player_speed: f32,
-    pub sun_illuminance: f32,
-    pub ambient_brightness: f32,
+    /// [`WorldConfig::asteroids`]. Missing in version-1 files, where it
+    /// takes [`AsteroidConfigToml::default`].
+    #[serde(default)]
+    pub asteroids: AsteroidConfigToml,
 }
 
 impl WorldManifest {
+    /// The schema version this crate writes: `2`.
     pub fn schema_version() -> u32 {
-        1
+        2
+    }
+
+    /// The manifest of `config`, with the current schema version.
+    pub fn from_config(config: &WorldConfig) -> Self {
+        Self {
+            schema_version: Self::schema_version(),
+            world_name: config.world_name.clone(),
+            seed: config.seed,
+            spawn_position: config.spawn_position,
+            load_distance: config.load_distance,
+            unload_distance: config.unload_distance,
+            asteroids: config.asteroids.clone(),
+        }
+    }
+
+    /// The [`WorldConfig`] this manifest was written from.
+    pub fn into_config(self) -> WorldConfig {
+        WorldConfig {
+            world_name: self.world_name,
+            seed: self.seed,
+            spawn_position: self.spawn_position,
+            load_distance: self.load_distance,
+            unload_distance: self.unload_distance,
+            asteroids: self.asteroids,
+        }
     }
 
     /// Write manifest to `{world_dir}/world.json`. Creates dirs if needed.
@@ -117,63 +112,26 @@ impl WorldManifest {
 
 /// Plugin that writes `world.json` into the world data directory on startup.
 ///
-/// The file is only written if it does not already exist, so existing worlds
-/// are never overwritten. Generic over the voxel type `V` and item type `I`
-/// so the manifest can enumerate their full palettes.
+/// The file is written from [`WorldConfig`] in `PostStartup`, after
+/// `world.toml` and any saved settings were loaded, and only if it does not
+/// already exist, so existing worlds are never overwritten.
 ///
 /// # Example
 ///
 /// ```rust,no_run
 /// use bevy::prelude::*;
 /// use voxel_framework::world::manifest::WorldManifestPlugin;
-/// use voxel_framework::voxel::DefaultVoxel;
-/// use voxel_framework::items::DefaultItem;
 ///
-/// App::new()
-///     .add_plugins(WorldManifestPlugin::<DefaultVoxel, DefaultItem>::new("DefaultVoxel"));
+/// App::new().add_plugins(WorldManifestPlugin);
 /// ```
-pub struct WorldManifestPlugin<V: VoxelType, I: ItemType> {
-    pub voxel_type_name: &'static str,
-    _v: PhantomData<V>,
-    _i: PhantomData<I>,
-}
+pub struct WorldManifestPlugin;
 
-impl<V: VoxelType, I: ItemType> WorldManifestPlugin<V, I> {
-    pub fn new(voxel_type_name: &'static str) -> Self {
-        Self {
-            voxel_type_name,
-            _v: PhantomData,
-            _i: PhantomData,
-        }
-    }
-}
-
-impl<V: VoxelType, I: ItemType> Plugin for WorldManifestPlugin<V, I> {
+impl Plugin for WorldManifestPlugin {
     fn build(&self, app: &mut App) {
-        let voxel_type_name = self.voxel_type_name;
-        // PostStartup: after the game's own Startup systems have filled the
-        // block and item registries the palette is read from.
         app.add_systems(
             PostStartup,
-            move |world_config: Res<WorldConfig>,
-                  world_data_dir: Res<WorldDataDir>,
-                  blocks: Option<Res<BlockRegistry<V>>>,
-                  items: Option<Res<ItemRegistry<I>>>,
-                  block_drops: Option<Res<BlockDropRegistry<I>>>,
-                  crafting_registry: Option<Res<CraftingRegistry<I>>>,
-                  sfx_config: Option<Res<SfxConfig>>,
-                  player_config: Option<Res<PlayerConfig>>| {
-                write_manifest_system::<V, I>(
-                    voxel_type_name,
-                    &world_config,
-                    &world_data_dir,
-                    blocks.as_deref(),
-                    items.as_deref(),
-                    block_drops.as_deref(),
-                    crafting_registry.as_deref(),
-                    sfx_config.as_deref(),
-                    player_config.as_deref(),
-                );
+            |world_config: Res<WorldConfig>, world_data_dir: Res<WorldDataDir>| {
+                write_manifest_system(&world_config, &world_data_dir);
             },
         );
     }
@@ -181,17 +139,7 @@ impl<V: VoxelType, I: ItemType> Plugin for WorldManifestPlugin<V, I> {
 
 // ─── Startup system ───────────────────────────────────────────────────────────
 
-fn write_manifest_system<V: VoxelType, I: ItemType>(
-    voxel_type_name: &'static str,
-    world_config: &WorldConfig,
-    world_data_dir: &WorldDataDir,
-    blocks: Option<&BlockRegistry<V>>,
-    items_registry: Option<&ItemRegistry<I>>,
-    block_drops: Option<&BlockDropRegistry<I>>,
-    crafting_registry: Option<&CraftingRegistry<I>>,
-    sfx_config: Option<&SfxConfig>,
-    player_config: Option<&PlayerConfig>,
-) {
+fn write_manifest_system(world_config: &WorldConfig, world_data_dir: &WorldDataDir) {
     let world_dir = std::path::Path::new(world_data_dir.as_str());
     let manifest_path = world_dir.join("world.json");
 
@@ -200,138 +148,7 @@ fn write_manifest_system<V: VoxelType, I: ItemType>(
         return;
     }
 
-    // ── Voxel palette ─────────────────────────────────────────────────────────
-    // Air at byte 0, then all non-air entries for bytes 1..=255.
-    let mut voxel_palette: Vec<VoxelPaletteEntry> = {
-        let mut out = Vec::new();
-        let air = V::air();
-        // Always include air at byte 0.
-        out.push(VoxelPaletteEntry {
-            byte: 0,
-            name: air.name().to_string(),
-            color: air.color(),
-            hardness: blocks.map_or(DEFAULT_HARDNESS, |b| b.hardness_of(air)),
-            mining_level: blocks.map_or(DEFAULT_MINING_LEVEL, |b| b.mining_level_of(air)),
-            alpha: air.alpha(),
-            is_solid: air.is_solid(),
-        });
-        for b in 1u8..=255 {
-            let v = V::from_byte(b);
-            if v == air {
-                continue; // unknown byte — maps to air, skip
-            }
-            out.push(VoxelPaletteEntry {
-                byte: b,
-                name: v.name().to_string(),
-                color: v.color(),
-                hardness: blocks.map_or(DEFAULT_HARDNESS, |b| b.hardness_of(v)),
-                mining_level: blocks.map_or(DEFAULT_MINING_LEVEL, |b| b.mining_level_of(v)),
-                alpha: v.alpha(),
-                is_solid: v.is_solid(),
-            });
-        }
-        out
-    };
-    // Deduplicate by byte (shouldn't be needed but defensive).
-    voxel_palette.dedup_by_key(|e| e.byte);
-
-    // ── Item palette ──────────────────────────────────────────────────────────
-    let items: Vec<ItemEntry> = {
-        let empty = I::default();
-        let mut out = Vec::new();
-        for b in 0u8..=255 {
-            let item = I::from_byte(b);
-            // Skip non-empty sentinels that map back to empty (unknown bytes).
-            if item == empty && b != 0 {
-                continue;
-            }
-            out.push(ItemEntry {
-                byte: b,
-                name: item.name().to_string(),
-                color: item.color(),
-                tool_level: items_registry.map_or(0, |r| r.tool_of(item).0),
-                tool_speed: items_registry.map_or(1.0, |r| r.tool_of(item).1),
-            });
-        }
-        out
-    };
-
-    // ── Drop overrides ────────────────────────────────────────────────────────
-    // One entry per drop of a registered block, by voxel byte, then in
-    // registration order. Drops of an unregistered block id are skipped.
-    let mut drop_overrides: Vec<DropEntry> = match (block_drops, blocks) {
-        (Some(drops), Some(blocks)) => drops
-            .iter()
-            .filter_map(|(block_id, defs)| {
-                blocks
-                    .get(block_id.as_str())
-                    .map(|block| (block.voxel().to_byte(), defs))
-            })
-            .flat_map(|(voxel_byte, defs)| {
-                defs.iter().map(move |drop| DropEntry {
-                    voxel_byte,
-                    item_byte: drop.item().to_byte(),
-                    min_count: drop.count().min,
-                    max_count: drop.count().max,
-                    chance: drop.chance(),
-                })
-            })
-            .collect(),
-        _ => Vec::new(),
-    };
-    drop_overrides.sort_by_key(|entry| entry.voxel_byte);
-
-    // ── Crafting recipes ──────────────────────────────────────────────────────
-    let crafting_recipes: Vec<RecipeEntry> = match crafting_registry {
-        Some(registry) => registry
-            .recipes
-            .iter()
-            .map(|r| RecipeEntry {
-                name: r.name.to_string(),
-                inputs: r
-                    .ingredients
-                    .iter()
-                    .map(|ing| (ing.item.to_byte(), ing.count))
-                    .collect(),
-                outputs: r
-                    .outputs
-                    .iter()
-                    .map(|out| (out.item.to_byte(), out.count))
-                    .collect(),
-            })
-            .collect(),
-        None => Vec::new(),
-    };
-
-    // ── Audio ─────────────────────────────────────────────────────────────────
-    let audio: HashMap<String, Vec<String>> = match sfx_config {
-        Some(cfg) => cfg.sounds.clone(),
-        None => HashMap::new(),
-    };
-
-    // ── Player speed ──────────────────────────────────────────────────────────
-    let player_speed = player_config.map(|c| c.speed).unwrap_or(4.0);
-
-    // ── Assemble manifest ─────────────────────────────────────────────────────
-    let manifest = WorldManifest {
-        schema_version: WorldManifest::schema_version(),
-        world_name: world_config.world_name.clone(),
-        seed: world_config.seed,
-        spawn_position: world_config.spawn_position,
-        load_distance: world_config.load_distance,
-        unload_distance: world_config.unload_distance,
-        voxel_type: voxel_type_name.to_string(),
-        voxel_palette,
-        items,
-        drop_overrides,
-        crafting_recipes,
-        audio,
-        player_speed,
-        sun_illuminance: world_config.lighting.sun_illuminance,
-        ambient_brightness: world_config.lighting.ambient_brightness,
-    };
-
-    match manifest.write(world_dir) {
+    match WorldManifest::from_config(world_config).write(world_dir) {
         Ok(()) => eprintln!(
             "voxel-framework: world manifest written to {:?}",
             manifest_path
@@ -346,108 +163,12 @@ fn write_manifest_system<V: VoxelType, I: ItemType>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::items::inventory::DefaultItem;
-    use crate::voxel::DefaultVoxel;
 
     fn write_default_manifest(dir: &Path) {
-        write_manifest_system::<DefaultVoxel, DefaultItem>(
-            "DefaultVoxel",
+        write_manifest_system(
             &WorldConfig::default(),
             &WorldDataDir(dir.to_string_lossy().into_owned()),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
         );
-    }
-
-    #[test]
-    fn drop_overrides_come_from_the_block_drop_registry() {
-        use crate::content::{BlockDefinition, BlockDropDefinition, DropCount};
-        let dir = tempfile::tempdir().unwrap();
-        let mut blocks = BlockRegistry::<DefaultVoxel>::default();
-        blocks
-            .register(BlockDefinition::new("rock", DefaultVoxel::Rock))
-            .unwrap();
-        let mut drops = BlockDropRegistry::<DefaultItem>::default();
-        drops.register_drop(
-            "rock",
-            BlockDropDefinition::new(DefaultItem::RockFragment, DropCount::range(1, 3))
-                .with_chance(0.5),
-        );
-        drops.register_drop(
-            "not_a_block",
-            BlockDropDefinition::fixed(DefaultItem::Coal, 1),
-        );
-        write_manifest_system::<DefaultVoxel, DefaultItem>(
-            "DefaultVoxel",
-            &WorldConfig::default(),
-            &WorldDataDir(dir.path().to_string_lossy().into_owned()),
-            Some(&blocks),
-            None,
-            Some(&drops),
-            None,
-            None,
-            None,
-        );
-        let manifest = WorldManifest::read(dir.path()).unwrap();
-        assert_eq!(manifest.drop_overrides.len(), 1);
-        let entry = &manifest.drop_overrides[0];
-        assert_eq!(
-            (
-                entry.voxel_byte,
-                entry.item_byte,
-                entry.min_count,
-                entry.max_count,
-                entry.chance
-            ),
-            (
-                DefaultVoxel::Rock.to_byte(),
-                DefaultItem::RockFragment.to_byte(),
-                1,
-                3,
-                0.5
-            )
-        );
-    }
-
-    #[test]
-    fn palette_mining_data_comes_from_the_registries() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut blocks = BlockRegistry::<DefaultVoxel>::default();
-        for definition in DefaultVoxel::block_definitions() {
-            blocks.insert_or_replace(definition);
-        }
-        let mut items = ItemRegistry::<DefaultItem>::default();
-        for definition in DefaultItem::item_definitions() {
-            items.insert_or_replace(definition);
-        }
-        write_manifest_system::<DefaultVoxel, DefaultItem>(
-            "DefaultVoxel",
-            &WorldConfig::default(),
-            &WorldDataDir(dir.path().to_string_lossy().into_owned()),
-            Some(&blocks),
-            Some(&items),
-            None,
-            None,
-            None,
-            None,
-        );
-        let manifest = WorldManifest::read(dir.path()).unwrap();
-        let rock = manifest
-            .voxel_palette
-            .iter()
-            .find(|e| e.byte == DefaultVoxel::Rock.to_byte())
-            .unwrap();
-        assert_eq!((rock.hardness, rock.mining_level), (3.0, 1));
-        let pickaxe = manifest
-            .items
-            .iter()
-            .find(|e| e.byte == DefaultItem::IronPickaxe.to_byte())
-            .unwrap();
-        assert_eq!((pickaxe.tool_level, pickaxe.tool_speed), (2, 4.0));
     }
 
     #[test]
@@ -458,15 +179,106 @@ mod tests {
         let manifest = WorldManifest::read(dir.path()).expect("manifest should be written");
         let config = WorldConfig::default();
         assert_eq!(manifest.schema_version, WorldManifest::schema_version());
-        assert_eq!(manifest.voxel_type, "DefaultVoxel");
         assert_eq!(manifest.seed, config.seed);
         assert_eq!(manifest.world_name, config.world_name);
-        // Air at byte 0, then the four DefaultVoxel materials; unknown bytes skipped.
-        let bytes: Vec<u8> = manifest.voxel_palette.iter().map(|e| e.byte).collect();
-        assert_eq!(bytes, vec![0, 1, 2, 3, 4]);
-        assert!(!manifest.voxel_palette[0].is_solid);
-        assert!(manifest.drop_overrides.is_empty());
-        assert!(manifest.crafting_recipes.is_empty());
+        assert_eq!(manifest.asteroids, config.asteroids);
+    }
+
+    fn custom_config() -> WorldConfig {
+        WorldConfig {
+            world_name: "custom".to_string(),
+            seed: 1234,
+            spawn_position: [1.0, 2.0, 3.0],
+            load_distance: 96.0,
+            unload_distance: 128.0,
+            asteroids: crate::world::config::AsteroidConfigToml {
+                seed: 9,
+                count: 3,
+                min_radius: 40.0,
+                max_radius: 100.0,
+            },
+        }
+    }
+
+    #[test]
+    fn manifest_round_trip_restores_the_whole_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = custom_config();
+        WorldManifest::from_config(&config)
+            .write(dir.path())
+            .unwrap();
+
+        let restored = WorldManifest::read(dir.path()).unwrap().into_config();
+
+        assert_eq!(restored.world_name, config.world_name);
+        assert_eq!(restored.seed, config.seed);
+        assert_eq!(restored.spawn_position, config.spawn_position);
+        assert_eq!(restored.load_distance, config.load_distance);
+        assert_eq!(restored.unload_distance, config.unload_distance);
+        assert_eq!(restored.asteroids, config.asteroids);
+    }
+
+    #[test]
+    fn manifest_holds_only_the_contract_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        write_default_manifest(dir.path());
+
+        let text = std::fs::read_to_string(dir.path().join("world.json")).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let mut keys: Vec<&str> = value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+
+        assert_eq!(
+            keys,
+            vec![
+                "asteroids",
+                "load_distance",
+                "schema_version",
+                "seed",
+                "spawn_position",
+                "unload_distance",
+                "world_name",
+            ]
+        );
+        assert_eq!(value["schema_version"], 2);
+    }
+
+    #[test]
+    fn a_version_one_manifest_still_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let v1 = r#"{
+  "schema_version": 1,
+  "world_name": "old",
+  "seed": 7,
+  "spawn_position": [0.0, 10.0, 0.0],
+  "load_distance": 150.0,
+  "unload_distance": 200.0,
+  "voxel_type": "DefaultVoxel",
+  "voxel_palette": [{"byte": 0, "name": "Air", "color": [0.0, 0.0, 0.0, 0.0],
+    "hardness": 0.0, "mining_level": 0, "alpha": 0.0, "is_solid": false}],
+  "items": [],
+  "drop_overrides": [],
+  "crafting_recipes": [],
+  "audio": {},
+  "player_speed": 4.0,
+  "sun_illuminance": 15000.0,
+  "ambient_brightness": 0.1
+}"#;
+        std::fs::write(dir.path().join("world.json"), v1).unwrap();
+
+        let config = WorldManifest::read(dir.path())
+            .expect("a version-1 manifest must read")
+            .into_config();
+
+        assert_eq!(config.world_name, "old");
+        assert_eq!(config.seed, 7);
+        assert_eq!(config.spawn_position, [0.0, 10.0, 0.0]);
+        assert_eq!(config.asteroids, WorldConfig::default().asteroids);
     }
 
     #[test]

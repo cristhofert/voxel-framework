@@ -119,6 +119,13 @@ the drops of a broken voxel and the voxel an item places. **Holds.**
 - Everything a world saves lives under `worlds/<name>/`: modified chunks,
   player data, settings, the world manifest. **Holds.** Choosing the root
   directory, and running without saving, is **Pending (#196)**.
+- `world.json` is a read contract: it holds the world's identity
+  (`schema_version`, `world_name`, `seed`, `spawn_position`,
+  `load_distance`, `unload_distance`, `asteroids`), and
+  `WorldConfig::from_world_dir` restores every one of those values. Game
+  data (palette, items, drops, recipes) is not saved there: it lives in the
+  registries. A field is added or removed only with a new
+  `schema_version`. **Holds** (#185).
 - Every saved file is written atomically, chunk files carry a versioned
   header, and errors are logged through `bevy::log`. **Pending (#182).**
 - Before 1.0, the save format may change in a 0.x minor release; the

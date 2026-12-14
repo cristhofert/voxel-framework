@@ -108,8 +108,8 @@ rotation (written to `Transform` on animation completion) is authoritative state
 | `sort_by` with `total_cmp` or string ids | `src/lighting/placed.rs`, `src/stats/mod.rs`, `src/content/mod.rs` | NON-ISSUE | Total orders: `f32::total_cmp` with a position tie-break, or ids compared as strings. |
 | `HashMap<IVec3, Entity>` loaded chunks | `ChunkManager` in `src/world/mod.rs` | NON-ISSUE | Local entity cache; iteration order never escapes to disk or wire. |
 | `HashSet<IVec3>` pending loads | `ChunkManager` in `src/world/mod.rs` | NON-ISSUE | Set membership only; processed by event-driven streaming. |
-| `HashMap<ContentId, …>` drop entries | `BlockDropRegistry` in `src/content/mod.rs` | NON-ISSUE | Lookup by block id; the drops of one block are a `Vec` rolled in order from a seed made of the voxel position. The manifest sorts its drop entries by voxel byte. |
-| `HashMap<String, Vec<String>>` audio map | `src/audio/mod.rs`, `src/world/manifest.rs` | NON-ISSUE | Audio is FX-only, not simulation. |
+| `HashMap<ContentId, …>` drop entries | `BlockDropRegistry` in `src/content/mod.rs` | NON-ISSUE | Lookup by block id; the drops of one block are a `Vec` rolled in order from a seed made of the voxel position. |
+| `HashMap<String, Vec<String>>` audio map | `src/audio/mod.rs` | NON-ISSUE | Audio is FX-only, not simulation. |
 | `ItemIconPalette<I>` hotbar colors | `src/ui/hotbar/content.rs` | NON-ISSUE | Explicit presentation-only lookup; no inventory mutation, iteration, persistence, or network state. |
 | `HashMap<V, [f32; 4]>` voxel palette | `VoxelPalette` in `src/voxel.rs` | NON-ISSUE | Render-side color lookup; not part of authoritative state. |
 | `HashSet` in `noise/value.rs` | test code | NON-ISSUE | Only collects distinct hash outputs in a determinism test. |
