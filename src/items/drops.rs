@@ -44,6 +44,7 @@ use crate::voxel::VoxelType;
 use crate::world::VoxelBroken;
 
 use super::inventory::{ContainerComponent, ItemPickedUp, ItemType, PrimaryContainer};
+use crate::audio::{SfxEvent, SfxRequest};
 
 // ─── MagnetConfig ─────────────────────────────────────────────────────────────
 
@@ -324,6 +325,7 @@ fn magnet_system<I: ItemType>(
     mut item_query: Query<(Entity, &mut DroppedItem<I>, Option<&mut Transform>)>,
     mut container_query: Query<&mut ContainerComponent<I>, With<PrimaryContainer>>,
     mut pickup_writer: MessageWriter<ItemPickedUp<I>>,
+    mut sfx_writer: MessageWriter<SfxRequest>,
     mut commands: Commands,
 ) {
     let collector_pos = collector_query
@@ -368,6 +370,10 @@ fn magnet_system<I: ItemType>(
                 item: dropped.item,
                 count: added,
             });
+            sfx_writer.write(SfxRequest {
+                event: SfxEvent::ItemPickup,
+                position: Some(item_pos),
+            });
             if dropped.count == 0 {
                 commands.entity(entity).despawn();
             }
@@ -399,9 +405,11 @@ fn magnet_system<I: ItemType>(
 /// [`crate::content::VoxelContentPlugin`]; without that resource nothing
 /// drops.
 ///
-/// It also registers the [`crate::items::inventory::ItemPickedUp<I>`] message
-/// type and adds `spawn_drops_system` and `magnet_system` to the `Update`
-/// schedule.
+/// It also registers the [`crate::items::inventory::ItemPickedUp<I>`] and
+/// [`SfxRequest`] message types and adds `spawn_drops_system` and
+/// `magnet_system` to the `Update` schedule. Each collected drop writes an
+/// `ItemPickedUp<I>` and an [`SfxRequest`] for [`SfxEvent::ItemPickup`] at the
+/// position of the drop.
 ///
 /// **This plugin is NOT included in [`crate::VoxelPlugin`]**; add it
 /// separately in game code:
@@ -455,6 +463,7 @@ impl<V: VoxelType, I: ItemType> Plugin for DropsPlugin<V, I> {
         app.init_resource::<BlockDropRegistry<I>>();
         app.init_resource::<MagnetConfig>();
         app.add_message::<ItemPickedUp<I>>();
+        app.add_message::<SfxRequest>();
         app.add_systems(Update, spawn_drops_system::<V, I>);
         app.add_systems(Update, magnet_system::<I>);
     }
@@ -801,6 +810,49 @@ pub(crate) mod tests {
         assert_eq!(picked, 1);
         let mut drops = app.world_mut().query::<&DroppedItem<DefaultItem>>();
         assert_eq!(drops.iter(app.world()).count(), 0);
+    }
+
+    /// `ItemPickup` requests written so far, with their positions.
+    fn pickup_requests(app: &App) -> Vec<Option<Vec3>> {
+        let messages = app.world().resource::<Messages<SfxRequest>>();
+        messages
+            .get_cursor()
+            .read(messages)
+            .filter(|r| r.event == SfxEvent::ItemPickup)
+            .map(|r| r.position)
+            .collect()
+    }
+
+    fn app_with_drop_next_to_collector(capacity: usize, drop_pos: Vec3) -> App {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .add_message::<VoxelBroken>()
+            .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
+        app.world_mut().spawn((
+            ItemCollector,
+            Transform::default(),
+            PrimaryContainer,
+            ContainerComponent::<DefaultItem>::new(capacity),
+        ));
+        let mut commands = app.world_mut().commands();
+        spawn_dropped_item(&mut commands, DefaultItem::IronOre, 3, drop_pos);
+        app.world_mut().flush();
+        app
+    }
+
+    #[test]
+    fn collecting_a_drop_requests_the_pickup_sound_at_the_drop() {
+        let drop_pos = Vec3::new(0.1, 0.0, 0.0);
+        let mut app = app_with_drop_next_to_collector(9, drop_pos);
+        app.update();
+        assert_eq!(pickup_requests(&app), vec![Some(drop_pos)]);
+    }
+
+    #[test]
+    fn a_full_container_requests_no_pickup_sound() {
+        let mut app = app_with_drop_next_to_collector(0, Vec3::new(0.1, 0.0, 0.0));
+        app.update();
+        assert!(pickup_requests(&app).is_empty());
     }
 
     #[test]

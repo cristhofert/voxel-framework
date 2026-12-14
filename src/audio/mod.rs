@@ -66,7 +66,7 @@ use bevy::audio::{AddAudioSource, AudioPlugin, Sample as RodioSample, Source as 
 use bevy::prelude::*;
 use bevy::reflect::TypePath;
 
-use crate::world::{VoxelBroken, VoxelPlaced};
+use crate::world::{MiningProgress, VoxelBroken, VoxelPlaced};
 
 // ─── SfxEvent ─────────────────────────────────────────────────────────────────
 
@@ -77,8 +77,9 @@ use crate::world::{VoxelBroken, VoxelPlaced};
 /// [`SfxConfig`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum SfxEvent {
-    /// Emitted repeatedly while the player is actively mining a voxel (e.g.
-    /// for a continuous digging sound loop or per-hit chip).
+    /// Emitted while a voxel is being mined: once when mining of the voxel
+    /// starts, then every [`SfxConfig::mining_interval`] seconds, never on the
+    /// frame it breaks. Requested by [`SfxPlugin`] from `MiningProgress`.
     Mining,
     /// Emitted once when a voxel is fully broken and removed from the world.
     /// Triggered by the `VoxelBroken` message.
@@ -86,9 +87,13 @@ pub enum SfxEvent {
     /// Emitted when a voxel is successfully placed into the world.
     /// Triggered by the `VoxelPlaced` message.
     BlockPlace,
-    /// Emitted when the player picks up an item from the world.
+    /// Emitted when a drop is collected into the primary container.
+    /// Requested by `DropsPlugin` next to each `ItemPickedUp`, at the
+    /// position of the drop.
     ItemPickup,
-    /// Emitted when the player scrolls the hotbar slot selection.
+    /// Emitted when the selected hotbar slot changes, by the wheel or by a
+    /// number key. Requested by [`SfxPlugin`] from `HotbarSelectionChanged`
+    /// (feature `items`).
     HotbarScroll,
     /// Emitted when the pause menu is opened.
     PauseOpen,
@@ -380,6 +385,13 @@ pub struct SfxConfig {
     /// `[0.0, 1.0]` are not clamped by the framework — the audio backend
     /// determines how they are handled.
     pub volume: f32,
+    /// Seconds of mining between two [`SfxEvent::Mining`] requests.
+    ///
+    /// [`SfxPlugin`] requests the mining sound when a voxel starts being
+    /// mined and again each time this many seconds of mining have elapsed.
+    /// NaN, infinite, zero and negative values keep only the first request
+    /// of each voxel. Default: `0.25`.
+    pub mining_interval: f32,
 }
 
 impl SfxConfig {
@@ -388,6 +400,7 @@ impl SfxConfig {
         Self {
             sounds: HashMap::new(),
             volume: 1.0,
+            mining_interval: 0.25,
         }
     }
 
@@ -465,6 +478,86 @@ pub fn placement_sfx_system(
     }
 }
 
+/// What [`mining_progress_sfx_system`] remembers between frames.
+#[derive(Default)]
+pub struct MiningSfxState {
+    /// Position and progress of the last `MiningProgress` of an unbroken
+    /// voxel, or `None` when no voxel is remembered.
+    last: Option<(Vec3, f32)>,
+    /// Seconds of mining since the last [`SfxEvent::Mining`] request.
+    since_request: f32,
+}
+
+/// Translates `MiningProgress` messages into [`SfxRequest`] messages with event
+/// [`SfxEvent::Mining`].
+///
+/// One request when a voxel starts being mined, then one each time
+/// [`SfxConfig::mining_interval`] seconds of mining have elapsed; none for
+/// the message with progress `1.0` (the break frame plays
+/// [`SfxEvent::MiningComplete`]). A message for another position, or with
+/// lower progress than the previous one (mining stopped and started again),
+/// counts as a new voxel. The request carries the voxel's world position.
+/// This system is added by [`SfxPlugin`] and runs in the [`Update`] schedule.
+pub fn mining_progress_sfx_system(
+    time: Res<Time>,
+    config: Res<SfxConfig>,
+    mut progress_reader: MessageReader<MiningProgress>,
+    mut sfx_writer: MessageWriter<SfxRequest>,
+    mut state: Local<MiningSfxState>,
+) {
+    let interval = config.mining_interval;
+    let repeats = interval.is_finite() && interval > 0.0;
+    let mut timer_advanced = false;
+    for progress in progress_reader.read() {
+        if progress.progress >= 1.0 {
+            state.last = None;
+            continue;
+        }
+        let same_voxel = state.last.is_some_and(|(pos, last_progress)| {
+            pos == progress.world_pos && progress.progress >= last_progress
+        });
+        state.last = Some((progress.world_pos, progress.progress));
+        if !same_voxel {
+            state.since_request = 0.0;
+            timer_advanced = true;
+            sfx_writer.write(SfxRequest {
+                event: SfxEvent::Mining,
+                position: Some(progress.world_pos),
+            });
+            continue;
+        }
+        // Several messages in one frame still count the frame's time once.
+        if !timer_advanced {
+            state.since_request += time.delta_secs();
+            timer_advanced = true;
+        }
+        if repeats && state.since_request >= interval {
+            state.since_request = 0.0;
+            sfx_writer.write(SfxRequest {
+                event: SfxEvent::Mining,
+                position: Some(progress.world_pos),
+            });
+        }
+    }
+}
+
+/// Translates `HotbarSelectionChanged` messages into [`SfxRequest`] messages
+/// with event [`SfxEvent::HotbarScroll`] and no position.
+///
+/// This system is added by [`SfxPlugin`] and runs in the [`Update`] schedule.
+#[cfg(feature = "items")]
+pub fn hotbar_sfx_system(
+    mut changed_reader: MessageReader<crate::items::HotbarSelectionChanged>,
+    mut sfx_writer: MessageWriter<SfxRequest>,
+) {
+    for _ in changed_reader.read() {
+        sfx_writer.write(SfxRequest {
+            event: SfxEvent::HotbarScroll,
+            position: None,
+        });
+    }
+}
+
 // ─── SfxPlugin ────────────────────────────────────────────────────────────────
 
 /// Core plugin for the framework sound-effect system.
@@ -477,10 +570,17 @@ pub fn placement_sfx_system(
 /// * The [`SfxRequest`] message channel so framework systems can emit requests
 ///   and game systems can read them.
 /// * The [`PitchedSfxRequest`] message channel, which only the game writes.
-/// * The `VoxelBroken` and `VoxelPlaced` message channels its systems read,
-///   so the plugin works in an app without the mining or placement plugins.
-/// * [`mining_sfx_system`] and [`placement_sfx_system`] in the [`Update`]
-///   schedule.
+/// * The `VoxelBroken`, `VoxelPlaced`, `MiningProgress` and (feature
+///   `items`) `HotbarSelectionChanged` message channels its systems read, so
+///   the plugin works in an app without the mining, placement or hotbar
+///   plugins.
+/// * [`mining_sfx_system`], [`placement_sfx_system`],
+///   [`mining_progress_sfx_system`] and (feature `items`) `hotbar_sfx_system`
+///   in the [`Update`] schedule.
+///
+/// The other framework events are requested where they happen: `Footstep`
+/// by the player plugin, `PauseOpen` and `PauseClose` by the pause menu, and
+/// `ItemPickup` by `DropsPlugin`.
 ///
 /// # What it does NOT do
 ///
@@ -500,7 +600,20 @@ impl Plugin for SfxPlugin {
         // register them too, but this plugin must also run without them.
         app.add_message::<VoxelBroken>();
         app.add_message::<VoxelPlaced>();
-        app.add_systems(Update, (mining_sfx_system, placement_sfx_system));
+        app.add_message::<MiningProgress>();
+        app.add_systems(
+            Update,
+            (
+                mining_sfx_system,
+                placement_sfx_system,
+                mining_progress_sfx_system,
+            ),
+        );
+        #[cfg(feature = "items")]
+        {
+            app.add_message::<crate::items::HotbarSelectionChanged>();
+            app.add_systems(Update, hotbar_sfx_system);
+        }
     }
 }
 
@@ -917,6 +1030,143 @@ mod tests {
         assert_eq!(read.len(), 1);
         assert_eq!(read[0].event, SfxEvent::BlockPlace);
         assert_eq!(read[0].position, Some(Vec3::new(1.0, 2.0, 3.0)));
+    }
+
+    // ─── Framework-emitted events (#202) ─────────────────────────────────────
+
+    /// `SfxPlugin` with a `Time` the test advances by hand.
+    fn manual_time_app() -> App {
+        let mut app = App::new();
+        app.init_resource::<Time>().add_plugins(SfxPlugin);
+        app
+    }
+
+    /// Runs one frame of `dt` seconds after writing `progress` (if any).
+    fn mining_frame(app: &mut App, dt: f32, progress: Option<(f32, Vec3)>) {
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs_f32(dt));
+        if let Some((progress, world_pos)) = progress {
+            app.world_mut().write_message(crate::world::MiningProgress {
+                progress,
+                world_pos,
+            });
+        }
+        app.update();
+    }
+
+    /// Requests written since the last call, by the reader `cursor`.
+    fn new_requests(
+        app: &App,
+        cursor: &mut bevy::ecs::message::MessageCursor<SfxRequest>,
+    ) -> Vec<SfxRequest> {
+        let messages = app.world().resource::<Messages<SfxRequest>>();
+        cursor.read(messages).cloned().collect()
+    }
+
+    /// Frames (counted from 1) in which a `Mining` request was written.
+    fn mining_frames(app: &mut App, frames: &[(f32, Option<(f32, Vec3)>)]) -> Vec<usize> {
+        let mut cursor = app.world().resource::<Messages<SfxRequest>>().get_cursor();
+        let mut with_request = Vec::new();
+        for (i, &(dt, progress)) in frames.iter().enumerate() {
+            mining_frame(app, dt, progress);
+            let mining = new_requests(app, &mut cursor)
+                .into_iter()
+                .filter(|r| r.event == SfxEvent::Mining)
+                .count();
+            assert!(mining <= 1, "frame {}: {mining} Mining requests", i + 1);
+            if mining == 1 {
+                with_request.push(i + 1);
+            }
+        }
+        with_request
+    }
+
+    #[test]
+    fn mining_interval_defaults_to_a_quarter_second() {
+        assert_eq!(SfxConfig::new().mining_interval, 0.25);
+    }
+
+    #[test]
+    fn first_mining_progress_requests_the_mining_sound_at_the_voxel() {
+        let mut app = manual_time_app();
+        let mut cursor = app.world().resource::<Messages<SfxRequest>>().get_cursor();
+        let pos = Vec3::new(4.5, 5.5, 6.5);
+        mining_frame(&mut app, 0.016, Some((0.01, pos)));
+        let requests = new_requests(&app, &mut cursor);
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].event, SfxEvent::Mining);
+        assert_eq!(requests[0].position, Some(pos));
+    }
+
+    #[test]
+    fn mining_sound_repeats_at_the_interval() {
+        let mut app = manual_time_app();
+        let pos = Vec3::splat(0.5);
+        let frames: Vec<_> = (1..=6)
+            .map(|i| (0.1, Some((0.05 * i as f32, pos))))
+            .collect();
+        assert_eq!(mining_frames(&mut app, &frames), vec![1, 4]);
+    }
+
+    #[test]
+    fn break_frame_requests_no_mining_sound() {
+        let mut app = manual_time_app();
+        let pos = Vec3::splat(0.5);
+        let frames = [(0.1, Some((0.5, pos))), (0.3, Some((1.0, pos)))];
+        assert_eq!(mining_frames(&mut app, &frames), vec![1]);
+    }
+
+    #[test]
+    fn another_voxel_or_a_restart_requests_the_mining_sound_at_once() {
+        let mut app = manual_time_app();
+        let a = Vec3::splat(0.5);
+        let b = Vec3::new(1.5, 0.5, 0.5);
+        let frames = [
+            (0.1, Some((0.1, a))),
+            // Another position.
+            (0.1, Some((0.1, b))),
+            (0.1, Some((0.2, b))),
+            // Released (no progress), then restarted on the same voxel.
+            (0.1, None),
+            (0.1, Some((0.05, b))),
+            // Mining the next voxel right after breaking one.
+            (0.1, Some((1.0, b))),
+            (0.1, Some((0.05, a))),
+        ];
+        assert_eq!(mining_frames(&mut app, &frames), vec![1, 2, 5, 7]);
+    }
+
+    #[test]
+    fn invalid_mining_interval_keeps_only_the_first_request() {
+        for interval in [f32::NAN, f32::INFINITY, 0.0, -1.0] {
+            let mut app = manual_time_app();
+            app.world_mut().resource_mut::<SfxConfig>().mining_interval = interval;
+            let pos = Vec3::splat(0.5);
+            let frames: Vec<_> = (1..=10)
+                .map(|i| (0.1, Some((0.01 * i as f32, pos))))
+                .collect();
+            assert_eq!(
+                mining_frames(&mut app, &frames),
+                vec![1],
+                "interval = {interval}"
+            );
+        }
+    }
+
+    #[cfg(feature = "items")]
+    #[test]
+    fn hotbar_selection_change_requests_the_hotbar_sound() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins).add_plugins(SfxPlugin);
+        let mut cursor = app.world().resource::<Messages<SfxRequest>>().get_cursor();
+        app.world_mut()
+            .write_message(crate::items::HotbarSelectionChanged { slot: 3 });
+        app.update();
+        let requests = new_requests(&app, &mut cursor);
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].event, SfxEvent::HotbarScroll);
+        assert_eq!(requests[0].position, None);
     }
 
     #[test]

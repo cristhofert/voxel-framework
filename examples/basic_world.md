@@ -96,7 +96,9 @@
 
   insert_resource inserts a Resource directly. Here we build an SfxConfig and map game events
   (SfxEvent::Mining, SfxEvent::BlockPlace, etc.) to lists of .ogg files. The audio system uses
-  round-robin to rotate through the files so it doesn't always play the same sound.
+  round-robin to rotate through the files so it doesn't always play the same sound. The framework
+  requests every one of these events itself (mining every 0.25 s by default, see
+  SfxConfig::mining_interval); registering files is all the game does.
 
   GeneratorResource (lines 78–80)
 
