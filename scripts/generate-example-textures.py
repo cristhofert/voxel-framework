@@ -33,7 +33,7 @@ def t(name):
     return d
 @t("basic_world/stone")
 def _(): return stone(1)[0]
-@t("minetest/stone")
+@t("survival_terrain/stone")
 def _(): return stone(2)[0]
 @t("basic_world/iron_ore")
 def _(): img, r, px = stone(3); blobs(px, r, (196, 150, 118), 6); return img
@@ -47,28 +47,28 @@ def _():
     return img
 @t("basic_world/rare_ore")
 def _(): img, r, px = stone(5); blobs(px, r, (60, 200, 170), 5); speckle(px, r, (200, 255, 240), 10); return img
-@t("minetest/grass_top")
+@t("survival_terrain/grass_top")
 def _(): img, r, px = base(6, (88, 150, 64), 18); speckle(px, r, (60, 120, 45), 90); speckle(px, r, (120, 180, 80), 50); return img
-@t("minetest/dirt")
+@t("survival_terrain/dirt")
 def _(): img, r, px = base(7, (128, 92, 62), 16); speckle(px, r, (95, 68, 45), 80, 2); return img
-@t("minetest/sand")
+@t("survival_terrain/sand")
 def _(): img, r, px = base(8, (220, 205, 150), 10); speckle(px, r, (195, 180, 125), 60); return img
-@t("minetest/gravel")
+@t("survival_terrain/gravel")
 def _(): img, r, px = base(9, (130, 125, 120), 10); blobs(px, r, (100, 96, 92), 18); blobs(px, r, (160, 155, 150), 10); return img
-@t("minetest/snow")
+@t("survival_terrain/snow")
 def _(): img, r, px = base(10, (240, 244, 250), 6); speckle(px, r, (215, 222, 235), 40); return img
-@t("minetest/wood_log")
+@t("survival_terrain/wood_log")
 def _():
     img, r, px = base(11, (110, 82, 50), 8)
     for x in range(S):
         if x % 5 == 0 or r.random() < 0.08:
             for y in range(S): px[x, y] = tuple(clamp(c + r.uniform(-8, 8)) for c in (80, 58, 34)) + (255,)
     return img
-@t("minetest/leaves")
+@t("survival_terrain/leaves")
 def _():
     img, r, px = base(12, (60, 125, 50), 22); speckle(px, r, (35, 85, 30), 120); speckle(px, r, (95, 160, 70), 60)
     return img
-@t("minetest/water")
+@t("survival_terrain/water")
 def _():
     img, r, px = base(13, (50, 100, 200), 8)
     for y in range(S):

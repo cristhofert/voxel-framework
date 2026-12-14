@@ -51,7 +51,7 @@
   WorldConfig is the framework struct holding: world name, spawn position, chunk load radius, generator seed, etc.
 
   windows(2) is a Rust iterator adapter that iterates the slice in sliding windows of size 2:
-  ["--world", "minetest"], ["minetest", "something"], etc. It filters for the window where
+  ["--world", "my_world"], ["my_world", "something"], etc. It filters for the window where
   w[0] == "--world" and takes w[1].
 
   ---

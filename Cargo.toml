@@ -145,8 +145,8 @@ path = "examples/visual_check.rs"
 required-features = ["items"]
 
 [[example]]
-name = "minetest"
-path = "examples/minetest.rs"
+name = "survival_terrain"
+path = "examples/survival_terrain.rs"
 required-features = ["items", "crafting", "mobs"]
 
 # Optimize dependencies in debug builds for acceptable performance during development.

@@ -1,0 +1,7 @@
+# Template world configuration for `cargo run --example survival_terrain`.
+# Loaded on the first run, when ./worlds/survival_terrain/world.json does not exist yet.
+world_name = "survival_terrain"
+seed = 42
+spawn_position = [8.0, 60.0, 8.0]
+load_distance = 150.0
+unload_distance = 200.0

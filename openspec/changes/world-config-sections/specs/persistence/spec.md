@@ -59,6 +59,6 @@ read as without them. The example configurations MUST NOT contain them.
 
 #### Scenario: The example configurations have no presentation sections
 
-- GIVEN `examples/basic_world.toml` and `examples/minetest.toml`
+- GIVEN `examples/basic_world.toml` and `examples/survival_terrain.toml`
 - WHEN their text is inspected
 - THEN neither MUST contain a `[lighting]` or `[skybox]` section

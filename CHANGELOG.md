@@ -78,7 +78,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for the primary window). The cursor does not move. Systems that read
   `ButtonInput<MouseButton>` or `MouseWheel` messages, such as the mining,
   placement and hotbar input, can now be checked from a script;
-  `examples/automation/mouse_input.json` does it in `minetest`. Only with the
+  `examples/automation/mouse_input.json` does it in `survival_terrain`. Only with the
   `automation` feature. Source-breaking for code that matches
   `AutomationStep` exhaustively: it has two new variants, and the new
   `MouseButtonName` names the buttons (#188).
@@ -146,6 +146,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `&PlayerInventory<I>`; for a size other than 9 add `HotbarLayoutPlugin`;
   move extra slots to a `ContainerComponent<I>`; replace field accesses with
   the accessors.
+- The `minetest` example is renamed `survival_terrain`, so the framework
+  names no existing game: `examples/survival_terrain.rs`, its template
+  `examples/survival_terrain.toml`, its assets under
+  `assets/survival_terrain/` and the automation script
+  `examples/automation/survival_terrain_hud_behind_menu.json`. Run it with
+  `cargo run --example survival_terrain`. It now saves in
+  `worlds/survival_terrain/`: a save in `worlds/minetest/` is no longer
+  loaded; rename that folder to keep it (#178).
+
 - **Breaking:** the player's health is a stat and effects belong to the
   game. `PlayerHealth` is removed: the health is the stat
   `PlayerConfig::health_stat` (default `"health"`) in the `StatSet` that every
@@ -248,16 +257,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   traits are the engine contract and registries hold game data (#179).
 - `docs/verification/render-distance-saved.md` records two window checks the
   0.14.0 archive reports listed as never made: a start with a saved render
-  distance of 9 chunks, and `minetest` with its load distance of 150 world
+  distance of 9 chunks, and `survival_terrain` with its load distance of 150 world
   units. `examples/automation/render_distance_saved.json` repeats them. No
   library change.
 
 ### Fixed
 
-- The `minetest` example now starts with its tools, dirt and rocks: it
+- The `survival_terrain` example now starts with its tools, dirt and rocks: it
   filled its starting inventory before the container existed, so the
   inventory stayed empty.
-- `minetest` and `basic_world` no longer panic at startup in
+- `survival_terrain` and `basic_world` no longer panic at startup in
   `assemble_texture_array` in some runs ("Pixel data, size and format have to
   match"): the grey placeholder of their texture array was a
   `RenderAssetUsages::RENDER_WORLD` image, whose pixels Bevy takes at the
@@ -278,19 +287,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `items` alone (`--no-default-features --features items`) it did not compile,
   because `WorldManifestPlugin` and `WorldConfig::from_world_dir` require
   `crafting`. Example only: no library change (#184).
-- The `minetest` example hides its own HUD while the pause menu or the
+- The `survival_terrain` example hides its own HUD while the pause menu or the
   settings screen is open: the label of the voxel in view and the panel of
   active effects stayed drawn over both. The panel also sat on top of the
-  label; it is now below it. `examples/automation/minetest_hud_behind_menu.json`
+  label; it is now below it. `examples/automation/survival_terrain_hud_behind_menu.json`
   shows the four states. Example only: no library change (#168).
-- The `minetest` and `basic_world` examples keep a load distance that is not a
+- The `survival_terrain` and `basic_world` examples keep a load distance that is not a
   whole number of chunks. Each had its own code to save and apply the
   settings, which set the load distance to the saved count times 16 and the
   unload distance to that plus 32: with the 150 and 200 world units of
-  `minetest`, the second start ran with 144 and 176. Both now use
+  `survival_terrain`, the second start ran with 144 and 176. Both now use
   `SettingsPlugin`, and `--game-settings` of `basic_world` only adds its two
   options. Examples only: no library change (#167).
-- The `minetest` and `basic_world` examples no longer show text in Spanish:
+- The `survival_terrain` and `basic_world` examples no longer show text in Spanish:
   the label of the voxel in view (`Looking at: …`), the title of the
   inventory panel and the message printed when a world's TOML file cannot be
   loaded. The label showed a box instead of its dash when nothing was in

@@ -116,7 +116,7 @@ collection/expiration demo. These plugins are not added by convenience bundles.
 
 - This is a framework/library, not a complete editor or standalone game. Your
   game crate still owns window setup, input choices, game state, and custom UX.
-- `basic_world`, `minetest` and the other graphical examples require a working
+- `basic_world`, `survival_terrain` and the other graphical examples require a working
   display. `content_definitions`, `stats_definitions`, `effect_definitions` and
   `hud` use `MinimalPlugins` and run headlessly in a terminal.
   Headless examples and tests do not replace manual playtesting of the
@@ -298,7 +298,7 @@ cargo run --example basic_world
 | `ui_styling` | Graphical; display required; feature-independent | The loading screen layout and the text shadow of a retained HUD element over bright terrain |
 | `visual_check` | Graphical; display required; requires `items` | One flag per optional presentation feature of the 0.13 line, for automated visual checks |
 | `basic_world` | Graphical; display required; requires `items` and `crafting` (enabled by default) | Small playable asteroid world; see [`examples/basic_world.md`](examples/basic_world.md) |
-| `minetest` | Graphical; display required; requires `items`, `crafting`, and `mobs` (enabled by default) | Larger integration example, including day/night mob spawn rules |
+| `survival_terrain` | Graphical; display required; requires `items`, `crafting`, and `mobs` (enabled by default) | Larger integration example, including day/night mob spawn rules |
 | `drops` | Graphical; display required; requires `items` | Visible drops, collection and expiry; see [the drop guide](docs/drops.md) |
 | `hotbar_icons` | Graphical; display required; requires `items` | Inventory-backed hotbar icons and layout checks; see [the hotbar guide](docs/hotbar.md) |
 | `player_focus` | Graphical; display required | Diagnostic for click-to-capture, Escape and focus loss |
@@ -1493,7 +1493,7 @@ The framework never changes the health over time and has no built-in effects.
 A game with effects (`EffectRegistry`, `ActiveEffectSet`, or its own) writes
 `PlayerModifiers`, which the player and the mining adapter read: `speed`,
 `jump` and `gravity` for movement, `mining_speed` for the tool, and
-`damage_taken` for incoming damage, all `1.0` by default. `minetest` shows
+`damage_taken` for incoming damage, all `1.0` by default. `survival_terrain` shows
 eight effects built this way.
 
 There is no death screen and no delay: the respawn happens in the frame of
@@ -2015,7 +2015,7 @@ The group adds Bevy's task pools (terrain generation runs on the async compute p
 
 `HeadlessPlugins::without_generation()` adds `GenerationOffPlugin`, which keeps `GeneratorSystems` from running: requested chunks are neither generated nor restored from disk, and chunks the test spawns and registers in `ChunkManager` stay as they are. The generator plugins stay in the app, so the composition is the same.
 
-The group does not move saved data: `PlayerPlugin`, `PersistencePlugin` and `SettingsPlugin` still write under `worlds/<name>/`. In tests, insert `WorldDataDir` (after `PlayerPlugin`) and `PersistenceConfig` pointing at a temporary directory. The framework's `tests/headless.rs` runs a composition close to the `minetest` example this way.
+The group does not move saved data: `PlayerPlugin`, `PersistencePlugin` and `SettingsPlugin` still write under `worlds/<name>/`. In tests, insert `WorldDataDir` (after `PlayerPlugin`) and `PersistenceConfig` pointing at a temporary directory. The framework's `tests/headless.rs` runs a composition close to the `survival_terrain` example this way.
 
 ## Test Automation
 

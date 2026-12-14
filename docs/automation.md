@@ -85,7 +85,7 @@ settings submenu and exits by itself. It leaves in `./automation/`:
   included (`"visible": false`).
 - `report.json`: every step, whether it succeeded, and the error if one failed.
 
-The `minetest` example accepts the same two flags. Its player walks with
+The `survival_terrain` example accepts the same two flags. Its player walks with
 gravity instead of flying, and its log reports every damage and respawn of
 the player, so it is the one to use for falls and landings.
 
@@ -309,7 +309,7 @@ any other plugin.
   window), check with Bevy's `world.query` on `CursorOptions` that
   `grab_mode` is `Locked`, then use `camera_teleport` to lift the player.
   `docs/verification/player-fall.md` records a run done this way with the
-  `minetest` example.
+  `survival_terrain` example.
 - There is one script per run and no branching. Use the remote endpoint for
   anything conditional.
 - Mouse movement, the cursor position and clicks at screen coordinates are

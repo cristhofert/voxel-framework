@@ -316,7 +316,7 @@ does nothing:
 | `cargo run --example ui_styling` | Graphical; display required; feature-independent | See the loading screen layout and the HUD text shadow over bright terrain |
 | `cargo run --example visual_check -- --static-sky` | Graphical; display required; requires `items` (enabled by default) | Turn on one optional presentation feature per flag (particles, static sky, lighting, crosshair styles, mining overlay, hotbar style, fonts, camera response) |
 | `cargo run --example basic_world` | Graphical; display required; requires `items` and `crafting` (enabled by default) | Run the small playable asteroid example |
-| `cargo run --example minetest` | Graphical; display required; requires `items`, `crafting`, and `mobs` (enabled by default) | Run the larger integration example |
+| `cargo run --example survival_terrain` | Graphical; display required; requires `items`, `crafting`, and `mobs` (enabled by default) | Run the larger integration example |
 
 ## Where to look next
 
@@ -328,7 +328,7 @@ does nothing:
 - **[examples/basic_world.rs](./examples/basic_world.rs)** — minimal working game
   (asteroid world, texture array, player). Walkthrough in
   [examples/basic_world.md](./examples/basic_world.md).
-- **[examples/minetest.rs](./examples/minetest.rs)** — advanced example
+- **[examples/survival_terrain.rs](./examples/survival_terrain.rs)** — advanced example
   (`items,crafting,mobs`).
 - **[examples/content_definitions.rs](./examples/content_definitions.rs)**,
   **[examples/stats_definitions.rs](./examples/stats_definitions.rs)**, and

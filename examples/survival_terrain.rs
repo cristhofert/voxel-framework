@@ -1,4 +1,4 @@
-//! Minetest-style example — grounded terrain world with gravity, jump, mining.
+//! Survival-style terrain example — grounded terrain world with gravity, jump, mining.
 //!
 //! Controls:
 //!   WASD — walk  |  Space — jump  |  Mouse — look
@@ -334,7 +334,7 @@ fn main() -> AppExit {
         std::process::exit(2);
     }
 
-    let world_config = load_world_config("minetest");
+    let world_config = load_world_config("survival_terrain");
 
     let player_config = PlayerConfig {
         spawn_position: Vec3::new(8.0, 60.0, 8.0),
@@ -592,36 +592,39 @@ fn setup_drops(mut drops: ResMut<BlockDropRegistry<DefaultItem>>) {
 
 /// Registers sound effect asset paths.
 ///
-/// Place `.ogg` files under `assets/minetest/audio/` to hear in-game audio.
+/// Place `.ogg` files under `assets/survival_terrain/audio/` to hear in-game audio.
 /// Missing files are silently ignored by Bevy's asset server.
 fn setup_audio(mut cfg: ResMut<SfxConfig>) {
     cfg.register(
         SfxEvent::MiningComplete,
         vec![
-            "minetest/audio/impactMining_000.ogg",
-            "minetest/audio/impactMining_001.ogg",
-            "minetest/audio/impactMining_002.ogg",
-            "minetest/audio/impactMining_003.ogg",
-            "minetest/audio/impactMining_004.ogg",
+            "survival_terrain/audio/impactMining_000.ogg",
+            "survival_terrain/audio/impactMining_001.ogg",
+            "survival_terrain/audio/impactMining_002.ogg",
+            "survival_terrain/audio/impactMining_003.ogg",
+            "survival_terrain/audio/impactMining_004.ogg",
         ],
     );
     cfg.register(
         SfxEvent::BlockPlace,
         vec![
-            "minetest/audio/impactGeneric_light_000.ogg",
-            "minetest/audio/impactGeneric_light_001.ogg",
-            "minetest/audio/impactGeneric_light_002.ogg",
+            "survival_terrain/audio/impactGeneric_light_000.ogg",
+            "survival_terrain/audio/impactGeneric_light_001.ogg",
+            "survival_terrain/audio/impactGeneric_light_002.ogg",
         ],
     );
-    cfg.register(SfxEvent::ItemPickup, vec!["minetest/audio/click1.ogg"]);
+    cfg.register(
+        SfxEvent::ItemPickup,
+        vec!["survival_terrain/audio/click1.ogg"],
+    );
     cfg.register(
         SfxEvent::Footstep(0),
         vec![
             // generic / stone
-            "minetest/audio/impactGeneric_light_000.ogg",
-            "minetest/audio/impactGeneric_light_001.ogg",
-            "minetest/audio/impactGeneric_light_002.ogg",
-            "minetest/audio/impactTin_medium_002.ogg",
+            "survival_terrain/audio/impactGeneric_light_000.ogg",
+            "survival_terrain/audio/impactGeneric_light_001.ogg",
+            "survival_terrain/audio/impactGeneric_light_002.ogg",
+            "survival_terrain/audio/impactTin_medium_002.ogg",
         ],
     );
 }
@@ -693,15 +696,15 @@ fn setup_textures(
     let placeholder_handle = images.add(placeholder);
 
     // Layers 1–9: actual block textures.
-    let grass = asset_server.load("minetest/textures/grass_top.png");
-    let dirt = asset_server.load("minetest/textures/dirt.png");
-    let stone = asset_server.load("minetest/textures/stone.png");
-    let sand = asset_server.load("minetest/textures/sand.png");
-    let wood = asset_server.load("minetest/textures/wood_log.png");
-    let leaves = asset_server.load("minetest/textures/leaves.png");
-    let gravel = asset_server.load("minetest/textures/gravel.png");
-    let snow = asset_server.load("minetest/textures/snow.png");
-    let water = asset_server.load("minetest/textures/water.png");
+    let grass = asset_server.load("survival_terrain/textures/grass_top.png");
+    let dirt = asset_server.load("survival_terrain/textures/dirt.png");
+    let stone = asset_server.load("survival_terrain/textures/stone.png");
+    let sand = asset_server.load("survival_terrain/textures/sand.png");
+    let wood = asset_server.load("survival_terrain/textures/wood_log.png");
+    let leaves = asset_server.load("survival_terrain/textures/leaves.png");
+    let gravel = asset_server.load("survival_terrain/textures/gravel.png");
+    let snow = asset_server.load("survival_terrain/textures/snow.png");
+    let water = asset_server.load("survival_terrain/textures/water.png");
 
     commands.insert_resource(PendingTextures {
         handles: vec![
