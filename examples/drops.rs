@@ -71,8 +71,7 @@ fn controls(
         if collectors.is_empty() {
             commands.spawn((
                 ItemCollector,
-                PrimaryContainer,
-                ContainerComponent::<DefaultItem>::new(9),
+                PlayerInventory::<DefaultItem>::new(),
                 Transform::default(),
             ));
         } else {

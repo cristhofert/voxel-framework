@@ -3119,13 +3119,17 @@ mod gameplay_input_tests {
                 items
             });
         // Dirt to place in slot 3, the one the tests select with Digit4.
-        let mut container = crate::items::inventory::ContainerComponent::<DefaultItem>::new(9);
-        container.0.slots[3] = Some(crate::items::inventory::InventorySlot {
-            item: DefaultItem::Dirt,
-            count: 64,
-        });
-        app.world_mut()
-            .spawn((container, crate::items::inventory::PrimaryContainer));
+        let mut container = crate::items::PlayerInventory::<DefaultItem>::new();
+        container
+            .set_hotbar_slot(
+                3,
+                Some(crate::items::inventory::InventorySlot {
+                    item: DefaultItem::Dirt,
+                    count: 64,
+                }),
+            )
+            .unwrap();
+        app.world_mut().spawn(container);
         if pause_menu {
             app.init_state::<PauseMenuState>();
             configure_gameplay_input(&mut app);
@@ -3186,7 +3190,7 @@ mod gameplay_input_tests {
     }
 
     fn selected(app: &App) -> usize {
-        app.world().resource::<HotbarState>().selected
+        app.world().resource::<HotbarState>().selected()
     }
 
     fn tap_key(app: &mut App, key: KeyCode) {

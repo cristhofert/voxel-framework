@@ -60,8 +60,20 @@ decision after validation.
 
 ## Inventory-backed hotbar
 
-With `items`, add `HotbarContentPlugin<I>` alongside `HotbarUiPlugin` to display
-the unique primary container's icons, quantities, and selected item name.
+With `items`, the hotbar has `HOTBAR_SLOTS` (9) slots and the player inventory
+is a `PlayerInventory<I>`: those 9 slots and one equipment slot, with private
+fields. There is no built-in storage; extra slots are a `ContainerComponent<I>`
+of the game's own. Another hotbar size comes only from the opt-in
+`HotbarLayoutPlugin::new(n)`, with `PlayerInventory::with_layout(&layout)`.
+
+```rust
+fn spawn_inventory(mut commands: Commands) {
+    commands.spawn(PlayerInventory::<DefaultItem>::new());
+}
+```
+
+Add `HotbarContentPlugin<I>` alongside `HotbarUiPlugin` to display the player
+inventory's icons, quantities, and selected item name.
 Register explicit associations with `ItemIconPalette<I>::register_voxel` to
 reuse material colors without images or matching item/voxel IDs.
 The existing slot-only UI remains available. See [the hotbar guide](docs/hotbar.md)
@@ -892,17 +904,17 @@ App::new()
 from the others, and it is not used while a `DropLifetime` exists. For one
 duration everywhere, insert `DropLifetime` and leave this field alone.
 
-On each respawn, every occupied slot of the `PrimaryContainer` becomes one
-drop at the place of death and the slot is emptied; the capacity and the
-hotbar selection stay. The drops appear after the player was moved, so they
+On each respawn, every occupied hotbar slot of the `PlayerInventory`, and its
+equipment slot, becomes one drop at the place of death and the slot is
+emptied; the number of slots and the hotbar selection stay. The drops appear after the player was moved, so they
 are not collected back at once, unless the player died within pickup range of
 its spawn point. Drops are not saved to disk: they are lost when the game
 closes, like every other drop.
 
 ## Inventory and Crafting
 
-With `items`, `Inventory<I>` and `ContainerComponent<I>` implement
-`Container<I>` using the ordinary Rust API. With `crafting`, recipe input and
+With `items`, `Inventory<I>`, `ContainerComponent<I>` and `PlayerInventory<I>`
+(over its hotbar slots) implement `Container<I>` using the ordinary Rust API. With `crafting`, recipe input and
 output quantities are aggregated by `ItemType` equality in first-occurrence
 order, not by serialized bytes. Zero quantities are ignored, empty recipes are
 allowed, and positive default/`is_empty()` items or totals above `u32::MAX` make
@@ -911,10 +923,12 @@ a recipe invalid. `can_craft` checks ingredients only, not output capacity.
 Built-in containers stage consumption and production privately, then commit
 only a complete exchange. Capacity is evaluated **after consumption**, so an
 ingredient can free a slot for a different output. Failed exchanges leave the
-inventory unchanged. Live stacks must be positive and non-empty, `capacity`
-must equal `slots.len()`, and each item's aggregate quantity must fit `u32`.
-`add` returns all unaccepted quantities, including representational overflow;
-`count_of` defensively saturates for malformed public fields.
+inventory unchanged. Live stacks must be positive and non-empty, and each
+item's aggregate quantity must fit `u32`. The fields of `Inventory` are
+private: `capacity()` is fixed at construction, `slots()` and `slot(i)` read,
+and `set_slot`, `take_slot` and `remove_from_slot` write, rejecting an invalid
+stack with `InventorySlotError` and changing nothing. `add` returns all
+unaccepted quantities, including representational overflow.
 
 An item can limit how many units one slot holds by overriding
 `ItemType::max_stack` (default `u32::MAX`, which keeps every unit in one
@@ -957,8 +971,18 @@ atomic hook when all-or-nothing crafting is required.
 
 ### Inventory JSON persistence
 
+`save_player_inventory(&inventory, path)` writes a `PlayerInventory`:
+`{"format": 2, "hotbar": [...], "equipment": ...}`, one entry per hotbar slot,
+each `null` or `{ "item_byte", "count" }`. `load_player_inventory(path, &layout)`
+reads that file and also the file `save_inventory` wrote from a former primary
+container. A stack keeps its slot when its index is below the hotbar size;
+the others are added to the hotbar and what finds no room is returned in
+`LoadedPlayerInventory::overflow`, for the game to put in a container of its
+own or drop. No item is lost. A framework older than 0.15 cannot read the new
+file.
+
 `save_inventory` and `load_inventory` keep their existing signatures and JSON
-schema. Saving a malformed source returns an `InvalidInput` I/O error. Loading
+schema, for general containers. Saving a malformed source returns an `InvalidInput` I/O error. Loading
 rejects a capacity/slot-length mismatch or per-item aggregate overflow with
 `InvalidData`; malformed JSON is also an error. Zero-count entries and item
 bytes decoded as unknown/default/`is_empty()` become `None` at the same indexes.
@@ -1236,7 +1260,7 @@ app.insert_resource(PlacementConfig { cooldown: 0.5 });
 
 `PlacementInputPlugin<V, I>` (feature `items`) is the input adapter: on a
 right-button press it places the voxel of the item in the selected hotbar slot
-of the `PrimaryContainer`, against the face the camera looks at within
+of the `PlayerInventory`, against the face the camera looks at within
 `INTERACTION_REACH` (6 world units, as for mining), and removes one item from that slot
 when the voxel is placed. Which voxel an item places is game data in the item
 registry:

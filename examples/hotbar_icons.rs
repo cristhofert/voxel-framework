@@ -32,9 +32,10 @@ fn main() {
         ..default()
     }))
     .insert_resource(ClearColor(Color::srgb(0.035, 0.045, 0.065)))
-    .insert_resource(HotbarState::new(14))
     .add_plugins((
         HotbarPlugin,
+        // Fourteen slots instead of the default nine.
+        HotbarLayoutPlugin::new(14),
         HotbarUiPlugin,
         HotbarContentPlugin::<DefaultItem>::new(),
     ))
@@ -46,7 +47,11 @@ fn main() {
     app.run();
 }
 
-fn setup(mut commands: Commands, mut icons: ResMut<ItemIconPalette<DefaultItem>>) {
+fn setup(
+    mut commands: Commands,
+    mut icons: ResMut<ItemIconPalette<DefaultItem>>,
+    layout: Res<HotbarLayout>,
+) {
     commands.spawn(Camera2d);
     // Explicit associations: fragment byte 20 is not Rock voxel byte 1.
     icons.register_voxel(DefaultItem::RockFragment, DefaultVoxel::Rock);
@@ -54,7 +59,7 @@ fn setup(mut commands: Commands, mut icons: ResMut<ItemIconPalette<DefaultItem>>
     icons.register_voxel(DefaultItem::RareMineral, DefaultVoxel::RareMineral);
     icons.register_voxel(DefaultItem::IronOre, DefaultVoxel::IronOre);
     // WoodenPickaxe is intentionally unregistered to demonstrate '?'.
-    let mut container = ContainerComponent::<DefaultItem>::new(14);
+    let mut container = PlayerInventory::<DefaultItem>::with_layout(&layout);
     for (index, item, count) in [
         (0, DefaultItem::RockFragment, 1),
         (1, DefaultItem::Crystal, 12),
@@ -62,9 +67,11 @@ fn setup(mut commands: Commands, mut icons: ResMut<ItemIconPalette<DefaultItem>>
         (4, DefaultItem::RareMineral, 7),
         (13, DefaultItem::IronOre, 3),
     ] {
-        container.0.slots[index] = Some(InventorySlot { item, count });
+        container
+            .set_hotbar_slot(index, Some(InventorySlot { item, count }))
+            .unwrap();
     }
-    commands.spawn((PrimaryContainer, container));
+    commands.spawn(container);
     commands.spawn((
         Text::new("Material icons\n1-9 / wheel: select   A: add rock   C: clear slot"),
         TextFont {
@@ -83,18 +90,16 @@ fn setup(mut commands: Commands, mut icons: ResMut<ItemIconPalette<DefaultItem>>
 fn edit_inventory(
     keys: Res<ButtonInput<KeyCode>>,
     hotbar: Res<HotbarState>,
-    mut containers: Query<&mut ContainerComponent<DefaultItem>, With<PrimaryContainer>>,
+    mut containers: Query<&mut PlayerInventory<DefaultItem>>,
 ) {
     let Ok(mut container) = containers.single_mut() else {
         return;
     };
     if keys.just_pressed(KeyCode::KeyA) {
-        container.0.add(DefaultItem::RockFragment, 1);
+        container.add(DefaultItem::RockFragment, 1);
     }
-    if keys.just_pressed(KeyCode::KeyC)
-        && let Some(slot) = container.0.slots.get_mut(hotbar.selected)
-    {
-        *slot = None;
+    if keys.just_pressed(KeyCode::KeyC) {
+        container.take_hotbar_slot(hotbar.selected());
     }
 }
 

@@ -85,7 +85,6 @@ fn main() -> AppExit {
         ..default()
     }))
     .insert_resource(ClearColor(Color::srgb(0.035, 0.045, 0.065)))
-    .insert_resource(HotbarState::new(9))
     .add_plugins(VoxelCorePlugin::<DefaultVoxel>::new())
     .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
     .insert_resource(GeneratorResource::<DefaultVoxel> {
@@ -161,10 +160,12 @@ fn setup(
         Transform::from_xyz(8.0, 6.0, 30.0).looking_at(Vec3::new(8.0, 6.0, -1.0), Vec3::Y),
     ));
 
-    let mut container = ContainerComponent::<DefaultItem>::new(9);
+    let mut container = PlayerInventory::<DefaultItem>::new();
     for (slot, (voxel, item)) in COLUMNS.into_iter().enumerate() {
         icons.register_voxel(item, voxel);
-        container.0.slots[slot] = Some(InventorySlot { item, count: 1 });
+        container
+            .set_hotbar_slot(slot, Some(InventorySlot { item, count: 1 }))
+            .unwrap();
     }
-    commands.spawn((PrimaryContainer, container));
+    commands.spawn(container);
 }

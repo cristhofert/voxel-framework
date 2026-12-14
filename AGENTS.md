@@ -200,6 +200,18 @@ chunk: the light entity is despawned while the chunk is unloaded and returns
 when it loads. Records are not saved and are not removed when a voxel is
 broken; the game does both. See the README "Lighting" section.
 
+## Player inventory
+
+With `items`, the player inventory is one `PlayerInventory<I>` component: the
+9 hotbar slots (`HOTBAR_SLOTS`) and one equipment slot, with private fields.
+Hotbar slot *i* is the slot `HotbarState::selected()` names as *i*. Pickup,
+tool stats, placement, crafting and death drops read it; there is no
+built-in storage, so extra slots are a `ContainerComponent<I>` of the game's
+own. Another hotbar size only through `HotbarLayoutPlugin::new(n)` (in no
+bundle) plus `PlayerInventory::with_layout(&layout)`. Save it with
+`save_player_inventory` / `load_player_inventory`; the loader returns the
+stacks that do not fit instead of dropping them. See `docs/hotbar.md`.
+
 ## Player death
 
 With `PlayerPlugin`, every death is one respawn: full health, the player at
@@ -219,7 +231,7 @@ speed, damage taken) from its own effects.
 
 The inventory is untouched unless the game adds `DeathDropsPlugin<I>`
 (feature `items`, in no bundle), which leaves every stack of the
-`PrimaryContainer` at `died_at` as ordinary drops. A game makes ordinary
+`PlayerInventory` (hotbar and equipment slot) at `died_at` as ordinary drops. A game makes ordinary
 drops of its own with `spawn_dropped_item`. Every drop lasts 60 seconds
 unless the game inserts `DropLifetime::new(secs)`, which then applies to all
 of them alike, death drops included. See the README "Death and respawn" and

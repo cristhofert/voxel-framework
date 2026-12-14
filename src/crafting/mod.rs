@@ -46,7 +46,7 @@ use bevy::prelude::*;
 
 use crate::items::ItemType;
 use crate::items::inventory::{
-    Container, ContainerComponent, ContainerExchangeError, PrimaryContainer, normalize_quantities,
+    Container, ContainerExchangeError, PlayerInventory, normalize_quantities,
 };
 
 // ─── Data layer ───────────────────────────────────────────────────────────────
@@ -439,7 +439,7 @@ fn update_crafting_row_colors<I: ItemType>(
         &Interaction,
     )>,
     registry: Res<CraftingRegistry<I>>,
-    container_query: Query<&ContainerComponent<I>, With<PrimaryContainer>>,
+    container_query: Query<&PlayerInventory<I>>,
     state: Res<CraftingMenuState>,
 ) {
     if !state.visible {
@@ -452,7 +452,7 @@ fn update_crafting_row_colors<I: ItemType>(
         if row.recipe_index == usize::MAX {
             continue;
         }
-        let craftable = can_craft(&registry, &container.0, row.recipe_index);
+        let craftable = can_craft(&registry, container, row.recipe_index);
         let hovered = matches!(interaction, Interaction::Hovered | Interaction::Pressed);
 
         *bg = match (craftable, hovered) {
@@ -472,7 +472,7 @@ fn update_crafting_row_colors<I: ItemType>(
 fn handle_craft_click<I: ItemType>(
     row_q: Query<(&CraftingRecipeRow, &Interaction), Changed<Interaction>>,
     registry: Res<CraftingRegistry<I>>,
-    mut container_query: Query<&mut ContainerComponent<I>, With<PrimaryContainer>>,
+    mut container_query: Query<&mut PlayerInventory<I>>,
     state: Res<CraftingMenuState>,
 ) {
     if !state.visible {
@@ -486,7 +486,7 @@ fn handle_craft_click<I: ItemType>(
             continue;
         }
         if matches!(interaction, Interaction::Pressed) {
-            let _ = try_craft(&registry, &mut container.0, row.recipe_index);
+            let _ = try_craft(&registry, &mut *container, row.recipe_index);
         }
     }
 }
@@ -732,13 +732,13 @@ mod tests {
         );
         let mut inv = Inventory::new(2);
         inv.add(DefaultItem::IronOre, 3);
-        let before = inv.slots.clone();
+        let before = inv.slots().to_vec();
         assert!(!can_craft(&registry, &inv, 0));
         assert_eq!(
             try_craft(&registry, &mut inv, 0),
             Err(CraftingError::InsufficientIngredients)
         );
-        assert_eq!(inv.slots, before);
+        assert_eq!(inv.slots(), before);
         inv.add(DefaultItem::IronOre, 1);
         assert!(can_craft(&registry, &inv, 0));
         assert_eq!(try_craft(&registry, &mut inv, 0), Ok(()));
@@ -757,7 +757,7 @@ mod tests {
         assert!(can_craft(&registry, &inv, 0));
         assert_eq!(try_craft(&registry, &mut inv, 0), Ok(()));
         assert_eq!(inv.count_of(DefaultItem::Crystal), 3);
-        assert_eq!(inv.capacity, 1);
+        assert_eq!(inv.capacity(), 1);
     }
 
     #[test]
@@ -788,13 +788,13 @@ mod tests {
             let mut inv = Inventory::new(3);
             inv.add(DefaultItem::IronOre, 2);
             inv.add(DefaultItem::Crystal, u32::MAX);
-            let before = inv.slots.clone();
+            let before = inv.slots().to_vec();
             assert!(can_craft(&registry, &inv, 0));
             assert_eq!(
                 try_craft(&registry, &mut inv, 0),
                 Err(CraftingError::InventoryFull)
             );
-            assert_eq!(inv.slots, before);
+            assert_eq!(inv.slots(), before);
         }
     }
 
@@ -808,13 +808,13 @@ mod tests {
             for registry in [registry_for(&invalid, &[]), registry_for(&[], &invalid)] {
                 let mut inv = Inventory::new(1);
                 inv.add(DefaultItem::IronOre, u32::MAX);
-                let before = inv.slots.clone();
+                let before = inv.slots().to_vec();
                 assert!(!can_craft(&registry, &inv, 0));
                 assert_eq!(
                     try_craft(&registry, &mut inv, 0),
                     Err(CraftingError::InvalidRecipe)
                 );
-                assert_eq!(inv.slots, before);
+                assert_eq!(inv.slots(), before);
             }
         }
     }
@@ -841,14 +841,16 @@ mod tests {
     fn malformed_inventory_maps_to_inventory_full_without_mutation() {
         let registry = registry_for(&[], &[]);
         let mut inv = Inventory::<DefaultItem>::new(1);
-        inv.capacity = 2;
-        let before = inv.slots.clone();
+        inv.slots_mut_for_test()[0] = Some(crate::items::InventorySlot {
+            item: DefaultItem::Crystal,
+            count: 0,
+        });
+        let before = inv.clone();
         assert_eq!(
             try_craft(&registry, &mut inv, 0),
             Err(CraftingError::InventoryFull)
         );
-        assert_eq!(inv.slots, before);
-        assert_eq!(inv.capacity, 2);
+        assert_eq!(inv, before);
     }
 
     // A legacy implementor with no Clone/Debug/Serialize or exchange method.
@@ -889,7 +891,7 @@ mod tests {
             self.inventory.count_of(item)
         }
         fn capacity(&self) -> usize {
-            self.reported_capacity.unwrap_or(self.inventory.capacity)
+            self.reported_capacity.unwrap_or(self.inventory.capacity())
         }
         fn is_full(&self) -> bool {
             self.inventory.is_full()
@@ -897,10 +899,10 @@ mod tests {
         fn iter_slots(
             &self,
         ) -> impl Iterator<Item = Option<&crate::items::InventorySlot<DefaultItem>>> {
-            self.inventory.slots.iter().map(Option::as_ref)
+            self.inventory.slots().iter().map(Option::as_ref)
         }
         fn slot_at(&self, index: usize) -> Option<&crate::items::InventorySlot<DefaultItem>> {
-            self.inventory.slots.get(index).and_then(Option::as_ref)
+            self.inventory.slot(index)
         }
     }
 
@@ -908,12 +910,12 @@ mod tests {
     fn legacy_default_hook_is_nonmutating_and_normalized_fallback_succeeds() {
         let mut legacy = LegacyContainer::new(2);
         legacy.inventory.add(DefaultItem::IronOre, 4);
-        let before = legacy.inventory.slots.clone();
+        let before = legacy.inventory.slots().to_vec();
         assert_eq!(
             legacy.try_exchange_atomic(&[(DefaultItem::IronOre, 4)], &[]),
             None
         );
-        assert_eq!(legacy.inventory.slots, before);
+        assert_eq!(legacy.inventory.slots(), before);
         let registry = registry_for(
             &[(DefaultItem::IronOre, 2), (DefaultItem::IronOre, 2)],
             &[(DefaultItem::Crystal, 1), (DefaultItem::Crystal, 2)],
@@ -932,20 +934,20 @@ mod tests {
         );
         let mut legacy = LegacyContainer::new(1);
         legacy.inventory.add(DefaultItem::IronOre, 3);
-        let before = legacy.inventory.slots.clone();
+        let before = legacy.inventory.slots().to_vec();
         assert_eq!(
             try_craft(&registry, &mut legacy, 0),
             Err(CraftingError::InsufficientIngredients)
         );
-        assert_eq!(legacy.inventory.slots, before);
+        assert_eq!(legacy.inventory.slots(), before);
         legacy.inventory.add(DefaultItem::IronOre, 1);
-        let before = legacy.inventory.slots.clone();
+        let before = legacy.inventory.slots().to_vec();
         assert!(can_craft(&registry, &legacy, 0));
         assert_eq!(
             try_craft(&registry, &mut legacy, 0),
             Err(CraftingError::InventoryFull)
         );
-        assert_eq!(legacy.inventory.slots, before);
+        assert_eq!(legacy.inventory.slots(), before);
         assert!(legacy.removes.is_empty());
         assert!(legacy.adds.is_empty());
     }
@@ -995,12 +997,12 @@ mod tests {
         let registry = registry_for(&[], &[(DefaultItem::Crystal, 1)]);
         let mut legacy = LegacyContainer::new(1);
         legacy.inventory.add(DefaultItem::Crystal, u32::MAX);
-        let before = legacy.inventory.slots.clone();
+        let before = legacy.inventory.slots().to_vec();
         assert_eq!(
             try_craft(&registry, &mut legacy, 0),
             Err(CraftingError::InventoryFull)
         );
-        assert_eq!(legacy.inventory.slots, before);
+        assert_eq!(legacy.inventory.slots(), before);
         legacy.reported_capacity = Some(0); // checked subtraction, no panic.
         let empty = registry_for(&[], &[]);
         assert_eq!(
@@ -1143,11 +1145,11 @@ mod tests {
                 exchanges: vec![],
             };
             container.legacy.inventory.add(DefaultItem::IronOre, 1);
-            let before = container.legacy.inventory.slots.clone();
+            let before = container.legacy.inventory.slots().to_vec();
             let actual = try_craft(&registry, &mut container, 0).unwrap_err();
             assert_eq!(actual, expected);
             assert_eq!(exhaustive(actual), exhaustive(expected));
-            assert_eq!(container.legacy.inventory.slots, before);
+            assert_eq!(container.legacy.inventory.slots(), before);
             assert!(container.legacy.removes.is_empty());
             assert!(container.legacy.adds.is_empty());
         }
@@ -1159,12 +1161,12 @@ mod tests {
         for count in [3, 4, 5] {
             let mut inv = Inventory::new(1);
             inv.add(DefaultItem::IronOre, count);
-            let mut component = ContainerComponent(inv.clone());
+            let mut component = crate::items::ContainerComponent(inv.clone());
             assert_eq!(
                 try_craft(&registry, &mut component, 0),
                 try_craft(&registry, &mut inv, 0)
             );
-            assert_eq!(component.0.slots, inv.slots);
+            assert_eq!(component.0.slots(), inv.slots());
         }
     }
 

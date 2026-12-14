@@ -67,14 +67,15 @@ rules.
 
 ## 4. Inventory and hotbar
 
-- The hotbar has 9 slots and there is one equipment slot. The selected slot
-  is the held item. **Pending (#176).**
-- Whether the framework also has a fixed storage container (9 + 1, or
-  9 + 1 + storage) is **Open (#176)**.
+- The hotbar has 9 slots (`HOTBAR_SLOTS`) and there is one equipment slot,
+  both in `PlayerInventory`. The selected slot is the held item. **Holds.**
+- The framework has no built-in storage container (owner's decision of
+  2026-12-13: 9 + 1 only); extra storage is a `ContainerComponent` of the
+  game's own. **Holds.**
 - Stacks respect `ItemType::max_stack`; moving items between containers
   never creates or loses items. **Holds.**
-- A larger or different layout comes only from a named plugin, never from
-  changing the default one.
+- A larger or different layout comes only from a named plugin
+  (`HotbarLayoutPlugin`), never from changing the default one. **Holds.**
 
 ## 5. Interaction
 
