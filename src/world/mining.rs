@@ -54,7 +54,7 @@ use crate::chunk::Chunk;
 use crate::content::ItemRegistry;
 use crate::content::{BlockRegistry, DEFAULT_HARDNESS};
 #[cfg(feature = "items")]
-use crate::items::inventory::{ContainerComponent, PrimaryContainer};
+use crate::items::inventory::PlayerInventory;
 #[cfg(feature = "items")]
 use crate::items::{HotbarState, ItemType};
 #[cfg(feature = "items")]
@@ -524,14 +524,14 @@ impl Plugin for MiningPlugin {
 //
 // `MiningInputPlugin` and its companion `hotbar_to_tool_system` are gated on the
 // `items` feature because they require `ItemType`, `HotbarState`,
-// `ContainerComponent`, and `PrimaryContainer` — all of which live in
+// and `PlayerInventory` — all of which live in
 // `crate::items`. Disabling the feature compiles them out cleanly.
 
 /// Convenience plugin that wires mouse input to the mining API automatically.
 ///
 /// `MiningInputPlugin<V, I>` adds two [`Update`] systems:
 ///
-/// 1. `hotbar_to_tool_system` — reads the active hotbar slot from [`Inventory<I>`](crate::items::Inventory)
+/// 1. `hotbar_to_tool_system` — reads the active hotbar slot from [`PlayerInventory<I>`](crate::items::PlayerInventory)
 ///    and updates [`ToolStats`] with the slot's tool level and speed each frame.
 /// 2. `mining_input_system` — raycasts from the active [`Camera3d`] (max
 ///    `6.0` world units). While the **left mouse button** is held and the ray
@@ -550,9 +550,8 @@ impl Plugin for MiningPlugin {
 /// resources ([`MiningState`], [`MiningConfig`]) and message channels
 /// ([`VoxelBroken`], [`MiningProgress`]) are already registered.
 ///
-/// A player entity with [`crate::items::inventory::ContainerComponent<I>`] and
-/// [`crate::items::inventory::PrimaryContainer`] must be present (typically spawned
-/// in a `Startup` system).
+/// An entity with [`crate::items::inventory::PlayerInventory<I>`] must be
+/// present (typically spawned in a `Startup` system).
 ///
 /// # Example
 ///
@@ -606,14 +605,14 @@ impl<V: VoxelType, I: ItemType> Plugin for MiningInputPlugin<V, I> {
 
 /// Updates [`ToolStats`] from the active hotbar slot each frame.
 ///
-/// Reads the [`ContainerComponent`] on the [`PrimaryContainer`] entity.
+/// Reads the selected hotbar slot of the [`PlayerInventory`].
 /// If no such entity exists, resets to bare-hands stats silently.
 ///
 /// Added automatically by [`MiningInputPlugin`] — do not add manually.
 #[cfg(feature = "items")]
 pub fn hotbar_to_tool_system<I: ItemType>(
     hotbar: Res<HotbarState>,
-    container_query: Query<&ContainerComponent<I>, With<PrimaryContainer>>,
+    container_query: Query<&PlayerInventory<I>>,
     mut tool_stats: ResMut<ToolStats>,
     modifiers: Option<Res<PlayerModifiers>>,
     items: Option<Res<ItemRegistry<I>>>,
@@ -622,8 +621,7 @@ pub fn hotbar_to_tool_system<I: ItemType>(
         tool_stats.reset();
         return;
     };
-    let active_slot = hotbar.selected;
-    if let Some(slot) = container.0.slots.get(active_slot).and_then(|s| s.as_ref()) {
+    if let Some(slot) = container.hotbar_slot(hotbar.selected()) {
         // Without a registry, or without a definition, the item is a bare hand.
         let (level, speed) = items.as_deref().map_or((0, 1.0), |r| r.tool_of(slot.item));
         tool_stats.tool_level = level;
@@ -876,9 +874,9 @@ mod tests {
         app.init_resource::<HotbarState>()
             .init_resource::<ToolStats>()
             .add_systems(Update, hotbar_to_tool_system::<DefaultItem>);
-        let mut container = ContainerComponent::<DefaultItem>::new(9);
-        container.0.add(DefaultItem::IronPickaxe, 1);
-        app.world_mut().spawn((container, PrimaryContainer));
+        let mut container = crate::items::PlayerInventory::<DefaultItem>::new();
+        container.add(DefaultItem::IronPickaxe, 1);
+        app.world_mut().spawn(container);
 
         // Without a registry the held item is a bare hand.
         app.update();

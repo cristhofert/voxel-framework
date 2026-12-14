@@ -170,14 +170,16 @@ pub use crate::lighting::{
 // Items system
 #[cfg(feature = "items")]
 pub use crate::items::inventory::{
-    Container, ContainerComponent, ContainerExchangeError, PrimaryContainer,
+    Container, ContainerComponent, ContainerExchangeError, InventorySlotError, PlayerInventory,
 };
 #[cfg(feature = "items")]
 pub use crate::items::{
     DROP_LIFETIME_SECS, DROP_SPAWN_VELOCITY, DeathDropsConfig, DeathDropsPlugin, DefaultItem,
     DropLifetime, DropVisual, DropVisualConfig, DropVisualPlugin, DroppedItem, DropsPlugin,
-    HotbarPlugin, HotbarSelectionChanged, HotbarState, Inventory, InventorySlot, ItemCollector,
-    ItemPickedUp, ItemType, MagnetConfig, load_inventory, save_inventory, spawn_dropped_item,
+    HOTBAR_SLOTS, HotbarLayout, HotbarLayoutPlugin, HotbarPlugin, HotbarSelectionChanged,
+    HotbarState, Inventory, InventorySlot, ItemCollector, ItemPickedUp, ItemType,
+    LoadedPlayerInventory, MagnetConfig, load_inventory, load_player_inventory, save_inventory,
+    save_player_inventory, spawn_dropped_item,
 };
 
 // UI system

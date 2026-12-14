@@ -32,8 +32,7 @@ fn setup(
     commands.spawn((
         Transform::default(),
         ItemCollector,
-        PrimaryContainer,
-        ContainerComponent::<DefaultItem>::new(9),
+        PlayerInventory::<DefaultItem>::new(),
     ));
 }
 ```
@@ -44,7 +43,7 @@ begins: a broken voxel drops what `BlockDropRegistry` lists for its block in
 `BlockRegistry`, and nothing when either is missing. Your game
 still owns the camera, mining input, player movement, and UI. Drop and collector
 transforms must represent world positions (use unparented entities). The current
-pickup model expects exactly one collector and one primary container; they need
+pickup model expects exactly one collector and one `PlayerInventory`; they need
 not be the same entity. Ambiguous collectors disable spatial pickup, not expiry.
 
 `DropsPlugin<V, I>` spawns at the broken voxel center, attracts nearby drops,

@@ -29,7 +29,9 @@ use crate::effects::VoxelEffectsPlugin;
 use crate::fragments::FragmentPlugin;
 use crate::generator::{GeneratorPlugin, MultiGeneratorPlugin};
 #[cfg(feature = "items")]
-use crate::items::{DeathDropsPlugin, DropVisualPlugin, DropsPlugin, HotbarPlugin, ItemType};
+use crate::items::{
+    DeathDropsPlugin, DropVisualPlugin, DropsPlugin, HotbarLayoutPlugin, HotbarPlugin, ItemType,
+};
 use crate::lighting::{HeadlampPlugin, PlacedLightsPlugin, SceneLightingPlugin};
 use crate::mesh::MeshPlugin;
 #[cfg(feature = "mobs")]
@@ -137,6 +139,11 @@ impl<V: VoxelType> GameplayPlugin for PlayerPlugin<V> {}
 impl VoxelFrameworkPlugin for HotbarPlugin {}
 #[cfg(feature = "items")]
 impl GameplayPlugin for HotbarPlugin {}
+
+#[cfg(feature = "items")]
+impl VoxelFrameworkPlugin for HotbarLayoutPlugin {}
+#[cfg(feature = "items")]
+impl GameplayPlugin for HotbarLayoutPlugin {}
 
 #[cfg(feature = "items")]
 impl<V: VoxelType, I: ItemType> VoxelFrameworkPlugin for DropsPlugin<V, I> {}

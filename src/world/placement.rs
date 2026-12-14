@@ -335,7 +335,7 @@ impl Plugin for PlacementPlugin {
 /// 1. Advances the placement cooldown timer every frame via [`tick_placement`].
 /// 2. On a **right mouse button** press, reads the item in the selected
 ///    [`crate::items::HotbarState`] slot of the
-///    [`PrimaryContainer`](crate::items::inventory::PrimaryContainer) and the
+///    [`PlayerInventory`](crate::items::inventory::PlayerInventory) and the
 ///    voxel it places ([`crate::content::ItemRegistry::voxel_for`]).
 /// 3. Raycasts from the active [`Camera3d`] up to
 ///    [`INTERACTION_REACH`](super::INTERACTION_REACH) and calls [`try_place_voxel`] against the face it hits.
@@ -435,10 +435,7 @@ pub fn placement_input_system<V: VoxelType, I: crate::items::ItemType>(
     config: Res<PlacementConfig>,
     hotbar: Res<crate::items::hotbar::HotbarState>,
     items: Option<Res<crate::content::ItemRegistry<I>>>,
-    mut containers: Query<
-        &mut crate::items::inventory::ContainerComponent<I>,
-        With<crate::items::inventory::PrimaryContainer>,
-    >,
+    mut containers: Query<&mut crate::items::inventory::PlayerInventory<I>>,
     mut placed: MessageWriter<VoxelPlaced>,
     mut modified: MessageWriter<ChunkModified>,
     time: Res<Time>,
@@ -455,8 +452,8 @@ pub fn placement_input_system<V: VoxelType, I: crate::items::ItemType>(
     let Ok(mut container) = containers.single_mut() else {
         return;
     };
-    let slot_index = hotbar.selected;
-    let Some(held) = container.0.slots.get(slot_index).and_then(|s| s.as_ref()) else {
+    let slot_index = hotbar.selected();
+    let Some(held) = container.hotbar_slot(slot_index) else {
         return;
     };
     let Some(voxel) = items.voxel_for::<V>(held.item) else {
@@ -504,13 +501,7 @@ pub fn placement_input_system<V: VoxelType, I: crate::items::ItemType>(
     if was_placed {
         // One unit from the slot that was used, even when another slot holds
         // the same item.
-        let slot = &mut container.0.slots[slot_index];
-        if let Some(stack) = slot {
-            stack.count -= 1;
-            if stack.count == 0 {
-                *slot = None;
-            }
-        }
+        container.remove_from_hotbar_slot(slot_index, 1);
     }
 }
 
@@ -781,13 +772,12 @@ mod held_item_tests {
     use super::*;
     use crate::chunk::Chunk;
     use crate::content::{ItemDefinition, ItemRegistry};
-    use crate::items::inventory::{ContainerComponent, PrimaryContainer};
     use crate::items::{DefaultItem, HotbarState};
     use crate::voxel::DefaultTerrainVoxel as V;
 
     /// A wall of stone at `z = 4` in front of a camera at `camera_z` looking
-    /// down -Z, the right button pressed, the cooldown over, and a primary
-    /// container whose slot 0 (selected) holds `held`.
+    /// down -Z, the right button pressed, the cooldown over, and a player
+    /// inventory whose slot 0 (selected) holds `held`.
     fn app_holding(held: Option<(DefaultItem, u32)>, camera_z: f32) -> (App, Entity, Entity) {
         let mut items = ItemRegistry::<DefaultItem>::default();
         items
@@ -822,11 +812,11 @@ mod held_item_tests {
             Camera3d::default(),
             GlobalTransform::from_translation(Vec3::new(8.5, 8.5, camera_z)),
         ));
-        let mut container = ContainerComponent::<DefaultItem>::new(9);
+        let mut container = crate::items::PlayerInventory::<DefaultItem>::new();
         if let Some((item, count)) = held {
-            container.0.add(item, count);
+            container.add(item, count);
         }
-        let container = app.world_mut().spawn((container, PrimaryContainer)).id();
+        let container = app.world_mut().spawn(container).id();
         (app, chunk, container)
     }
 
@@ -844,11 +834,9 @@ mod held_item_tests {
 
     fn held(app: &App, container: Entity) -> Option<(DefaultItem, u32)> {
         app.world()
-            .get::<ContainerComponent<DefaultItem>>(container)
+            .get::<crate::items::PlayerInventory<DefaultItem>>(container)
             .unwrap()
-            .0
-            .slots[0]
-            .as_ref()
+            .hotbar_slot(0)
             .map(|slot| (slot.item, slot.count))
     }
 

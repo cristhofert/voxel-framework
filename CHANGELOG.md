@@ -123,6 +123,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   delete it to have it rewritten with the world's current `world.toml`.
   Tools that read the palette, drops or recipes from `world.json` read the
   registries instead (`snapshot()`, `CraftingRegistry::recipes`).
+- **Breaking:** the hotbar has 9 slots and the player inventory is the new
+  `PlayerInventory<I>` component: the hotbar slots and one equipment slot,
+  with private fields, no built-in storage (#176). It replaces
+  `ContainerComponent<I>` + `PrimaryContainer` as the player inventory, and
+  `PrimaryContainer` is removed; `ContainerComponent<I>` stays a general
+  container of the game's own. `HOTBAR_SLOTS = 9`. `HotbarState` has private
+  fields: `selected()` (always a valid slot) and `slot_count()`;
+  `HotbarState::new(n)` is removed. Another size comes only from the opt-in
+  `HotbarLayoutPlugin::new(n)` (in no bundle), which sets `HotbarLayout` and
+  `HotbarState`; spawn the inventory with `PlayerInventory::with_layout`.
+  `Inventory<I>` has private fields: `capacity()`, `slots()`, `slot(i)`, and
+  the checked writes `set_slot`, `take_slot`, `remove_from_slot`
+  (`InventorySlotError`). Pickup, tool stats, placement, crafting, death
+  drops and the hotbar content read `PlayerInventory<I>`; `DeathDropsPlugin`
+  also drops the equipment slot. New `save_player_inventory` /
+  `load_player_inventory` write a new format (`"format": 2`) and read it or
+  the old `save_inventory` file; stacks that do not fit in the hotbar come
+  back in `LoadedPlayerInventory::overflow`. A framework older than 0.15
+  cannot read the new file. Migration: spawn `PlayerInventory::<I>::new()`
+  instead of `(ContainerComponent::<I>::new(n), PrimaryContainer)` and query
+  `&PlayerInventory<I>`; for a size other than 9 add `HotbarLayoutPlugin`;
+  move extra slots to a `ContainerComponent<I>`; replace field accesses with
+  the accessors.
 - **Breaking:** the player's health is a stat and effects belong to the
   game. `PlayerHealth` is removed: the health is the stat
   `PlayerConfig::health_stat` (default `"health"`) in the `StatSet` that every

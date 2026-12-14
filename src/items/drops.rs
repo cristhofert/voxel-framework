@@ -43,7 +43,7 @@ use crate::content::{BlockDropRegistry, BlockRegistry};
 use crate::voxel::VoxelType;
 use crate::world::VoxelBroken;
 
-use super::inventory::{ContainerComponent, ItemPickedUp, ItemType, PrimaryContainer};
+use super::inventory::{ItemPickedUp, ItemType, PlayerInventory};
 use crate::audio::{SfxEvent, SfxRequest};
 
 // ─── MagnetConfig ─────────────────────────────────────────────────────────────
@@ -316,14 +316,14 @@ fn spawn_drops_system<V: VoxelType, I: ItemType>(
 }
 
 /// Applies magnet force toward [`ItemCollector`] and picks up items within
-/// pickup range, adding them to the [`ContainerComponent`] on the
-/// [`PrimaryContainer`] entity and emitting [`ItemPickedUp`].
+/// pickup range, adding them to the hotbar of the [`PlayerInventory`] and
+/// emitting [`ItemPickedUp`].
 fn magnet_system<I: ItemType>(
     time: Res<Time>,
     config: Res<MagnetConfig>,
     collector_query: Query<&Transform, (With<ItemCollector>, Without<DroppedItem<I>>)>,
     mut item_query: Query<(Entity, &mut DroppedItem<I>, Option<&mut Transform>)>,
-    mut container_query: Query<&mut ContainerComponent<I>, With<PrimaryContainer>>,
+    mut container_query: Query<&mut PlayerInventory<I>>,
     mut pickup_writer: MessageWriter<ItemPickedUp<I>>,
     mut sfx_writer: MessageWriter<SfxRequest>,
     mut commands: Commands,
@@ -357,11 +357,11 @@ fn magnet_system<I: ItemType>(
         let dist = diff.length();
 
         if dist < 0.5 {
-            // Close enough — pick up via PrimaryContainer entity.
+            // Close enough — pick up into the player inventory.
             let Ok(mut container) = container_query.single_mut() else {
                 continue;
             };
-            let added = dropped.count - container.0.add(dropped.item, dropped.count);
+            let added = dropped.count - container.add(dropped.item, dropped.count);
             if added == 0 {
                 continue;
             }
@@ -744,8 +744,7 @@ pub(crate) mod tests {
                 .spawn((
                     ItemCollector,
                     Transform::from_translation(Vec3::new(1.0, 2.0, 3.0)),
-                    PrimaryContainer,
-                    ContainerComponent::<DefaultItem>::new(9),
+                    crate::items::PlayerInventory::<DefaultItem>::new(),
                 ))
                 .id();
             app.insert_resource(DropLifetime::new(secs));
@@ -761,9 +760,9 @@ pub(crate) mod tests {
             assert!(lifetimes(&mut app).is_empty(), "secs = {secs}");
             let container = app
                 .world()
-                .get::<ContainerComponent<DefaultItem>>(player)
+                .get::<crate::items::PlayerInventory<DefaultItem>>(player)
                 .unwrap();
-            assert_eq!(container.0.count_of(DefaultItem::Coal), 0, "secs = {secs}");
+            assert_eq!(container.count_of(DefaultItem::Coal), 0, "secs = {secs}");
             let picked = app
                 .world()
                 .resource::<Messages<ItemPickedUp<DefaultItem>>>()
@@ -783,8 +782,7 @@ pub(crate) mod tests {
             .spawn((
                 ItemCollector,
                 Transform::default(),
-                PrimaryContainer,
-                ContainerComponent::<DefaultItem>::new(9),
+                crate::items::PlayerInventory::<DefaultItem>::new(),
             ))
             .id();
         let mut commands = app.world_mut().commands();
@@ -800,9 +798,9 @@ pub(crate) mod tests {
 
         let container = app
             .world()
-            .get::<ContainerComponent<DefaultItem>>(player)
+            .get::<crate::items::PlayerInventory<DefaultItem>>(player)
             .unwrap();
-        assert_eq!(container.0.count_of(DefaultItem::IronOre), 3);
+        assert_eq!(container.count_of(DefaultItem::IronOre), 3);
         let picked = app
             .world()
             .resource::<Messages<ItemPickedUp<DefaultItem>>>()
@@ -823,17 +821,18 @@ pub(crate) mod tests {
             .collect()
     }
 
-    fn app_with_drop_next_to_collector(capacity: usize, drop_pos: Vec3) -> App {
+    fn app_with_drop_next_to_collector(full: bool, drop_pos: Vec3) -> App {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
             .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
-        app.world_mut().spawn((
-            ItemCollector,
-            Transform::default(),
-            PrimaryContainer,
-            ContainerComponent::<DefaultItem>::new(capacity),
-        ));
+        let mut inventory = crate::items::PlayerInventory::<DefaultItem>::new();
+        if full {
+            // Every slot full of another item: the drop has no room.
+            inventory.add(DefaultItem::RockFragment, u32::MAX);
+        }
+        app.world_mut()
+            .spawn((ItemCollector, Transform::default(), inventory));
         let mut commands = app.world_mut().commands();
         spawn_dropped_item(&mut commands, DefaultItem::IronOre, 3, drop_pos);
         app.world_mut().flush();
@@ -843,14 +842,14 @@ pub(crate) mod tests {
     #[test]
     fn collecting_a_drop_requests_the_pickup_sound_at_the_drop() {
         let drop_pos = Vec3::new(0.1, 0.0, 0.0);
-        let mut app = app_with_drop_next_to_collector(9, drop_pos);
+        let mut app = app_with_drop_next_to_collector(false, drop_pos);
         app.update();
         assert_eq!(pickup_requests(&app), vec![Some(drop_pos)]);
     }
 
     #[test]
     fn a_full_container_requests_no_pickup_sound() {
-        let mut app = app_with_drop_next_to_collector(0, Vec3::new(0.1, 0.0, 0.0));
+        let mut app = app_with_drop_next_to_collector(true, Vec3::new(0.1, 0.0, 0.0));
         app.update();
         assert!(pickup_requests(&app).is_empty());
     }
@@ -942,8 +941,7 @@ pub(crate) mod tests {
             .spawn((
                 Transform::default(),
                 ItemCollector,
-                PrimaryContainer,
-                ContainerComponent::<DefaultItem>::new(9),
+                crate::items::PlayerInventory::<DefaultItem>::new(),
             ))
             .id();
         let spawn_drop = |world: &mut World, position| {
@@ -992,9 +990,8 @@ pub(crate) mod tests {
         assert!(app.world().get_entity(nearby).is_err());
         assert_eq!(
             app.world()
-                .get::<ContainerComponent<DefaultItem>>(player)
+                .get::<crate::items::PlayerInventory<DefaultItem>>(player)
                 .unwrap()
-                .0
                 .count_of(DefaultItem::RockFragment),
             1
         );
@@ -1021,17 +1018,12 @@ pub(crate) mod tests {
             .add_message::<VoxelBroken>()
             .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
         let item = DefaultItem::RockFragment;
-        let mut container = ContainerComponent::<DefaultItem>::new(1);
+        let mut container = crate::items::PlayerInventory::<DefaultItem>::with_hotbar_slots(1);
         // Published inventories use u32 aggregate quantities: leave room for one.
-        assert_eq!(container.0.add(item, u32::MAX - 1), 0);
+        assert_eq!(container.add(item, u32::MAX - 1), 0);
         let player = app
             .world_mut()
-            .spawn((
-                Transform::default(),
-                ItemCollector,
-                PrimaryContainer,
-                container,
-            ))
+            .spawn((Transform::default(), ItemCollector, container))
             .id();
         let drop = app
             .world_mut()
@@ -1051,9 +1043,8 @@ pub(crate) mod tests {
             if expected_pickup == 2 {
                 assert_eq!(
                     app.world_mut()
-                        .get_mut::<ContainerComponent<DefaultItem>>(player)
+                        .get_mut::<crate::items::PlayerInventory<DefaultItem>>(player)
                         .unwrap()
-                        .0
                         .remove(item, 2),
                     2
                 );
@@ -1064,9 +1055,8 @@ pub(crate) mod tests {
             app.update();
             assert_eq!(
                 app.world()
-                    .get::<ContainerComponent<DefaultItem>>(player)
+                    .get::<crate::items::PlayerInventory<DefaultItem>>(player)
                     .unwrap()
-                    .0
                     .count_of(item),
                 u32::MAX
             );
@@ -1108,16 +1098,11 @@ pub(crate) mod tests {
         app.init_resource::<Time>()
             .add_message::<VoxelBroken>()
             .add_plugins(DropsPlugin::<DefaultTerrainVoxel, DefaultItem>::new());
-        let mut container = ContainerComponent::<DefaultItem>::new(1);
-        assert_eq!(container.0.add(DefaultItem::IronOre, 1), 0);
+        let mut container = crate::items::PlayerInventory::<DefaultItem>::with_hotbar_slots(1);
+        assert_eq!(container.add(DefaultItem::IronOre, 1), 0);
         let player = app
             .world_mut()
-            .spawn((
-                Transform::default(),
-                ItemCollector,
-                PrimaryContainer,
-                container,
-            ))
+            .spawn((Transform::default(), ItemCollector, container))
             .id();
         let drop = app
             .world_mut()
@@ -1145,9 +1130,8 @@ pub(crate) mod tests {
             assert_eq!(retained.count, 3);
             let inventory = &app
                 .world()
-                .get::<ContainerComponent<DefaultItem>>(player)
-                .unwrap()
-                .0;
+                .get::<crate::items::PlayerInventory<DefaultItem>>(player)
+                .unwrap();
             assert_eq!(inventory.count_of(DefaultItem::IronOre), 1);
             assert_eq!(inventory.count_of(DefaultItem::RockFragment), 0);
             assert_eq!(
@@ -1161,9 +1145,8 @@ pub(crate) mod tests {
 
         assert_eq!(
             app.world_mut()
-                .get_mut::<ContainerComponent<DefaultItem>>(player)
+                .get_mut::<crate::items::PlayerInventory<DefaultItem>>(player)
                 .unwrap()
-                .0
                 .remove(DefaultItem::IronOre, 1),
             1
         );
@@ -1175,9 +1158,8 @@ pub(crate) mod tests {
             assert!(app.world().get_entity(drop).is_err());
             let inventory = &app
                 .world()
-                .get::<ContainerComponent<DefaultItem>>(player)
-                .unwrap()
-                .0;
+                .get::<crate::items::PlayerInventory<DefaultItem>>(player)
+                .unwrap();
             assert_eq!(inventory.count_of(DefaultItem::RockFragment), 3);
             assert_eq!(inventory.count_of(DefaultItem::IronOre), 0);
             let pickups: Vec<_> = app

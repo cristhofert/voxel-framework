@@ -100,7 +100,6 @@ fn main() -> AppExit {
 
     let mut app = App::new();
     app.add_plugins(DefaultPlugins)
-        .insert_resource(HotbarState::new(9))
         .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
         .add_plugins(GeneratorPlugin::<DefaultVoxel>::new())
         .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
@@ -324,22 +323,24 @@ fn fill_container(mut commands: Commands, mut icons: ResMut<ItemIconPalette<Defa
     icons.register_voxel(DefaultItem::RockFragment, DefaultVoxel::Rock);
     icons.register_voxel(DefaultItem::Crystal, DefaultVoxel::SiliconCrystal);
     icons.register_voxel(DefaultItem::IronOre, DefaultVoxel::IronOre);
-    let mut container = ContainerComponent::<DefaultItem>::new(9);
+    let mut container = PlayerInventory::<DefaultItem>::new();
     for (index, item, count) in [
         (0, DefaultItem::RockFragment, 4),
         (1, DefaultItem::Crystal, 12),
         (4, DefaultItem::IronOre, 3),
     ] {
-        container.0.slots[index] = Some(InventorySlot { item, count });
+        container
+            .set_hotbar_slot(index, Some(InventorySlot { item, count }))
+            .unwrap();
     }
-    commands.spawn((PrimaryContainer, container));
+    commands.spawn(container);
 }
 
 /// `P` adds one rock fragment to the container and announces it, as a real
 /// pickup would.
 fn pick_up_on_key(
     keys: Res<ButtonInput<KeyCode>>,
-    mut containers: Query<&mut ContainerComponent<DefaultItem>, With<PrimaryContainer>>,
+    mut containers: Query<&mut PlayerInventory<DefaultItem>>,
     mut picked: MessageWriter<ItemPickedUp<DefaultItem>>,
 ) {
     if !keys.just_pressed(KeyCode::KeyP) {
@@ -349,7 +350,7 @@ fn pick_up_on_key(
         return;
     };
     let item = DefaultItem::RockFragment;
-    let count = 1 - container.0.add(item, 1);
+    let count = 1 - container.add(item, 1);
     if count > 0 {
         picked.write(ItemPickedUp { item, count });
     }

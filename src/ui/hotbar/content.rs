@@ -5,9 +5,7 @@ use bevy::ecs::message::MessageReader;
 use bevy::prelude::*;
 use bevy::ui::UiTransform;
 
-use crate::items::{
-    Container, ContainerComponent, HotbarState, ItemPickedUp, ItemType, PrimaryContainer,
-};
+use crate::items::{Container, HotbarState, ItemPickedUp, ItemType, PlayerInventory};
 use crate::voxel::VoxelType;
 
 use super::{HotbarSlot, HotbarUiRoot, SlotContent, spawn_hotbar_ui};
@@ -131,12 +129,13 @@ impl HotbarPickupPulse {
 ///
 /// Register exactly one item type per hotbar and explicitly add both plugins.
 /// This plugin does not install input, inventory storage, or the legacy UI.
-/// Configure `HotbarState::slots` and `HotbarUiConfig` before Startup. Register
-/// colors before the first PostUpdate (for example, in a Startup system).
+/// Add [`HotbarLayoutPlugin`](crate::items::HotbarLayoutPlugin) and configure
+/// `HotbarUiConfig` before Startup. Register colors before the first
+/// PostUpdate (for example, in a Startup system).
 ///
-/// Reads the unique `PrimaryContainer` with `ContainerComponent<I>` each frame;
-/// absent/ambiguous containers clear all content. A slot indexes the container
-/// directly. The selected name is "Empty hands" for empty/out-of-range slots.
+/// Reads the unique [`PlayerInventory<I>`] each frame; absent/ambiguous
+/// inventories clear all content. Hotbar slot *i* shows hotbar slot *i* of the
+/// inventory. The selected name is "Empty hands" for an empty slot.
 /// Presentation runs in PostUpdate before Bevy UI preparation, after Update
 /// inventory/input writers, without changing inventory or selection.
 ///
@@ -153,7 +152,7 @@ impl HotbarPickupPulse {
 /// use voxel_framework::prelude::*;
 /// App::new()
 ///     .add_plugins(DefaultPlugins)
-///     .insert_resource(HotbarState::new(14))
+///     .add_plugins(HotbarLayoutPlugin::new(14))
 ///     .add_plugins((HotbarPlugin, HotbarUiPlugin, HotbarContentPlugin::<DefaultItem>::new()))
 ///     .add_systems(Startup, |mut icons: ResMut<ItemIconPalette<DefaultItem>>| {
 ///         icons.register_voxel(DefaultItem::RockFragment, DefaultVoxel::Rock);
@@ -304,7 +303,7 @@ fn spawn_content(
 }
 
 fn publish_content<I: ItemType>(
-    containers: Query<&ContainerComponent<I>, With<PrimaryContainer>>,
+    containers: Query<&PlayerInventory<I>>,
     hotbar: Res<HotbarState>,
     palette: Res<ItemIconPalette<I>>,
     mut icons: Query<(&SlotIcon, &mut Node, &mut BackgroundColor)>,
@@ -359,14 +358,10 @@ fn publish_content<I: ItemType>(
                 .map(|slot| slot.count.to_string())
                 .unwrap_or_default()
         } else if name.is_some() {
-            if hotbar.selected < hotbar.slots {
-                slot_at(hotbar.selected)
-                    .map(|slot| slot.item.name())
-                    .unwrap_or("Empty hands")
-            } else {
-                "Empty hands"
-            }
-            .to_string()
+            slot_at(hotbar.selected())
+                .map(|slot| slot.item.name())
+                .unwrap_or("Empty hands")
+                .to_string()
         } else {
             continue;
         };
@@ -384,7 +379,7 @@ fn pulse_picked_slots<I: ItemType>(
     mut pickups: MessageReader<ItemPickedUp<I>>,
     pulse: Option<Res<HotbarPickupPulse>>,
     time: Option<Res<Time>>,
-    containers: Query<&ContainerComponent<I>, With<PrimaryContainer>>,
+    containers: Query<&PlayerInventory<I>>,
     mut previous: Local<Vec<Option<(I, u32)>>>,
     mut slots: Query<(&HotbarSlot, &mut SlotPulse, &mut UiTransform)>,
 ) {
@@ -473,7 +468,7 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<ButtonInput<KeyCode>>()
             .add_message::<MouseWheel>()
-            .insert_resource(HotbarState::new(14))
+            .add_plugins(crate::items::HotbarLayoutPlugin::new(14))
             .add_plugins((
                 HotbarPlugin,
                 HotbarUiPlugin,
@@ -551,16 +546,26 @@ mod tests {
     }
 
     fn container(app: &mut App) -> Entity {
-        let mut container = ContainerComponent::new(14);
-        container.0.slots[0] = Some(InventorySlot {
-            item: DefaultItem::RockFragment,
-            count: 1,
-        });
-        container.0.slots[2] = Some(InventorySlot {
-            item: DefaultItem::Crystal,
-            count: 7,
-        });
-        app.world_mut().spawn((PrimaryContainer, container)).id()
+        let mut container = crate::items::PlayerInventory::with_hotbar_slots(14);
+        container
+            .set_hotbar_slot(
+                0,
+                Some(InventorySlot {
+                    item: DefaultItem::RockFragment,
+                    count: 1,
+                }),
+            )
+            .unwrap();
+        container
+            .set_hotbar_slot(
+                2,
+                Some(InventorySlot {
+                    item: DefaultItem::Crystal,
+                    count: 7,
+                }),
+            )
+            .unwrap();
+        app.world_mut().spawn(container).id()
     }
 
     fn count(app: &mut App, index: usize) -> String {
@@ -644,9 +649,8 @@ mod tests {
     fn pick_up(app: &mut App, entity: Entity, item: DefaultItem, count: u32) {
         let rejected = app
             .world_mut()
-            .get_mut::<ContainerComponent<DefaultItem>>(entity)
+            .get_mut::<crate::items::PlayerInventory<DefaultItem>>(entity)
             .unwrap()
-            .0
             .add(item, count);
         assert_eq!(rejected, 0);
         app.world_mut().write_message(ItemPickedUp { item, count });
@@ -665,13 +669,16 @@ mod tests {
         app.init_resource::<Time>().insert_resource(pulse);
         let entity = container(&mut app);
         app.world_mut()
-            .get_mut::<ContainerComponent<DefaultItem>>(entity)
+            .get_mut::<crate::items::PlayerInventory<DefaultItem>>(entity)
             .unwrap()
-            .0
-            .slots[3] = Some(InventorySlot {
-            item: DefaultItem::RockFragment,
-            count: 5,
-        });
+            .set_hotbar_slot(
+                3,
+                Some(InventorySlot {
+                    item: DefaultItem::RockFragment,
+                    count: 5,
+                }),
+            )
+            .unwrap();
         app.update();
         (app, entity)
     }
@@ -718,10 +725,9 @@ mod tests {
         assert_eq!(slot_colors(&mut app, 1), selected);
         // Emptying a slot fades it in the same frame.
         app.world_mut()
-            .get_mut::<ContainerComponent<DefaultItem>>(entity)
+            .get_mut::<crate::items::PlayerInventory<DefaultItem>>(entity)
             .unwrap()
-            .0
-            .slots[2] = None;
+            .take_hotbar_slot(2);
         app.update();
         assert_eq!(slot_colors(&mut app, 2), faded);
         // Without a container every unselected slot is empty.
@@ -802,35 +808,23 @@ mod tests {
     }
 
     #[test]
-    fn pickup_outside_the_hotbar_or_without_a_matching_slot_pulses_nothing() {
+    fn pickup_without_a_matching_slot_pulses_nothing() {
         let mut app = app();
         app.init_resource::<Time>().insert_resource(PULSE);
-        // Twenty container slots behind a fourteen-slot hotbar, the first
-        // fourteen taken by other stacks so the pickup lands in slot 14.
-        let mut container = ContainerComponent::new(20);
-        for slot in container.0.slots.iter_mut().take(14) {
-            *slot = Some(InventorySlot {
-                item: DefaultItem::Crystal,
-                count: 1,
-            });
+        let mut container = crate::items::PlayerInventory::with_hotbar_slots(14);
+        for index in 0..14 {
+            container
+                .set_hotbar_slot(
+                    index,
+                    Some(InventorySlot {
+                        item: DefaultItem::Crystal,
+                        count: 1,
+                    }),
+                )
+                .unwrap();
         }
-        let entity = app.world_mut().spawn((PrimaryContainer, container)).id();
+        app.world_mut().spawn(container);
         app.update();
-        pick_up(&mut app, entity, DefaultItem::RockFragment, 3);
-        assert_eq!(
-            app.world()
-                .get::<ContainerComponent<DefaultItem>>(entity)
-                .unwrap()
-                .0
-                .slots[14],
-            Some(InventorySlot {
-                item: DefaultItem::RockFragment,
-                count: 3,
-            })
-        );
-        advance(&mut app, 0.0);
-        advance(&mut app, 0.2);
-        assert_eq!(pulsing(&mut app), Vec::<usize>::new());
         // A message alone, with no slot that grew, starts nothing either.
         app.world_mut().write_message(ItemPickedUp {
             item: DefaultItem::Crystal,
@@ -1013,7 +1007,7 @@ mod tests {
         let mut palette = ItemIconPalette::new();
         palette.register_voxel(DefaultItem::RockFragment, voxel);
         app.insert_resource(palette)
-            .insert_resource(HotbarState::new(14))
+            .add_plugins(crate::items::HotbarLayoutPlugin::new(14))
             .add_plugins((HotbarContentPlugin::<DefaultItem>::new(), HotbarUiPlugin));
         container(&mut app);
         app.update();
@@ -1042,20 +1036,22 @@ mod tests {
         assert_eq!(icon(&mut app, 2).0, Display::None);
         assert_eq!(name(&mut app), "Rock Fragment");
         app.world_mut()
-            .get_mut::<ContainerComponent<DefaultItem>>(entity)
+            .get_mut::<crate::items::PlayerInventory<DefaultItem>>(entity)
             .unwrap()
-            .0
             .add(DefaultItem::RockFragment, 4);
         app.update();
         assert_eq!(count(&mut app, 0), "5");
         app.world_mut()
-            .get_mut::<ContainerComponent<DefaultItem>>(entity)
+            .get_mut::<crate::items::PlayerInventory<DefaultItem>>(entity)
             .unwrap()
-            .0
-            .slots[0] = Some(InventorySlot {
-            item: DefaultItem::Crystal,
-            count: 1,
-        });
+            .set_hotbar_slot(
+                0,
+                Some(InventorySlot {
+                    item: DefaultItem::Crystal,
+                    count: 1,
+                }),
+            )
+            .unwrap();
         app.update();
         assert_eq!(count(&mut app, 0), "1");
         assert_eq!(name(&mut app), "Crystal");
@@ -1067,10 +1063,9 @@ mod tests {
         assert_eq!(symbol(&mut app, 0), "");
         assert_eq!(icon(&mut app, 0).0, Display::Flex);
         app.world_mut()
-            .get_mut::<ContainerComponent<DefaultItem>>(entity)
+            .get_mut::<crate::items::PlayerInventory<DefaultItem>>(entity)
             .unwrap()
-            .0
-            .slots[0] = None;
+            .take_hotbar_slot(0);
         app.update();
         assert_eq!(count(&mut app, 0), "");
         assert_eq!(symbol(&mut app, 0), "");
@@ -1084,10 +1079,8 @@ mod tests {
         let entity = container(&mut app);
         let before = app
             .world()
-            .get::<ContainerComponent<DefaultItem>>(entity)
+            .get::<crate::items::PlayerInventory<DefaultItem>>(entity)
             .unwrap()
-            .0
-            .slots
             .clone();
         app.update();
         app.world_mut()
@@ -1114,7 +1107,7 @@ mod tests {
                 window: Entity::PLACEHOLDER,
             });
             app.update();
-            assert_eq!(app.world().resource::<HotbarState>().selected, expected);
+            assert_eq!(app.world().resource::<HotbarState>().selected(), expected);
             assert_eq!(
                 name(&mut app),
                 match expected {
@@ -1131,7 +1124,7 @@ mod tests {
             window: Entity::PLACEHOLDER,
         });
         app.update();
-        assert_eq!(app.world().resource::<HotbarState>().selected, 13);
+        assert_eq!(app.world().resource::<HotbarState>().selected(), 13);
         for (index, key) in [
             KeyCode::Digit1,
             KeyCode::Digit2,
@@ -1153,15 +1146,13 @@ mod tests {
                 .resource_mut::<ButtonInput<KeyCode>>()
                 .press(key);
             app.update();
-            assert_eq!(app.world().resource::<HotbarState>().selected, index);
+            assert_eq!(app.world().resource::<HotbarState>().selected(), index);
         }
         assert_eq!(
             app.world()
-                .get::<ContainerComponent<DefaultItem>>(entity)
-                .unwrap()
-                .0
-                .slots,
-            before
+                .get::<crate::items::PlayerInventory<DefaultItem>>(entity)
+                .unwrap(),
+            &before
         );
     }
 
@@ -1190,7 +1181,7 @@ mod tests {
         assert_eq!(count(&mut app, 0), "");
         // Short replacement inventory leaves all out-of-range slots empty.
         app.world_mut()
-            .spawn((PrimaryContainer, ContainerComponent::<DefaultItem>::new(1)));
+            .spawn(crate::items::PlayerInventory::<DefaultItem>::with_hotbar_slots(1));
         app.world_mut().resource_mut::<HotbarState>().select(13);
         app.update();
         assert_eq!(count(&mut app, 13), "");
@@ -1215,7 +1206,7 @@ mod tests {
         let mut palette = ItemIconPalette::new();
         palette.register_voxel(DefaultItem::RockFragment, DefaultVoxel::IronOre);
         app.insert_resource(palette)
-            .insert_resource(HotbarState::new(14))
+            .add_plugins(crate::items::HotbarLayoutPlugin::new(14))
             .add_plugins((HotbarContentPlugin::<DefaultItem>::new(), HotbarUiPlugin));
         container(&mut app);
         app.update();
@@ -1227,13 +1218,16 @@ mod tests {
         let mut app = app();
         let entity = container(&mut app);
         app.world_mut()
-            .get_mut::<ContainerComponent<DefaultItem>>(entity)
+            .get_mut::<crate::items::PlayerInventory<DefaultItem>>(entity)
             .unwrap()
-            .0
-            .slots[0]
-            .as_mut()
-            .unwrap()
-            .count = u32::MAX;
+            .set_hotbar_slot(
+                0,
+                Some(InventorySlot {
+                    item: DefaultItem::RockFragment,
+                    count: u32::MAX,
+                }),
+            )
+            .unwrap();
         app.update();
         assert_eq!(count(&mut app, 0), u32::MAX.to_string());
         let world = app.world_mut();
@@ -1245,11 +1239,9 @@ mod tests {
         assert!(font.font_size * text.0.len() as f32 <= 42.0);
         assert_eq!(
             world
-                .get::<ContainerComponent<DefaultItem>>(entity)
+                .get::<crate::items::PlayerInventory<DefaultItem>>(entity)
                 .unwrap()
-                .0
-                .slots[0]
-                .as_ref()
+                .hotbar_slot(0)
                 .unwrap()
                 .count,
             u32::MAX
@@ -1314,13 +1306,16 @@ mod tests {
         let mut app = app();
         let entity = container(&mut app);
         app.world_mut()
-            .get_mut::<ContainerComponent<DefaultItem>>(entity)
+            .get_mut::<crate::items::PlayerInventory<DefaultItem>>(entity)
             .unwrap()
-            .0
-            .slots[0]
-            .as_mut()
-            .unwrap()
-            .count = u32::MAX;
+            .set_hotbar_slot(
+                0,
+                Some(InventorySlot {
+                    item: DefaultItem::RockFragment,
+                    count: u32::MAX,
+                }),
+            )
+            .unwrap();
         app.update();
         let count_size = |app: &mut App| {
             let world = app.world_mut();

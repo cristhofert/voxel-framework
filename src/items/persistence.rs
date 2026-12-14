@@ -1,9 +1,13 @@
 //! Inventory serialisation and deserialisation to/from JSON files on disk.
 //!
-//! This module provides two free functions — [`save_inventory`] and
-//! [`load_inventory`] — that convert an [`crate::items::inventory::Inventory`]
-//! to and from a human-readable JSON file.  The format is intentionally simple
-//! and hand-editable.
+//! [`save_player_inventory`] and [`load_player_inventory`] convert the
+//! [`PlayerInventory`] (hotbar and equipment slot) to and from JSON; the loader
+//! also reads the file [`save_inventory`] wrote from a former primary
+//! container and returns the stacks that do not fit. [`save_inventory`] and
+//! [`load_inventory`] convert a general [`crate::items::inventory::Inventory`].
+//! The formats are intentionally simple and hand-editable. The rest of this
+//! page describes the `Inventory` format; the atomic write contract applies
+//! to both.
 //!
 //! # File format
 //!
@@ -55,7 +59,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
 
-use super::inventory::{Inventory, InventorySlot, ItemType};
+use super::hotbar::HotbarLayout;
+use super::inventory::{Inventory, InventorySlot, ItemType, PlayerInventory};
 
 // ─── On-disk format ──────────────────────────────────────────────────────────
 
@@ -71,6 +76,57 @@ struct SlotDto {
 struct InventoryDto {
     capacity: usize,
     slots: Vec<Option<SlotDto>>,
+}
+
+/// Version written in the `format` field of a saved [`PlayerInventory`].
+const PLAYER_INVENTORY_FORMAT: u32 = 2;
+
+/// Serialisable representation of a [`PlayerInventory`].
+#[derive(Serialize, Deserialize)]
+struct PlayerInventoryDto {
+    format: u32,
+    hotbar: Vec<Option<SlotDto>>,
+    equipment: Option<SlotDto>,
+}
+
+/// What `load_player_inventory` accepts: the current format, or the file
+/// `save_inventory` wrote from a former primary container.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StoredPlayerInventory {
+    Current(PlayerInventoryDto),
+    Legacy(InventoryDto),
+}
+
+fn slot_dto<I: ItemType>(slot: &InventorySlot<I>) -> SlotDto {
+    SlotDto {
+        item_byte: slot.item.to_byte(),
+        count: slot.count,
+    }
+}
+
+/// Zero counts and bytes that decode to a default/empty item become `None`.
+fn decode_slot<I: ItemType>(slot: Option<&SlotDto>) -> Option<InventorySlot<I>> {
+    slot.and_then(|s| {
+        let item = I::from_byte(s.item_byte);
+        (s.count > 0 && item != I::default() && !item.is_empty()).then_some(InventorySlot {
+            item,
+            count: s.count,
+        })
+    })
+}
+
+fn decode_slots<I: ItemType>(
+    slots: &[Option<SlotDto>],
+    error_kind: io::ErrorKind,
+) -> io::Result<Inventory<I>> {
+    Inventory::from_slots(
+        slots
+            .iter()
+            .map(|slot| decode_slot(slot.as_ref()))
+            .collect(),
+    )
+    .map_err(|_| io::Error::new(error_kind, "invalid inventory item totals"))
 }
 
 // ─── save_inventory ───────────────────────────────────────────────────────────
@@ -125,27 +181,30 @@ fn save_inventory_with_ops<I: ItemType + Serialize>(
         .validate_integrity()
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid inventory source"))?;
     let dto = InventoryDto {
-        capacity: inventory.capacity,
+        capacity: inventory.capacity(),
         slots: inventory
-            .slots
+            .slots()
             .iter()
-            .map(|slot| {
-                slot.as_ref().map(|s| SlotDto {
-                    item_byte: s.item.to_byte(),
-                    count: s.count,
-                })
-            })
+            .map(|slot| slot.as_ref().map(slot_dto))
             .collect(),
     };
 
     // Byte aliases can collapse distinct runtime items into one decoded item.
     // Validate exactly what load will reconstruct before touching the filesystem.
     decode_inventory::<I>(&dto, io::ErrorKind::InvalidInput)?;
-    let json = serde_json::to_vec_pretty(&dto)?;
+    write_json_atomically(&serde_json::to_vec_pretty(&dto)?, path, ops)
+}
+
+/// Replaces `path` with `json` through a synced sibling temporary file.
+fn write_json_atomically(
+    json: &[u8],
+    path: &Path,
+    ops: &mut impl AtomicWriteOps,
+) -> Result<(), Box<dyn std::error::Error>> {
     let (target, permissions) = prepare_target(path)?;
     let mut temp = private_tempfile(parent_directory(&target))?;
     ops.check_private(temp.as_file())?;
-    ops.write_all(temp.as_file_mut(), &json)?;
+    ops.write_all(temp.as_file_mut(), json)?;
     if let Some(permissions) = permissions
         && let Err(error) = temp.as_file().set_permissions(permissions)
     {
@@ -935,28 +994,148 @@ fn decode_inventory<I: ItemType>(
         ));
     }
 
-    let slots = dto
-        .slots
-        .iter()
-        .map(|slot| {
-            slot.as_ref().and_then(|s| {
-                let item = I::from_byte(s.item_byte);
-                (s.count > 0 && item != I::default() && !item.is_empty()).then_some(InventorySlot {
-                    item,
-                    count: s.count,
-                })
+    decode_slots(&dto.slots, error_kind)
+}
+
+// ─── Player inventory ────────────────────────────────────────────────────────
+
+/// A [`PlayerInventory`] read by [`load_player_inventory`], and the stacks
+/// that did not fit in it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LoadedPlayerInventory<I: ItemType> {
+    /// The inventory, with the hotbar size of the layout given to the loader.
+    pub inventory: PlayerInventory<I>,
+    /// Stacks of the file that found no room in the hotbar, in file order.
+    /// Empty unless the file has more stacks than the hotbar has room for (a
+    /// file from a larger container or a larger layout). The game decides
+    /// where they go, for example a container of its own; they are not
+    /// dropped by the loader.
+    pub overflow: Vec<InventorySlot<I>>,
+}
+
+/// Writes a [`PlayerInventory`] to a pretty-printed JSON file at `path`.
+///
+/// The file holds `"format": 2`, a `hotbar` array with one entry per hotbar
+/// slot and an `equipment` entry; each entry is `null` or
+/// `{ "item_byte", "count" }`. The write is atomic and follows the same
+/// rules as [`save_inventory`].
+///
+/// A framework older than 0.15 cannot read this file.
+///
+/// # Errors
+///
+/// As [`save_inventory`].
+///
+/// # Examples
+///
+/// ```rust,no_run
+/// use voxel_framework::items::{DefaultItem, PlayerInventory, save_player_inventory};
+///
+/// let mut inventory = PlayerInventory::<DefaultItem>::new();
+/// inventory.add(DefaultItem::IronOre, 5);
+/// save_player_inventory(&inventory, "worlds/world/inventory.json").expect("failed to save");
+/// ```
+pub fn save_player_inventory<I: ItemType>(
+    inventory: &PlayerInventory<I>,
+    path: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "invalid inventory source");
+    let hotbar = inventory.hotbar();
+    hotbar.validate_integrity().map_err(|_| invalid())?;
+    let dto = PlayerInventoryDto {
+        format: PLAYER_INVENTORY_FORMAT,
+        hotbar: hotbar
+            .slots()
+            .iter()
+            .map(|slot| slot.as_ref().map(slot_dto))
+            .collect(),
+        equipment: inventory.equipment().map(slot_dto),
+    };
+    // Validate exactly what load will reconstruct (byte aliases).
+    decode_slots::<I>(&dto.hotbar, io::ErrorKind::InvalidInput)?;
+    write_json_atomically(
+        &serde_json::to_vec_pretty(&dto)?,
+        Path::new(path),
+        &mut FileWriteOps,
+    )
+}
+
+/// Reads a [`PlayerInventory`] with the hotbar size of `layout`.
+///
+/// Accepts the file of [`save_player_inventory`] and the file
+/// [`save_inventory`] wrote from a former primary container (its equipment
+/// is empty). A stack stored at an index below the hotbar size keeps its
+/// slot; every other stack is added to the hotbar (topping up stacks of the
+/// same item, then free slots), and what finds no room is returned in
+/// [`LoadedPlayerInventory::overflow`]. No item is lost. Zero counts and
+/// unknown items become empty slots, as in [`load_inventory`].
+///
+/// # Errors
+///
+/// I/O and JSON errors; [`std::io::ErrorKind::InvalidData`] for an unknown
+/// `format`, a legacy `capacity` that does not match its slots, or item
+/// totals above `u32::MAX`.
+///
+/// # Examples
+///
+/// ```rust,no_run
+/// use voxel_framework::items::{DefaultItem, HotbarLayout, load_player_inventory};
+///
+/// let loaded = load_player_inventory::<DefaultItem>(
+///     "worlds/world/inventory.json",
+///     &HotbarLayout::default(),
+/// )
+/// .expect("failed to load");
+/// assert!(loaded.overflow.is_empty(), "the game decides where these go");
+/// ```
+pub fn load_player_inventory<I: ItemType>(
+    path: &str,
+    layout: &HotbarLayout,
+) -> Result<LoadedPlayerInventory<I>, Box<dyn std::error::Error>> {
+    let json = fs::read_to_string(load_target(Path::new(path))?)?;
+    let kind = io::ErrorKind::InvalidData;
+    let (stored, equipment) = match serde_json::from_str::<StoredPlayerInventory>(&json)? {
+        StoredPlayerInventory::Current(dto) => {
+            if dto.format != PLAYER_INVENTORY_FORMAT {
+                return Err(io::Error::new(kind, "unknown player inventory format").into());
+            }
+            (
+                decode_slots::<I>(&dto.hotbar, kind)?,
+                decode_slot::<I>(dto.equipment.as_ref()),
+            )
+        }
+        StoredPlayerInventory::Legacy(dto) => (decode_inventory::<I>(&dto, kind)?, None),
+    };
+
+    let mut hotbar = Inventory::new(layout.hotbar_slots());
+    let mut pending = Vec::new();
+    for (index, slot) in stored.slots().iter().enumerate() {
+        let Some(slot) = slot.clone() else {
+            continue;
+        };
+        if index < hotbar.capacity() {
+            // Totals were validated on the whole file, so this cannot fail.
+            hotbar
+                .set_slot(index, Some(slot))
+                .map_err(|_| io::Error::new(kind, "invalid inventory item totals"))?;
+        } else {
+            pending.push(slot);
+        }
+    }
+    let overflow = pending
+        .into_iter()
+        .filter_map(|slot| {
+            let left = hotbar.add(slot.item, slot.count);
+            (left > 0).then_some(InventorySlot {
+                item: slot.item,
+                count: left,
             })
         })
         .collect();
-
-    let inventory = Inventory {
-        capacity: dto.capacity,
-        slots,
-    };
-    inventory
-        .validate_integrity()
-        .map_err(|_| io::Error::new(error_kind, "invalid inventory item totals"))?;
-    Ok(inventory)
+    Ok(LoadedPlayerInventory {
+        inventory: PlayerInventory::from_parts(hotbar, equipment),
+        overflow,
+    })
 }
 
 // ─── Tests ───────────────────────────────────────────────────────────────────
@@ -966,32 +1145,34 @@ mod tests {
     use super::*;
     use crate::items::DefaultItem;
 
+    fn inventory_of<I: ItemType>(slots: Vec<Option<InventorySlot<I>>>) -> Inventory<I> {
+        let mut inventory = Inventory::new(slots.len());
+        *inventory.slots_mut_for_test() = slots;
+        inventory
+    }
+
     fn sample(count: u32) -> Inventory<DefaultItem> {
-        Inventory {
-            capacity: 5,
-            slots: vec![
-                None,
-                Some(InventorySlot {
-                    item: DefaultItem::IronOre,
-                    count,
-                }),
-                None,
-                Some(InventorySlot {
-                    item: DefaultItem::Crystal,
-                    count: 3,
-                }),
-                Some(InventorySlot {
-                    item: DefaultItem::IronOre,
-                    count: 2,
-                }),
-            ],
-        }
+        inventory_of(vec![
+            None,
+            Some(InventorySlot {
+                item: DefaultItem::IronOre,
+                count,
+            }),
+            None,
+            Some(InventorySlot {
+                item: DefaultItem::Crystal,
+                count: 3,
+            }),
+            Some(InventorySlot {
+                item: DefaultItem::IronOre,
+                count: 2,
+            }),
+        ])
     }
 
     fn assert_layout<I: ItemType>(actual: &Inventory<I>, expected: &Inventory<I>) {
-        assert_eq!(actual.capacity, expected.capacity);
-        assert_eq!(actual.slots.len(), expected.slots.len());
-        for (actual, expected) in actual.slots.iter().zip(&expected.slots) {
+        assert_eq!(actual.capacity(), expected.capacity());
+        for (actual, expected) in actual.slots().iter().zip(expected.slots()) {
             match (actual, expected) {
                 (None, None) => {}
                 (Some(actual), Some(expected)) => {
@@ -1069,14 +1250,12 @@ mod tests {
         let old = directory.path().join("old.json");
         let absent = directory.path().join("missing/absent.json");
         fs::write(&old, b"old bytes").unwrap();
-        let mut mismatch = sample(1);
-        mismatch.capacity += 1;
         let mut zero = sample(1);
-        zero.slots[1].as_mut().unwrap().count = 0;
+        zero.slots_mut_for_test()[1].as_mut().unwrap().count = 0;
         let mut sentinel = sample(1);
-        sentinel.slots[1].as_mut().unwrap().item = DefaultItem::Empty;
+        sentinel.slots_mut_for_test()[1].as_mut().unwrap().item = DefaultItem::Empty;
         let overflow = sample(u32::MAX);
-        for inventory in [mismatch, zero, sentinel, overflow] {
+        for inventory in [zero, sentinel, overflow] {
             for target in [&old, &absent] {
                 let error = save_inventory(&inventory, target.to_str().unwrap()).unwrap_err();
                 assert_eq!(io_kind(error.as_ref()), io::ErrorKind::InvalidInput);
@@ -1088,20 +1267,17 @@ mod tests {
     }
 
     fn aliased_inventory(count: u32) -> Inventory<DefaultItem> {
-        Inventory {
-            capacity: 3,
-            slots: vec![
-                Some(InventorySlot {
-                    item: DefaultItem::IronOre,
-                    count,
-                }),
-                None,
-                Some(InventorySlot {
-                    item: DefaultItem::IronOreItem,
-                    count: 1,
-                }),
-            ],
-        }
+        inventory_of(vec![
+            Some(InventorySlot {
+                item: DefaultItem::IronOre,
+                count,
+            }),
+            None,
+            Some(InventorySlot {
+                item: DefaultItem::IronOreItem,
+                count: 1,
+            }),
+        ])
     }
 
     #[test]
@@ -1118,7 +1294,7 @@ mod tests {
         save_inventory(&inventory, path.to_str().unwrap()).unwrap();
         let loaded = load_inventory::<DefaultItem>(path.to_str().unwrap()).unwrap();
         let mut expected = inventory;
-        expected.slots[2].as_mut().unwrap().item = DefaultItem::IronOre;
+        expected.slots_mut_for_test()[2].as_mut().unwrap().item = DefaultItem::IronOre;
         assert_layout(&loaded, &expected);
         assert_eq!(loaded.count_of(DefaultItem::IronOre), u32::MAX);
         assert_eq!(entries(directory.path()), vec![path]);
@@ -1179,11 +1355,11 @@ mod tests {
             r#"{"capacity":7,"slots":[null,{"item_byte":11,"count":0},{"item_byte":255,"count":99},{"item_byte":0,"count":2},{"item_byte":11,"count":4294967294},null,{"item_byte":11,"count":1}]}"#,
         ).unwrap();
         let inventory = load_inventory::<DefaultItem>(path.to_str().unwrap()).unwrap();
-        assert_eq!(inventory.capacity, 7);
-        assert!(inventory.slots[..4].iter().all(Option::is_none));
-        assert_eq!(inventory.slots[4].as_ref().unwrap().count, u32::MAX - 1);
-        assert!(inventory.slots[5].is_none());
-        assert_eq!(inventory.slots[6].as_ref().unwrap().count, 1);
+        assert_eq!(inventory.capacity(), 7);
+        assert!(inventory.slots()[..4].iter().all(Option::is_none));
+        assert_eq!(inventory.slots()[4].as_ref().unwrap().count, u32::MAX - 1);
+        assert!(inventory.slots()[5].is_none());
+        assert_eq!(inventory.slots()[6].as_ref().unwrap().count, 1);
         assert_eq!(inventory.count_of(DefaultItem::IronOre), u32::MAX);
     }
 
@@ -1223,16 +1399,13 @@ mod tests {
         let path = directory.path().join("inventory.json");
         fs::write(&path, r#"{"capacity":3,"slots":[{"item_byte":0,"count":1},{"item_byte":1,"count":1},{"item_byte":2,"count":1}]}"#).unwrap();
         let inventory = load_inventory::<TestItem>(path.to_str().unwrap()).unwrap();
-        assert!(inventory.slots[0].is_none());
-        assert!(inventory.slots[1].is_none());
-        assert_eq!(inventory.slots[2].as_ref().unwrap().item, TestItem::Live);
-        let invalid = Inventory {
-            capacity: 1,
-            slots: vec![Some(InventorySlot {
-                item: TestItem::EmptyAlias,
-                count: 1,
-            })],
-        };
+        assert!(inventory.slots()[0].is_none());
+        assert!(inventory.slots()[1].is_none());
+        assert_eq!(inventory.slots()[2].as_ref().unwrap().item, TestItem::Live);
+        let invalid = inventory_of(vec![Some(InventorySlot {
+            item: TestItem::EmptyAlias,
+            count: 1,
+        })]);
         let old = fs::read(&path).unwrap();
         let error = save_inventory(&invalid, path.to_str().unwrap()).unwrap_err();
         assert_eq!(io_kind(error.as_ref()), io::ErrorKind::InvalidInput);
@@ -1694,7 +1867,7 @@ mod tests {
             writer.join().unwrap();
         }
         let loaded = load_inventory::<DefaultItem>(path.to_str().unwrap()).unwrap();
-        let count = loaded.slots[1].as_ref().unwrap().count;
+        let count = loaded.slots()[1].as_ref().unwrap().count;
         assert!((2..10).contains(&count));
         assert_layout(&loaded, &sample(count));
         assert_eq!(entries(directory.path()), vec![path]);
@@ -1738,5 +1911,166 @@ mod tests {
         assert_eq!(drive, Path::new(r"c:\Temp\b.json"));
         let unc = lexically_normalize_windows(Path::new(r"\\SERVER\Share\a\..\b.json"));
         assert_eq!(unc, Path::new(r"\\SERVER\Share\b.json"));
+    }
+}
+
+#[cfg(test)]
+mod player_inventory_tests {
+    use super::*;
+    use crate::items::{DefaultItem, HotbarLayout, PlayerInventory};
+
+    fn stack(item: DefaultItem, count: u32) -> InventorySlot<DefaultItem> {
+        InventorySlot { item, count }
+    }
+
+    fn legacy_json(slots: &[Option<(DefaultItem, u32)>]) -> String {
+        let slots: Vec<_> = slots
+            .iter()
+            .map(|slot| {
+                slot.map(|(item, count)| SlotDto {
+                    item_byte: item.to_byte(),
+                    count,
+                })
+            })
+            .collect();
+        serde_json::to_string(&InventoryDto {
+            capacity: slots.len(),
+            slots,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn player_inventory_round_trip_keeps_every_place() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("player.json");
+        let mut inventory = PlayerInventory::<DefaultItem>::new();
+        inventory
+            .set_hotbar_slot(0, Some(stack(DefaultItem::Dirt, 12)))
+            .unwrap();
+        inventory
+            .set_hotbar_slot(4, Some(stack(DefaultItem::IronPickaxe, 1)))
+            .unwrap();
+        inventory
+            .set_equipment(Some(stack(DefaultItem::Crystal, 2)))
+            .unwrap();
+        save_player_inventory(&inventory, path.to_str().unwrap()).unwrap();
+
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["format"], 2);
+        assert_eq!(json["hotbar"].as_array().unwrap().len(), 9);
+        assert_eq!(json["equipment"]["count"], 2);
+
+        let loaded =
+            load_player_inventory::<DefaultItem>(path.to_str().unwrap(), &HotbarLayout::default())
+                .unwrap();
+        assert_eq!(loaded.inventory, inventory);
+        assert!(loaded.overflow.is_empty());
+    }
+
+    #[test]
+    fn an_old_36_slot_file_fills_the_hotbar_and_keeps_the_first_places() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("old.json");
+        let mut slots = vec![None; 36];
+        slots[0] = Some((DefaultItem::Dirt, 3));
+        slots[1] = Some((DefaultItem::Wood, 4));
+        slots[20] = Some((DefaultItem::Coal, 5));
+        fs::write(&path, legacy_json(&slots)).unwrap();
+
+        let loaded =
+            load_player_inventory::<DefaultItem>(path.to_str().unwrap(), &HotbarLayout::default())
+                .unwrap();
+        let hotbar = loaded.inventory.hotbar();
+        assert_eq!(hotbar.capacity(), 9);
+        assert_eq!(hotbar.slot(0), Some(&stack(DefaultItem::Dirt, 3)));
+        assert_eq!(hotbar.slot(1), Some(&stack(DefaultItem::Wood, 4)));
+        assert_eq!(hotbar.count_of(DefaultItem::Coal), 5);
+        assert!(loaded.inventory.equipment().is_none());
+        assert!(loaded.overflow.is_empty());
+    }
+
+    #[test]
+    fn stacks_that_do_not_fit_are_returned_as_overflow() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("old.json");
+        let items = [
+            DefaultItem::RockFragment,
+            DefaultItem::IronOre,
+            DefaultItem::Crystal,
+            DefaultItem::RareMineral,
+            DefaultItem::Dirt,
+            DefaultItem::Sand,
+            DefaultItem::Wood,
+            DefaultItem::Gravel,
+            DefaultItem::Snow,
+            DefaultItem::Coal,
+            DefaultItem::Planks,
+            DefaultItem::Brick,
+        ];
+        let slots: Vec<_> = items.iter().map(|&item| Some((item, 2))).collect();
+        fs::write(&path, legacy_json(&slots)).unwrap();
+
+        let loaded =
+            load_player_inventory::<DefaultItem>(path.to_str().unwrap(), &HotbarLayout::default())
+                .unwrap();
+        for (index, item) in items[..9].iter().enumerate() {
+            assert_eq!(loaded.inventory.hotbar_slot(index), Some(&stack(*item, 2)));
+        }
+        assert_eq!(
+            loaded.overflow,
+            items[9..]
+                .iter()
+                .map(|&item| stack(item, 2))
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_layout_change_moves_stacks_without_losing_any() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("player.json");
+        let mut inventory =
+            PlayerInventory::<DefaultItem>::with_layout(&HotbarLayout::with_hotbar_slots(14));
+        inventory
+            .set_hotbar_slot(12, Some(stack(DefaultItem::Sand, 6)))
+            .unwrap();
+        inventory
+            .set_hotbar_slot(2, Some(stack(DefaultItem::Sand, 1)))
+            .unwrap();
+        save_player_inventory(&inventory, path.to_str().unwrap()).unwrap();
+
+        let loaded =
+            load_player_inventory::<DefaultItem>(path.to_str().unwrap(), &HotbarLayout::default())
+                .unwrap();
+        assert_eq!(loaded.inventory.hotbar().capacity(), 9);
+        assert_eq!(loaded.inventory.count_of(DefaultItem::Sand), 7);
+        assert!(loaded.overflow.is_empty());
+    }
+
+    #[test]
+    fn unknown_format_and_invalid_stacks_are_rejected() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("player.json");
+        let byte = DefaultItem::Dirt.to_byte();
+        for json in [
+            r#"{"format":3,"hotbar":[],"equipment":null}"#.to_string(),
+            format!(
+                r#"{{"format":2,"hotbar":[{{"item_byte":{byte},"count":4294967295}},{{"item_byte":{byte},"count":1}}],"equipment":null}}"#
+            ),
+            r#"{"capacity":2,"slots":[null]}"#.to_string(),
+        ] {
+            fs::write(&path, &json).unwrap();
+            let error = load_player_inventory::<DefaultItem>(
+                path.to_str().unwrap(),
+                &HotbarLayout::default(),
+            )
+            .unwrap_err();
+            assert_eq!(
+                error.downcast_ref::<io::Error>().map(io::Error::kind),
+                Some(io::ErrorKind::InvalidData),
+                "{json}"
+            );
+        }
     }
 }

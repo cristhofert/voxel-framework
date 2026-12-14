@@ -90,7 +90,6 @@ impl Default for HotbarUiConfig {
 ///
 /// App::new()
 ///     .add_plugins(DefaultPlugins)
-///     .insert_resource(HotbarState::new(9))
 ///     .insert_resource(HotbarSlotStyle {
 ///         border_width: 1.0,
 ///         selected_border_width: 3.0,
@@ -229,8 +228,8 @@ fn spawn_hotbar_ui(
                 },
             ))
             .with_children(|row| {
-                for i in 0..hotbar.slots {
-                    let selected = i == hotbar.selected;
+                for i in 0..hotbar.slot_count() {
+                    let selected = i == hotbar.selected();
                     row.spawn((
                         HotbarSlot(i),
                         AutomationId::new(format!("hotbar.slot.{i}")),
@@ -315,7 +314,7 @@ fn update_hotbar_selection(
 ) {
     let style = style.as_deref().cloned().unwrap_or_default();
     for (slot, mut node, mut bg, mut border_color, content) in &mut slots {
-        let selected = slot.0 == hotbar.selected;
+        let selected = slot.0 == hotbar.selected();
         let empty = content.is_some_and(|content| content.empty);
         let color = slot_color(&config, selected, style.fade(selected, empty));
         if bg.0 != color {
@@ -384,7 +383,7 @@ mod tests {
     #[test]
     fn fourteen_slots_reserve_horizontal_screen_margin() {
         let mut app = App::new();
-        app.insert_resource(HotbarState::new(14))
+        app.insert_resource(HotbarState::with_slots(14))
             .add_plugins(HotbarUiPlugin);
         app.update();
         let world = app.world_mut();
@@ -399,7 +398,7 @@ mod tests {
     #[test]
     fn the_hotbar_names_its_root_and_slots() {
         let mut app = App::new();
-        app.insert_resource(HotbarState::new(3))
+        app.insert_resource(HotbarState::with_slots(3))
             .add_plugins(HotbarUiPlugin);
         app.update();
         let world = app.world_mut();
@@ -428,7 +427,7 @@ mod tests {
     #[test]
     fn legacy_ui_needs_no_inventory_or_content_plugin() {
         let mut app = App::new();
-        app.insert_resource(HotbarState::new(9))
+        app.insert_resource(HotbarState::default())
             .add_plugins(HotbarUiPlugin);
         app.update();
         app.world_mut().resource_mut::<HotbarState>().select(8);
@@ -444,7 +443,7 @@ mod tests {
     #[test]
     fn fourteen_slots_resize_both_dimensions_and_respect_ui_scale() {
         let mut app = App::new();
-        app.insert_resource(HotbarState::new(14))
+        app.insert_resource(HotbarState::with_slots(14))
             .insert_resource(bevy::ui::UiScale(1.0))
             .add_plugins(HotbarUiPlugin);
         let window = app
@@ -482,7 +481,7 @@ mod tests {
 
     fn styled_app(style: HotbarSlotStyle) -> App {
         let mut app = App::new();
-        app.insert_resource(HotbarState::new(3))
+        app.insert_resource(HotbarState::with_slots(3))
             .insert_resource(style)
             .add_plugins(HotbarUiPlugin);
         app
@@ -520,7 +519,7 @@ mod tests {
             }
         );
         let mut app = App::new();
-        app.insert_resource(HotbarState::new(3))
+        app.insert_resource(HotbarState::with_slots(3))
             .add_plugins(HotbarUiPlugin);
         assert_eq!(
             *app.world().resource::<HotbarSlotStyle>(),

@@ -2,6 +2,25 @@
 
 The `items` feature enables these APIs, introduced in version 0.10.4.
 `HotbarSlotStyle` and `HotbarPickupPulse` were added in 0.13.0.
+The fixed 9-slot layout, `PlayerInventory` and `HotbarLayoutPlugin` arrived in
+0.15.0.
+
+## Layout: 9 slots and one equipment slot
+
+Every game has a hotbar of `HOTBAR_SLOTS` (9) slots and a player inventory,
+`PlayerInventory<I>`, that holds those 9 slots and one equipment slot. Hotbar
+slot *i* is inventory hotbar slot *i*. There is no built-in storage: extra
+slots are a `ContainerComponent<I>` of the game's own.
+
+Another hotbar size comes only from the opt-in `HotbarLayoutPlugin::new(n)`,
+which no bundle adds. It sets `HotbarLayout` and `HotbarState` to `n` slots;
+spawn the inventory with `PlayerInventory::with_layout(&layout)` so that both
+agree.
+
+The equipment slot is the game's: the framework stores it and never draws or
+interprets it. Pickup does not fill it; `set_equipment`, `take_equipment` and
+`swap_equipment_with_hotbar(index)` change it. `DeathDropsPlugin` drops it with
+the hotbar.
 
 ## Registration and order
 
@@ -11,7 +30,6 @@ use voxel_framework::prelude::*;
 
 App::new()
     .add_plugins(DefaultPlugins)
-    .insert_resource(HotbarState::new(14))
     .add_plugins((
         HotbarPlugin,
         HotbarUiPlugin,
@@ -23,14 +41,14 @@ fn setup(mut commands: Commands, mut icons: ResMut<ItemIconPalette<DefaultItem>>
     icons.register_voxel(DefaultItem::RockFragment, DefaultVoxel::Rock);
     icons.register_voxel(DefaultItem::Crystal, DefaultVoxel::SiliconCrystal);
 
-    let mut inventory = ContainerComponent::<DefaultItem>::new(14);
-    inventory.0.add(DefaultItem::RockFragment, 1);
-    inventory.0.add(DefaultItem::Crystal, 12);
-    commands.spawn((PrimaryContainer, inventory));
+    let mut inventory = PlayerInventory::<DefaultItem>::new();
+    inventory.add(DefaultItem::RockFragment, 1);
+    inventory.add(DefaultItem::Crystal, 12);
+    commands.spawn(inventory);
 }
 ```
 
-Configure HotbarState's slot count and HotbarUiConfig before Startup. Register
+Add `HotbarLayoutPlugin` and configure HotbarUiConfig before Startup. Register
 colors before the first PostUpdate; a normal Startup system is sufficient.
 The palette uses init_resource, so you may also insert a prebuilt palette before
 adding the content plugin. Adding the two UI plugins in either order works.
@@ -55,12 +73,13 @@ No textures, images, external assets, or 3D thumbnails are loaded for icons.
 
 ## Inventory and updates
 
-The UI reads the single entity matching PrimaryContainer + ContainerComponent<I>.
-Each displayed slot uses the exact same container index; empty slots never cause
-later stacks to shift visually. Short inventories leave remaining UI slots empty.
+The UI reads the single entity with `PlayerInventory<I>`. Each displayed slot
+shows the hotbar slot of the same index; empty slots never cause later stacks to
+shift visually. An inventory spawned with fewer slots than the layout leaves the
+remaining UI slots empty.
 Every occupied slot displays its count, including one. Long decimal counts use
 a smaller font to fit their slot; stored quantities are unchanged. The selected item name
-appears above the row; empty/out-of-range selection displays "Empty hands".
+appears above the row; an empty selected slot displays "Empty hands".
 The name, the symbols and the counts use `UiFonts::text` (the engine default
 font unless the game inserts `UiFonts`); a change to that resource at runtime
 is applied to the spawned text.
@@ -86,7 +105,8 @@ selection, and retains custom larger preferred slot sizes. Configure the count
 before Startup; rebuilding the number of slot entities at runtime is unsupported.
 
 HotbarPlugin retains keys 1-9 (indices 0-8) and wheel navigation through every
-slot, including indices 9-13, with wraparound. Direct HotbarState::select writes
+slot, including indices 9 and up of a larger `HotbarLayoutPlugin` layout, with
+wraparound. `HotbarState::selected()` is always a valid slot. Direct HotbarState::select writes
 also update the highlight and label; callers need not emit a UI message.
 No inventory capacities, stack limits, cursor capture, storage, or crafting rules
 change.
@@ -103,7 +123,6 @@ use voxel_framework::prelude::*;
 
 App::new()
     .add_plugins(DefaultPlugins)
-    .insert_resource(HotbarState::new(9))
     .insert_resource(HotbarSlotStyle {
         border_width: 1.0,
         selected_border_width: 3.0,
@@ -135,7 +154,7 @@ slot size. empty_slot_alpha multiplies the alpha of the fill and the border of
 empty slots; it is clamped to 0..=1 and a non-finite value fades nothing. Only
 HotbarContentPlugin knows what a slot holds: with HotbarUiPlugin alone no slot
 is faded. The selected slot is never faded, so the selection stays visible on
-an empty slot. With no (or an ambiguous) primary container every slot is empty.
+an empty slot. With no (or an ambiguous) player inventory every slot is empty.
 
 ## Pickup reaction
 

@@ -26,7 +26,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use std::sync::Arc;
 use voxel_framework::audio::{DefaultAudioPlugin, SfxConfig, SfxEvent};
-use voxel_framework::items::inventory::{ContainerComponent, PrimaryContainer};
+use voxel_framework::items::inventory::PlayerInventory;
 use voxel_framework::items::{DefaultItem, ItemCollector};
 use voxel_framework::prelude::*;
 
@@ -484,11 +484,10 @@ fn log_damage_and_respawn(
     }
 }
 
-/// Spawns the player's item container entity with `ContainerComponent` and
-/// `PrimaryContainer` so the magnet, hotbar, and crafting systems can locate
-/// it via ECS queries.
+/// Spawns the player inventory (9 hotbar slots and the equipment slot) so
+/// the magnet, hotbar, and crafting systems can locate it via ECS queries.
 fn spawn_player_container(mut commands: Commands) {
-    commands.spawn((ContainerComponent::<DefaultItem>::new(36), PrimaryContainer));
+    commands.spawn(PlayerInventory::<DefaultItem>::new());
 }
 
 /// Marks the player as the entity that attracts and collects drops.
@@ -509,7 +508,7 @@ fn attach_item_collector(
 /// starting materials so the player can try crafting immediately.
 fn setup_crafting(
     mut registry: ResMut<CraftingRegistry<DefaultItem>>,
-    mut container_query: Query<&mut ContainerComponent<DefaultItem>, With<PrimaryContainer>>,
+    mut container_query: Query<&mut PlayerInventory<DefaultItem>>,
 ) {
     // Sample recipes.
     registry.add(CraftingRecipe {
@@ -556,10 +555,10 @@ fn setup_crafting(
     // the player can mine, place and try crafting immediately.  Resources
     // like IronOre must be earned by mining.
     if let Ok(mut container) = container_query.single_mut() {
-        container.0.add(DefaultItem::WoodenPickaxe, 1);
-        container.0.add(DefaultItem::Dirt, 16);
-        container.0.add(DefaultItem::StonePickaxe, 1);
-        container.0.add(DefaultItem::RockFragment, 3);
+        container.add(DefaultItem::WoodenPickaxe, 1);
+        container.add(DefaultItem::Dirt, 16);
+        container.add(DefaultItem::StonePickaxe, 1);
+        container.add(DefaultItem::RockFragment, 3);
     }
 }
 
@@ -977,14 +976,16 @@ fn debug_apply_effects(
 #[derive(Component)]
 struct InventoryUiRoot;
 
-/// Marker for individual inventory slot nodes (index stored as component).
+/// Marker for individual inventory slot nodes: hotbar slots `0..9`, then the
+/// equipment slot as index 9.
 #[derive(Component)]
 struct InventorySlotNode(usize);
 
-/// Spawns a 4×9 inventory grid overlay (hidden by default, toggle with E).
+/// Spawns the inventory overlay: the 9 hotbar slots and the equipment slot
+/// (hidden by default, toggle with E).
 fn spawn_inventory_ui(mut commands: Commands) {
-    const COLS: usize = 9;
-    const ROWS: usize = 4;
+    const COLS: usize = HOTBAR_SLOTS + 1;
+    const ROWS: usize = 1;
     const SLOT_SIZE: f32 = 44.0;
     const GAP: f32 = 4.0;
 
@@ -1079,9 +1080,9 @@ fn toggle_inventory_ui(
     }
 }
 
-/// Updates each slot's color and count text from the PrimaryContainer.
+/// Updates each slot's color and count text from the player inventory.
 fn update_inventory_ui(
-    container_q: Query<&ContainerComponent<DefaultItem>, With<PrimaryContainer>>,
+    container_q: Query<&PlayerInventory<DefaultItem>>,
     mut slot_q: Query<(&InventorySlotNode, &mut BackgroundColor, &Children)>,
     mut text_q: Query<&mut Text>,
 ) {
@@ -1090,7 +1091,11 @@ fn update_inventory_ui(
     };
 
     for (slot_node, mut bg, children) in &mut slot_q {
-        let item_slot = container.0.slots.get(slot_node.0).and_then(|s| s.as_ref());
+        let item_slot = if slot_node.0 == HOTBAR_SLOTS {
+            container.equipment()
+        } else {
+            container.hotbar_slot(slot_node.0)
+        };
 
         if let Some(slot) = item_slot {
             let c = slot.item.color();

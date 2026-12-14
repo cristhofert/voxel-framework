@@ -256,9 +256,7 @@ fn animate_drop_visuals(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::items::{
-        ContainerComponent, DefaultItem, DropsPlugin, ItemCollector, ItemPickedUp, PrimaryContainer,
-    };
+    use crate::items::{DefaultItem, DropsPlugin, ItemCollector, ItemPickedUp, PlayerInventory};
     use crate::voxel::DefaultTerrainVoxel;
     use crate::world::VoxelBroken;
     use bevy::camera::visibility::VisibilityPlugin;
@@ -710,23 +708,17 @@ mod tests {
             .unwrap()
             .0
             .clone();
-        let mut inventory = ContainerComponent::<DefaultItem>::new(1);
-        inventory.0.add(item, u32::MAX - 1);
+        let mut inventory = PlayerInventory::<DefaultItem>::with_hotbar_slots(1);
+        inventory.add(item, u32::MAX - 1);
         let player = app
             .world_mut()
-            .spawn((
-                ItemCollector,
-                PrimaryContainer,
-                inventory,
-                Transform::from_xyz(2.0, 0.0, 0.0),
-            ))
+            .spawn((ItemCollector, inventory, Transform::from_xyz(2.0, 0.0, 0.0)))
             .id();
         for expected in [1, 0, 2] {
             if expected == 2 {
                 app.world_mut()
-                    .get_mut::<ContainerComponent<DefaultItem>>(player)
+                    .get_mut::<PlayerInventory<DefaultItem>>(player)
                     .unwrap()
-                    .0
                     .remove(item, 2);
             }
             app.update();

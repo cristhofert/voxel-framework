@@ -62,10 +62,10 @@ pub(crate) fn normalize_quantities<I: ItemType>(
 /// Any type that holds items in indexed slots can implement this trait to be
 /// usable with the framework's pickup, hotbar, and crafting systems.
 ///
-/// The framework provides two built-in implementors:
-/// - [`Inventory<I>`] — the standalone resource form (backward-compatible).
-/// - [`ContainerComponent<I>`] — the Bevy component form used by the new
-///   entity-based pipeline.
+/// The framework provides three built-in implementors:
+/// - [`Inventory<I>`] — the plain slot storage.
+/// - [`ContainerComponent<I>`] — a component for containers of the game's own.
+/// - [`PlayerInventory<I>`] — the player inventory, over its hotbar slots.
 pub trait Container<I: ItemType> {
     /// Adds `count` of `item`.  Returns the number of items that could NOT be
     /// inserted due to capacity (0 = all inserted).
@@ -211,8 +211,8 @@ pub trait ItemType: Copy + Clone + Default + Send + Sync + PartialEq + Eq + Hash
 
 /// A single occupied inventory slot, holding a stack of one item type.
 ///
-/// Slots are always non-empty — "no item" is represented by `None` at the
-/// [`Inventory::slots`] level rather than a zero-count `InventorySlot`.
+/// Slots are always non-empty — "no item" is represented by `None` in
+/// [`Inventory::slots`] rather than a zero-count `InventorySlot`.
 /// The `count` field is therefore always `>= 1` in practice; the drop systems
 /// never produce a zero-count slot.
 #[derive(Debug, Clone, PartialEq)]
@@ -225,10 +225,23 @@ pub struct InventorySlot<I: ItemType> {
 
 // ─── Inventory ────────────────────────────────────────────────────────────────
 
-/// Fixed-capacity player inventory backed by a flat slot vector.
+/// Why a slot write was refused. Nothing changes when one is returned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum InventorySlotError {
+    /// The index is not a slot of the inventory.
+    OutOfRange,
+    /// The stack has a zero count or a default/[`ItemType::is_empty`] item,
+    /// or it would take the total of its item above `u32::MAX`.
+    InvalidStack,
+}
+
+/// Fixed-capacity slot storage backed by a flat slot vector.
 ///
-/// The inventory holds up to `capacity` stacks, each stored as
-/// `Option<`[`InventorySlot`]`<I>>`.  `None` denotes an empty slot.
+/// The inventory holds up to [`Inventory::capacity`] stacks, each stored as
+/// `Option<`[`InventorySlot`]`<I>>`.  `None` denotes an empty slot. The
+/// capacity is set at construction and never changes; the fields are private
+/// and every write is checked, so a live slot always holds a valid stack.
 ///
 /// Items of the same type are automatically stacked: [`Inventory::add`]
 /// fills existing stacks of the matching type, up to
@@ -236,9 +249,9 @@ pub struct InventorySlot<I: ItemType> {
 /// [`Inventory::remove`] drains stacks in order and clears slots that reach
 /// zero.
 ///
-/// The default capacity is 36 slots (4 rows × 9 columns), matching the
-/// standard Minecraft-style layout expected by the built-in hotbar and
-/// inventory UI widgets.
+/// The player inventory is a [`PlayerInventory`], which holds the hotbar
+/// slots in an `Inventory`. A container of the game's own, such as a chest or
+/// extra storage, is a [`ContainerComponent`] of any capacity.
 ///
 /// # Examples
 ///
@@ -249,26 +262,14 @@ pub struct InventorySlot<I: ItemType> {
 /// inv.add(DefaultItem::IronOre, 5);
 /// assert_eq!(inv.count_of(DefaultItem::IronOre), 5);
 /// ```
-#[derive(Resource, Debug, Clone)]
+#[derive(Resource, Debug, Clone, PartialEq)]
 pub struct Inventory<I: ItemType> {
-    /// The backing slot vector.  `None` at index `i` means slot `i` is empty.
-    ///
-    /// The length always equals `capacity`; slots are never removed from the
-    /// vector.
-    pub slots: Vec<Option<InventorySlot<I>>>,
-    /// Maximum number of distinct item stacks the inventory can hold.
-    ///
-    /// Set at construction time; cannot be changed after the fact without
-    /// rebuilding the inventory.
-    pub capacity: usize,
+    slots: Vec<Option<InventorySlot<I>>>,
 }
 
 impl<I: ItemType> Inventory<I> {
-    /// Check publicly writable fields before transactional use or persistence.
+    /// Defensive check before transactional use or persistence.
     pub(crate) fn validate_integrity(&self) -> Result<(), ContainerExchangeError> {
-        if self.capacity != self.slots.len() {
-            return Err(ContainerExchangeError::InvalidContainer);
-        }
         let quantities: Vec<_> = self
             .slots
             .iter()
@@ -281,6 +282,15 @@ impl<I: ItemType> Inventory<I> {
         normalize_quantities(&quantities)
             .map(|_| ())
             .map_err(|_| ContainerExchangeError::InvalidContainer)
+    }
+
+    /// Builds an inventory from decoded slots, then checks it.
+    pub(crate) fn from_slots(
+        slots: Vec<Option<InventorySlot<I>>>,
+    ) -> Result<Self, ContainerExchangeError> {
+        let inventory = Self { slots };
+        inventory.validate_integrity()?;
+        Ok(inventory)
     }
 
     fn exchange_atomic(
@@ -300,7 +310,6 @@ impl<I: ItemType> Inventory<I> {
         // Copy only private staging data: no extra Clone bound on item/container.
         let mut staged = Self {
             slots: self.slots.clone(),
-            capacity: self.capacity,
         };
         for (item, count) in remove {
             if staged.remove(item, count) != count {
@@ -320,8 +329,84 @@ impl<I: ItemType> Inventory<I> {
     pub fn new(capacity: usize) -> Self {
         Self {
             slots: vec![None; capacity],
-            capacity,
         }
+    }
+
+    /// Number of slots. Fixed at construction.
+    pub fn capacity(&self) -> usize {
+        self.slots.len()
+    }
+
+    /// All slots in order, `None` for an empty one. Its length is
+    /// [`Self::capacity`].
+    pub fn slots(&self) -> &[Option<InventorySlot<I>>] {
+        &self.slots
+    }
+
+    /// The stack in slot `index`, or `None` when it is empty or out of range.
+    pub fn slot(&self, index: usize) -> Option<&InventorySlot<I>> {
+        self.slots.get(index).and_then(Option::as_ref)
+    }
+
+    /// Puts `stack` in slot `index` (`None` empties it) and returns what the
+    /// slot held.
+    ///
+    /// # Errors
+    ///
+    /// [`InventorySlotError::OutOfRange`] for an index past the last slot;
+    /// [`InventorySlotError::InvalidStack`] for a zero count, a default or
+    /// empty item, or a total of the item above `u32::MAX`. Nothing changes
+    /// on an error.
+    pub fn set_slot(
+        &mut self,
+        index: usize,
+        stack: Option<InventorySlot<I>>,
+    ) -> Result<Option<InventorySlot<I>>, InventorySlotError> {
+        if index >= self.slots.len() {
+            return Err(InventorySlotError::OutOfRange);
+        }
+        if let Some(stack) = &stack {
+            if !is_valid_stack(stack) {
+                return Err(InventorySlotError::InvalidStack);
+            }
+            let others = self
+                .slots
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != index)
+                .filter_map(|(_, slot)| slot.as_ref())
+                .filter(|slot| slot.item == stack.item)
+                .try_fold(0u32, |total, slot| total.checked_add(slot.count));
+            if others
+                .and_then(|total| total.checked_add(stack.count))
+                .is_none()
+            {
+                return Err(InventorySlotError::InvalidStack);
+            }
+        }
+        Ok(std::mem::replace(&mut self.slots[index], stack))
+    }
+
+    /// Empties slot `index` and returns its stack, if any.
+    pub fn take_slot(&mut self, index: usize) -> Option<InventorySlot<I>> {
+        self.slots.get_mut(index).and_then(Option::take)
+    }
+
+    /// Removes up to `count` items from slot `index` only, clearing it at
+    /// zero. Returns how many were removed (0 for an empty or missing slot).
+    pub fn remove_from_slot(&mut self, index: usize, count: u32) -> u32 {
+        let Some(slot) = self.slots.get_mut(index) else {
+            return 0;
+        };
+        let Some(stack) = slot else {
+            return 0;
+        };
+        let take = stack.count.min(count);
+        stack.count -= take;
+        if stack.count == 0 {
+            *slot = None;
+        }
+        take
     }
 
     /// Adds `count` of `item` to the inventory.
@@ -333,8 +418,7 @@ impl<I: ItemType> Inventory<I> {
     /// what would take the total of the item above the `u32` ceiling.
     ///
     /// A stack already above the limit is not reduced and receives nothing.
-    /// Invalid public fields or positive default/empty sentinels are rejected
-    /// without mutation.
+    /// Positive default/empty sentinels are rejected without mutation.
     pub fn add(&mut self, item: I, count: u32) -> u32 {
         if count == 0 {
             return 0;
@@ -401,8 +485,7 @@ impl<I: ItemType> Inventory<I> {
         removed
     }
 
-    /// Returns the total number of `item`, defensively saturating for invalid
-    /// publicly modified fields rather than wrapping or panicking.
+    /// Returns the total number of `item`, saturating at `u32::MAX`.
     pub fn count_of(&self, item: I) -> u32 {
         self.slots
             .iter()
@@ -415,6 +498,15 @@ impl<I: ItemType> Inventory<I> {
     pub fn is_full(&self) -> bool {
         self.slots.iter().all(|s| s.is_some())
     }
+
+    #[cfg(test)]
+    pub(crate) fn slots_mut_for_test(&mut self) -> &mut Vec<Option<InventorySlot<I>>> {
+        &mut self.slots
+    }
+}
+
+fn is_valid_stack<I: ItemType>(stack: &InventorySlot<I>) -> bool {
+    stack.count > 0 && stack.item != I::default() && !stack.item.is_empty()
 }
 
 impl<I: ItemType> Default for Inventory<I> {
@@ -448,7 +540,7 @@ impl<I: ItemType> Container<I> for Inventory<I> {
     }
 
     fn capacity(&self) -> usize {
-        self.capacity
+        Inventory::capacity(self)
     }
 
     fn is_full(&self) -> bool {
@@ -456,34 +548,30 @@ impl<I: ItemType> Container<I> for Inventory<I> {
     }
 
     fn iter_slots(&self) -> impl Iterator<Item = Option<&InventorySlot<I>>> {
-        self.slots.iter().map(|s| s.as_ref())
+        self.slots.iter().map(Option::as_ref)
     }
 
     fn slot_at(&self, index: usize) -> Option<&InventorySlot<I>> {
-        self.slots.get(index).and_then(|s| s.as_ref())
+        self.slot(index)
     }
 }
 
 // ─── ContainerComponent ───────────────────────────────────────────────────────
 
-/// Bevy [`Component`] newtype that wraps an [`Inventory<I>`] for use in the
-/// entity-based item pipeline.
+/// Bevy [`Component`] newtype that wraps an [`Inventory<I>`]: a general
+/// container of the game's own, such as a chest or extra storage.
 ///
-/// Add this alongside [`PrimaryContainer`] on the player entity so the magnet,
-/// hotbar, and crafting systems can locate the player's inventory via ECS
-/// queries instead of a global resource.
+/// The framework's systems never read it; the player inventory is a
+/// [`PlayerInventory`].
 ///
 /// # Examples
 ///
 /// ```rust,no_run
 /// use bevy::prelude::*;
-/// use voxel_framework::items::{ContainerComponent, PrimaryContainer, DefaultItem};
+/// use voxel_framework::items::{ContainerComponent, DefaultItem};
 ///
-/// fn spawn_player(mut commands: Commands) {
-///     commands.spawn((
-///         ContainerComponent::<DefaultItem>::new(36),
-///         PrimaryContainer,
-///     ));
+/// fn spawn_chest(mut commands: Commands) {
+///     commands.spawn(ContainerComponent::<DefaultItem>::new(27));
 /// }
 /// ```
 #[derive(Component)]
@@ -519,7 +607,7 @@ impl<I: ItemType> Container<I> for ContainerComponent<I> {
     }
 
     fn capacity(&self) -> usize {
-        self.0.capacity
+        self.0.capacity()
     }
 
     fn is_full(&self) -> bool {
@@ -527,23 +615,226 @@ impl<I: ItemType> Container<I> for ContainerComponent<I> {
     }
 
     fn iter_slots(&self) -> impl Iterator<Item = Option<&InventorySlot<I>>> {
-        self.0.slots.iter().map(|s| s.as_ref())
+        self.0.slots.iter().map(Option::as_ref)
     }
 
     fn slot_at(&self, index: usize) -> Option<&InventorySlot<I>> {
-        self.0.slots.get(index).and_then(|s| s.as_ref())
+        self.0.slot(index)
     }
 }
 
-// ─── PrimaryContainer marker ──────────────────────────────────────────────────
+// ─── PlayerInventory ─────────────────────────────────────────────────────────
 
-/// Zero-size marker component that identifies the entity whose
-/// [`ContainerComponent`] is the player's primary backpack.
+/// The player inventory: the hotbar slots and one equipment slot.
 ///
-/// Exactly one entity should carry this marker at runtime.  If zero or more
-/// than one exist, the pickup and hotbar systems skip silently — no panic.
-#[derive(Component, Default)]
-pub struct PrimaryContainer;
+/// It has [`HOTBAR_SLOTS`](crate::items::HOTBAR_SLOTS) hotbar slots, or the
+/// size of [`HotbarLayoutPlugin`](crate::items::HotbarLayoutPlugin) when it is
+/// built with [`Self::with_layout`], and the number never changes. Hotbar slot
+/// *i* is the slot [`HotbarState`](crate::items::HotbarState) selects as *i*.
+///
+/// The framework's systems (pickup, tool stats, placement, crafting, death
+/// drops, hotbar content) read the one entity that has this component; with
+/// none or several they do nothing.
+///
+/// [`Self::add`], [`Self::remove`], [`Self::count_of`], [`Self::is_full`] and
+/// the [`Container`] implementation work on the hotbar only. The equipment
+/// slot changes only through the equipment methods: pickup never fills it and
+/// crafting never reads it. The framework does not interpret or draw it; it is
+/// the game's to use.
+///
+/// The framework has no built-in storage: extra slots are a
+/// [`ContainerComponent`] of the game's own.
+///
+/// # Examples
+///
+/// ```rust,no_run
+/// use bevy::prelude::*;
+/// use voxel_framework::items::{DefaultItem, PlayerInventory};
+///
+/// fn spawn_inventory(mut commands: Commands) {
+///     commands.spawn(PlayerInventory::<DefaultItem>::new());
+/// }
+/// ```
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct PlayerInventory<I: ItemType> {
+    hotbar: Inventory<I>,
+    equipment: Option<InventorySlot<I>>,
+}
+
+impl<I: ItemType> PlayerInventory<I> {
+    /// An empty inventory of [`HOTBAR_SLOTS`](crate::items::HOTBAR_SLOTS)
+    /// hotbar slots.
+    pub fn new() -> Self {
+        Self::with_layout(&crate::items::HotbarLayout::default())
+    }
+
+    /// An empty inventory with the hotbar size of `layout`.
+    pub fn with_layout(layout: &crate::items::HotbarLayout) -> Self {
+        Self {
+            hotbar: Inventory::new(layout.hotbar_slots()),
+            equipment: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_hotbar_slots(hotbar_slots: usize) -> Self {
+        Self::with_layout(&crate::items::HotbarLayout::with_hotbar_slots(hotbar_slots))
+    }
+
+    pub(crate) fn from_parts(hotbar: Inventory<I>, equipment: Option<InventorySlot<I>>) -> Self {
+        Self { hotbar, equipment }
+    }
+
+    /// The hotbar slots, for reading.
+    pub fn hotbar(&self) -> &Inventory<I> {
+        &self.hotbar
+    }
+
+    /// The stack in hotbar slot `index`, or `None`.
+    pub fn hotbar_slot(&self, index: usize) -> Option<&InventorySlot<I>> {
+        self.hotbar.slot(index)
+    }
+
+    /// Puts `stack` in hotbar slot `index`; see [`Inventory::set_slot`].
+    pub fn set_hotbar_slot(
+        &mut self,
+        index: usize,
+        stack: Option<InventorySlot<I>>,
+    ) -> Result<Option<InventorySlot<I>>, InventorySlotError> {
+        self.hotbar.set_slot(index, stack)
+    }
+
+    /// Empties hotbar slot `index` and returns its stack.
+    pub fn take_hotbar_slot(&mut self, index: usize) -> Option<InventorySlot<I>> {
+        self.hotbar.take_slot(index)
+    }
+
+    /// Removes up to `count` from hotbar slot `index` only; see
+    /// [`Inventory::remove_from_slot`].
+    pub fn remove_from_hotbar_slot(&mut self, index: usize, count: u32) -> u32 {
+        self.hotbar.remove_from_slot(index, count)
+    }
+
+    /// Adds to the hotbar; see [`Inventory::add`]. Returns what did not fit.
+    pub fn add(&mut self, item: I, count: u32) -> u32 {
+        self.hotbar.add(item, count)
+    }
+
+    /// Removes from the hotbar; see [`Inventory::remove`].
+    pub fn remove(&mut self, item: I, count: u32) -> u32 {
+        self.hotbar.remove(item, count)
+    }
+
+    /// Total of `item` in the hotbar.
+    pub fn count_of(&self, item: I) -> u32 {
+        self.hotbar.count_of(item)
+    }
+
+    /// Whether every hotbar slot is occupied.
+    pub fn is_full(&self) -> bool {
+        self.hotbar.is_full()
+    }
+
+    /// The stack in the equipment slot, or `None`.
+    pub fn equipment(&self) -> Option<&InventorySlot<I>> {
+        self.equipment.as_ref()
+    }
+
+    /// Puts `stack` in the equipment slot (`None` empties it) and returns what
+    /// it held.
+    ///
+    /// # Errors
+    ///
+    /// [`InventorySlotError::InvalidStack`] for a zero count or a default or
+    /// empty item; nothing changes.
+    pub fn set_equipment(
+        &mut self,
+        stack: Option<InventorySlot<I>>,
+    ) -> Result<Option<InventorySlot<I>>, InventorySlotError> {
+        if stack.as_ref().is_some_and(|stack| !is_valid_stack(stack)) {
+            return Err(InventorySlotError::InvalidStack);
+        }
+        Ok(std::mem::replace(&mut self.equipment, stack))
+    }
+
+    /// Empties the equipment slot and returns its stack.
+    pub fn take_equipment(&mut self) -> Option<InventorySlot<I>> {
+        self.equipment.take()
+    }
+
+    /// Trades the stacks of hotbar slot `index` and the equipment slot; an
+    /// empty side moves the other stack. No item is created or lost.
+    ///
+    /// # Errors
+    ///
+    /// [`InventorySlotError::OutOfRange`] for an index past the last hotbar
+    /// slot; nothing changes.
+    pub fn swap_equipment_with_hotbar(&mut self, index: usize) -> Result<(), InventorySlotError> {
+        let slot = self
+            .hotbar
+            .slots
+            .get_mut(index)
+            .ok_or(InventorySlotError::OutOfRange)?;
+        std::mem::swap(slot, &mut self.equipment);
+        Ok(())
+    }
+
+    /// Empties the hotbar and the equipment slot, returning every stack.
+    pub(crate) fn take_all(&mut self) -> Vec<InventorySlot<I>> {
+        let mut stacks: Vec<_> = self
+            .hotbar
+            .slots
+            .iter_mut()
+            .filter_map(Option::take)
+            .collect();
+        stacks.extend(self.equipment.take());
+        stacks
+    }
+}
+
+impl<I: ItemType> Default for PlayerInventory<I> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<I: ItemType> Container<I> for PlayerInventory<I> {
+    fn try_exchange_atomic(
+        &mut self,
+        remove: &[(I, u32)],
+        add: &[(I, u32)],
+    ) -> Option<Result<(), ContainerExchangeError>> {
+        Some(self.hotbar.exchange_atomic(remove, add))
+    }
+
+    fn add(&mut self, item: I, count: u32) -> u32 {
+        self.hotbar.add(item, count)
+    }
+
+    fn remove(&mut self, item: I, count: u32) -> u32 {
+        self.hotbar.remove(item, count)
+    }
+
+    fn count_of(&self, item: I) -> u32 {
+        self.hotbar.count_of(item)
+    }
+
+    fn capacity(&self) -> usize {
+        self.hotbar.capacity()
+    }
+
+    fn is_full(&self) -> bool {
+        self.hotbar.is_full()
+    }
+
+    fn iter_slots(&self) -> impl Iterator<Item = Option<&InventorySlot<I>>> {
+        self.hotbar.slots.iter().map(Option::as_ref)
+    }
+
+    fn slot_at(&self, index: usize) -> Option<&InventorySlot<I>> {
+        self.hotbar.slot(index)
+    }
+}
 
 // ─── Messages ────────────────────────────────────────────────────────────────
 
@@ -1052,13 +1343,12 @@ mod tests {
             Some(Ok(()))
         );
         assert_eq!(inv.slots, vec![stack(DefaultItem::Crystal, 3)]);
-        assert_eq!(inv.capacity, 1);
+        assert_eq!(inv.capacity(), 1);
     }
 
     #[test]
     fn exchange_failure_preserves_exact_sparse_layout() {
         let original = Inventory {
-            capacity: 4,
             slots: vec![
                 stack(DefaultItem::IronOre, 2),
                 None,
@@ -1107,14 +1397,12 @@ mod tests {
             let mut inv = original.clone();
             assert_eq!(inv.try_exchange_atomic(&remove, &add), Some(Err(error)));
             assert_eq!(inv.slots, original.slots);
-            assert_eq!(inv.capacity, original.capacity);
         }
     }
 
     #[test]
     fn exchange_same_input_outputs_and_existing_duplicate_stacks() {
         let mut inv = Inventory {
-            capacity: 4,
             slots: vec![
                 stack(DefaultItem::IronOre, 2),
                 None,
@@ -1147,7 +1435,6 @@ mod tests {
     #[test]
     fn add_bounds_aggregate_headroom_and_returns_every_leftover() {
         let mut inv = Inventory {
-            capacity: 3,
             slots: vec![
                 stack(DefaultItem::Crystal, u32::MAX - 10),
                 None,
@@ -1171,23 +1458,12 @@ mod tests {
     fn malformed_sources_reject_exchange_and_add_without_mutation() {
         let invalid = [
             Inventory {
-                capacity: 2,
-                slots: vec![None],
-            },
-            Inventory {
-                capacity: 0,
-                slots: vec![None],
-            },
-            Inventory {
-                capacity: 1,
                 slots: vec![stack(DefaultItem::IronOre, 0)],
             },
             Inventory {
-                capacity: 1,
                 slots: vec![stack(DefaultItem::Empty, 1)],
             },
             Inventory {
-                capacity: 2,
                 slots: vec![
                     stack(DefaultItem::IronOre, u32::MAX),
                     stack(DefaultItem::IronOre, 1),
@@ -1196,7 +1472,6 @@ mod tests {
         ];
         for mut inv in invalid {
             let before = inv.slots.clone();
-            let capacity = inv.capacity;
             assert_eq!(
                 inv.validate_integrity(),
                 Err(ContainerExchangeError::InvalidContainer)
@@ -1207,14 +1482,12 @@ mod tests {
             );
             assert_eq!(inv.add(DefaultItem::Crystal, 5), 5);
             assert_eq!(inv.slots, before);
-            assert_eq!(inv.capacity, capacity);
         }
     }
 
     #[test]
     fn count_of_defensively_saturates_invalid_totals() {
         let inv = Inventory {
-            capacity: 3,
             slots: vec![
                 stack(DefaultItem::Crystal, u32::MAX),
                 stack(DefaultItem::Crystal, u32::MAX),
@@ -1314,7 +1587,6 @@ mod tests {
                 Some(Ok(()))
             );
             let invalid = Inventory {
-                capacity: 1,
                 slots: vec![Some(InventorySlot {
                     item: sentinel,
                     count: 1,
@@ -1347,14 +1619,165 @@ mod tests {
                 inv.try_exchange_atomic(&remove, &add)
             );
             assert_eq!(component.0.slots, inv.slots);
-            assert_eq!(component.capacity(), inv.capacity);
+            assert_eq!(Container::capacity(&component), inv.capacity());
         }
-        component.0.capacity = 2;
+        component.0.slots[0] = Some(InventorySlot {
+            item: DefaultItem::Wood,
+            count: 0,
+        });
         let before = component.0.slots.clone();
         assert_eq!(
             component.try_exchange_atomic(&[], &[]),
             Some(Err(ContainerExchangeError::InvalidContainer))
         );
         assert_eq!(component.0.slots, before);
+    }
+}
+
+#[cfg(test)]
+mod player_inventory_tests {
+    use super::*;
+    use crate::items::{HOTBAR_SLOTS, HotbarLayout};
+
+    fn stack(item: DefaultItem, count: u32) -> InventorySlot<DefaultItem> {
+        InventorySlot { item, count }
+    }
+
+    const DISTINCT: [DefaultItem; 9] = [
+        DefaultItem::RockFragment,
+        DefaultItem::IronOre,
+        DefaultItem::Crystal,
+        DefaultItem::RareMineral,
+        DefaultItem::Dirt,
+        DefaultItem::Sand,
+        DefaultItem::Wood,
+        DefaultItem::Gravel,
+        DefaultItem::Snow,
+    ];
+
+    #[test]
+    fn new_player_inventory_has_nine_hotbar_slots_and_empty_equipment() {
+        let inventory = PlayerInventory::<DefaultItem>::new();
+        assert_eq!(inventory.hotbar().capacity(), HOTBAR_SLOTS);
+        assert_eq!(Container::capacity(&inventory), HOTBAR_SLOTS);
+        assert!(inventory.hotbar().slots().iter().all(Option::is_none));
+        assert!(inventory.equipment().is_none());
+        let default = PlayerInventory::<DefaultItem>::default();
+        assert_eq!(default.hotbar().capacity(), HOTBAR_SLOTS);
+    }
+
+    #[test]
+    fn with_layout_follows_the_layout() {
+        let inventory =
+            PlayerInventory::<DefaultItem>::with_layout(&HotbarLayout::with_hotbar_slots(14));
+        assert_eq!(inventory.hotbar().capacity(), 14);
+        let inventory = PlayerInventory::<DefaultItem>::with_layout(&HotbarLayout::default());
+        assert_eq!(inventory.hotbar().capacity(), HOTBAR_SLOTS);
+    }
+
+    #[test]
+    fn pickup_never_fills_the_equipment_slot() {
+        let mut inventory = PlayerInventory::<DefaultItem>::new();
+        for item in DISTINCT {
+            assert_eq!(inventory.add(item, 1), 0);
+        }
+        assert!(inventory.is_full());
+        assert_eq!(inventory.add(DefaultItem::Coal, 3), 3);
+        assert!(inventory.equipment().is_none());
+        assert_eq!(inventory.count_of(DefaultItem::Coal), 0);
+    }
+
+    #[test]
+    fn count_and_remove_ignore_the_equipment_slot() {
+        let mut inventory = PlayerInventory::<DefaultItem>::new();
+        inventory
+            .set_equipment(Some(stack(DefaultItem::IronOre, 4)))
+            .unwrap();
+        assert_eq!(inventory.count_of(DefaultItem::IronOre), 0);
+        assert_eq!(inventory.remove(DefaultItem::IronOre, 4), 0);
+        assert_eq!(inventory.equipment(), Some(&stack(DefaultItem::IronOre, 4)));
+    }
+
+    #[test]
+    fn swap_trades_a_hotbar_stack_with_the_equipment() {
+        let mut inventory = PlayerInventory::<DefaultItem>::new();
+        inventory
+            .set_hotbar_slot(2, Some(stack(DefaultItem::Wood, 5)))
+            .unwrap();
+        inventory
+            .set_equipment(Some(stack(DefaultItem::Crystal, 1)))
+            .unwrap();
+        inventory.swap_equipment_with_hotbar(2).unwrap();
+        assert_eq!(
+            inventory.hotbar_slot(2),
+            Some(&stack(DefaultItem::Crystal, 1))
+        );
+        assert_eq!(inventory.equipment(), Some(&stack(DefaultItem::Wood, 5)));
+        // Swapping with an empty slot moves the stack.
+        inventory.swap_equipment_with_hotbar(0).unwrap();
+        assert!(inventory.equipment().is_none());
+        assert_eq!(inventory.hotbar_slot(0), Some(&stack(DefaultItem::Wood, 5)));
+        assert_eq!(
+            inventory.swap_equipment_with_hotbar(9),
+            Err(InventorySlotError::OutOfRange)
+        );
+    }
+
+    #[test]
+    fn take_and_partial_removal_from_one_slot() {
+        let mut inventory = PlayerInventory::<DefaultItem>::new();
+        inventory
+            .set_hotbar_slot(1, Some(stack(DefaultItem::Dirt, 3)))
+            .unwrap();
+        inventory
+            .set_hotbar_slot(4, Some(stack(DefaultItem::Dirt, 3)))
+            .unwrap();
+        assert_eq!(inventory.remove_from_hotbar_slot(4, 2), 2);
+        assert_eq!(inventory.hotbar_slot(1), Some(&stack(DefaultItem::Dirt, 3)));
+        assert_eq!(inventory.remove_from_hotbar_slot(4, 5), 1);
+        assert!(inventory.hotbar_slot(4).is_none());
+        assert_eq!(
+            inventory.take_hotbar_slot(1),
+            Some(stack(DefaultItem::Dirt, 3))
+        );
+        assert!(inventory.hotbar_slot(1).is_none());
+        assert_eq!(inventory.take_equipment(), None);
+    }
+
+    #[test]
+    fn invalid_slot_writes_change_nothing() {
+        let mut inventory = Inventory::<DefaultItem>::new(9);
+        assert_eq!(
+            inventory.set_slot(3, Some(stack(DefaultItem::Dirt, 0))),
+            Err(InventorySlotError::InvalidStack)
+        );
+        assert_eq!(
+            inventory.set_slot(3, Some(stack(DefaultItem::Empty, 2))),
+            Err(InventorySlotError::InvalidStack)
+        );
+        assert_eq!(
+            inventory.set_slot(9, Some(stack(DefaultItem::Dirt, 1))),
+            Err(InventorySlotError::OutOfRange)
+        );
+        inventory
+            .set_slot(0, Some(stack(DefaultItem::Dirt, u32::MAX)))
+            .unwrap();
+        assert_eq!(
+            inventory.set_slot(1, Some(stack(DefaultItem::Dirt, 1))),
+            Err(InventorySlotError::InvalidStack)
+        );
+        assert!(inventory.slots()[1..].iter().all(Option::is_none));
+        // Replacing the stack that holds the total is fine.
+        assert_eq!(
+            inventory.set_slot(0, Some(stack(DefaultItem::Dirt, 7))),
+            Ok(Some(stack(DefaultItem::Dirt, u32::MAX)))
+        );
+
+        let mut player = PlayerInventory::<DefaultItem>::new();
+        assert_eq!(
+            player.set_equipment(Some(stack(DefaultItem::Dirt, 0))),
+            Err(InventorySlotError::InvalidStack)
+        );
+        assert!(player.equipment().is_none());
     }
 }

@@ -1,6 +1,6 @@
 //! What a player leaves behind when it dies.
 //!
-//! [`DeathDropsPlugin`] turns everything in the primary container into
+//! [`DeathDropsPlugin`] turns everything in the player inventory into
 //! ordinary drops at the place of death. It is opt-in: no bundle adds it, and
 //! without it a death does not touch the inventory.
 //!
@@ -26,7 +26,7 @@ use bevy::prelude::*;
 use crate::player::{PlayerRespawned, PlayerSystems, respawn_system};
 
 use super::drops::{DROP_LIFETIME_SECS, DROP_SPAWN_VELOCITY, DroppedItem, apply_drop_lifetime};
-use super::inventory::{ContainerComponent, ItemType, PrimaryContainer};
+use super::inventory::{ItemType, PlayerInventory};
 
 /// Lifetime and velocity of the drops a dead player leaves.
 ///
@@ -62,11 +62,11 @@ impl Default for DeathDropsConfig {
 
 /// Leaves the inventory of a dead player in the world as drops.
 ///
-/// For each [`PlayerRespawned`] message, every occupied slot of the
-/// [`ContainerComponent<I>`] on the [`PrimaryContainer`] entity becomes one
+/// For each [`PlayerRespawned`] message, every occupied hotbar slot of the
+/// [`PlayerInventory<I>`], and its equipment slot, becomes one
 /// [`DroppedItem`] at [`PlayerRespawned::died_at`], with the item and count of
-/// the slot, and the slot is emptied. The capacity of the container and the
-/// hotbar selection do not change. The drops are ordinary: they are drawn,
+/// the slot, and the slot is emptied. The number of slots and the hotbar
+/// selection do not change. The drops are ordinary: they are drawn,
 /// attracted, collected and expired like the drops of a broken voxel, with
 /// the velocity of [`DeathDropsConfig`] and its lifetime, or the lifetime of
 /// [`DropLifetime`](crate::items::DropLifetime) when the game inserted one.
@@ -78,7 +78,7 @@ impl Default for DeathDropsConfig {
 ///
 /// It needs [`PlayerPlugin`](crate::player::PlayerPlugin), or at least
 /// [`respawn_system`] and the [`PlayerRespawned`] message, and it does
-/// nothing without a primary container. It is not part of any bundle: whether
+/// nothing without a [`PlayerInventory`]. It is not part of any bundle: whether
 /// death costs the inventory is a rule of the game.
 pub struct DeathDropsPlugin<I: ItemType> {
     _marker: PhantomData<I>,
@@ -115,20 +115,14 @@ impl<I: ItemType> Plugin for DeathDropsPlugin<I> {
 fn drop_inventory_on_death<I: ItemType>(
     mut respawns: MessageReader<PlayerRespawned>,
     config: Res<DeathDropsConfig>,
-    mut containers: Query<&mut ContainerComponent<I>, With<PrimaryContainer>>,
+    mut containers: Query<&mut PlayerInventory<I>>,
     mut commands: Commands,
 ) {
     for respawn in respawns.read() {
         let Ok(mut container) = containers.single_mut() else {
             continue;
         };
-        for slot in container.0.slots.iter_mut() {
-            let Some(stack) = slot.take() else {
-                continue;
-            };
-            if stack.count == 0 || stack.item.is_empty() {
-                continue;
-            }
+        for stack in container.take_all() {
             commands
                 .spawn((
                     DroppedItem {
@@ -154,7 +148,7 @@ mod tests {
     const DIED_AT: Vec3 = Vec3::new(800.0, -40.0, 120.0);
 
     /// The player plugin, the drops plugin and one player that carries the
-    /// collector and the primary container with `items`. `death_drops` says
+    /// collector and the player inventory with `items`. `death_drops` says
     /// whether [`DeathDropsPlugin`] is added. Tests run only `Update`: the
     /// `Startup` systems of the player plugin touch the disk.
     fn app_with_player(items: &[(DefaultItem, u32)], death_drops: bool) -> (App, Entity) {
@@ -169,9 +163,9 @@ mod tests {
         if death_drops {
             app.add_plugins(DeathDropsPlugin::<DefaultItem>::new());
         }
-        let mut container = ContainerComponent::<DefaultItem>::new(9);
+        let mut container = PlayerInventory::<DefaultItem>::new();
         for &(item, count) in items {
-            assert_eq!(container.0.add(item, count), 0);
+            assert_eq!(container.add(item, count), 0);
         }
         let player = app
             .world_mut()
@@ -179,7 +173,6 @@ mod tests {
                 Player::default(),
                 Transform::from_translation(DIED_AT),
                 ItemCollector,
-                PrimaryContainer,
                 container,
             ))
             .id();
@@ -207,10 +200,10 @@ mod tests {
 
     fn carried(app: &App, player: Entity) -> Vec<(DefaultItem, u32)> {
         app.world()
-            .get::<ContainerComponent<DefaultItem>>(player)
+            .get::<PlayerInventory<DefaultItem>>(player)
             .unwrap()
-            .0
-            .slots
+            .hotbar()
+            .slots()
             .iter()
             .flatten()
             .map(|slot| (slot.item, slot.count))
@@ -234,10 +227,42 @@ mod tests {
         assert!(carried(&app, player).is_empty());
         let container = app
             .world()
-            .get::<ContainerComponent<DefaultItem>>(player)
+            .get::<PlayerInventory<DefaultItem>>(player)
             .unwrap();
-        assert_eq!(container.0.slots.len(), 9, "the capacity must not change");
-        assert_eq!(container.0.capacity, 9);
+        assert_eq!(
+            container.hotbar().capacity(),
+            9,
+            "the capacity must not change"
+        );
+    }
+
+    #[test]
+    fn the_equipment_is_dropped_with_the_hotbar() {
+        let (mut app, player) = app_with_player(&[(DefaultItem::IronOre, 5)], true);
+        app.world_mut()
+            .get_mut::<PlayerInventory<DefaultItem>>(player)
+            .unwrap()
+            .set_equipment(Some(crate::items::InventorySlot {
+                item: DefaultItem::Crystal,
+                count: 1,
+            }))
+            .unwrap();
+
+        kill(&mut app);
+
+        assert_eq!(
+            drops(&mut app),
+            vec![
+                (DefaultItem::Crystal, 1, DIED_AT),
+                (DefaultItem::IronOre, 5, DIED_AT)
+            ]
+        );
+        let inventory = app
+            .world()
+            .get::<PlayerInventory<DefaultItem>>(player)
+            .unwrap();
+        assert!(inventory.equipment().is_none());
+        assert!(carried(&app, player).is_empty());
     }
 
     #[test]
@@ -379,15 +404,21 @@ mod tests {
     }
 
     #[test]
-    fn a_death_without_a_primary_container_is_ignored() {
+    fn a_death_without_a_player_inventory_is_ignored() {
         let (mut app, player) = app_with_player(&[(DefaultItem::IronOre, 5)], true);
-        app.world_mut()
+        let inventory = app
+            .world_mut()
             .entity_mut(player)
-            .remove::<PrimaryContainer>();
+            .take::<PlayerInventory<DefaultItem>>()
+            .unwrap();
+        // A container of the game's own is not the player inventory.
+        let mut storage = crate::items::ContainerComponent::<DefaultItem>::new(27);
+        storage.0.add(DefaultItem::IronOre, 5);
+        app.world_mut().entity_mut(player).insert(storage);
 
         kill(&mut app);
 
         assert!(drops(&mut app).is_empty());
-        assert_eq!(carried(&app, player), vec![(DefaultItem::IronOre, 5)]);
+        assert_eq!(inventory.count_of(DefaultItem::IronOre), 5);
     }
 }
