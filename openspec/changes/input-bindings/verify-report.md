@@ -41,9 +41,20 @@ tests had already been implemented when first compiled).
 notifications (mining through the player's interaction camera with the default `Mine`
 binding). No `InteractionCamera` warning in the log.
 
+Screenshots looked at:
+
+- `mouse-0-before.png`: sand floor seen from above, crosshair centered, the example's
+  block-info panel (which now reads the camera through `InteractionCamera`) shows
+  "Looking at: Sand", hotbar slot 1 selected.
+- `mouse-1-after-left.png`: after holding the left button, a shaft is dug where the
+  crosshair points (patch mining, as on `dev`), "+1 Sand" notifications at the top right,
+  block info still updates (`Pos: (8, 14, 8)`).
+- `mouse-3-after-right.png`: after one wheel step the second hotbar slot is highlighted,
+  and the right click placed a dirt block at the crosshair inside the shaft; block info
+  reads "Looking at: Dirt". Nothing overlaps or is misaligned in the HUD.
+
 ## Not checked
 
-- The PNG screenshots were saved but not opened and described (usage limit).
 - No real keyboard/mouse session; rebinding was verified only by tests.
 - Crafting toggle and debug overlay rebinding have no dedicated test (same `ActionInput` path).
-- MSRV 1.89 lane not run locally.
+- MSRV 1.89 lane not run locally (it passed in CI on the PR).
