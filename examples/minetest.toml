@@ -1,7 +1,0 @@
-# Template world configuration for `cargo run --example minetest`.
-# Loaded on the first run, when ./worlds/minetest/world.json does not exist yet.
-world_name = "minetest"
-seed = 42
-spawn_position = [8.0, 60.0, 8.0]
-load_distance = 150.0
-unload_distance = 200.0

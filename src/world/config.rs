@@ -420,7 +420,7 @@ max_radius = 50.0
     #[test]
     fn an_old_example_key_is_ignored() {
         let toml = r#"
-example = "minetest"
+example = "survival_terrain"
 world_name = "survival"
 seed = 7
 "#;
@@ -485,7 +485,10 @@ background_color = [0.1, 0.2, 0.3, 1.0]
                 "basic_world",
                 include_str!("../../examples/basic_world.toml"),
             ),
-            ("minetest", include_str!("../../examples/minetest.toml")),
+            (
+                "survival_terrain",
+                include_str!("../../examples/survival_terrain.toml"),
+            ),
         ] {
             let config = WorldConfig::from_toml_str(text)
                 .unwrap_or_else(|e| panic!("examples/{name}.toml must parse: {e}"));

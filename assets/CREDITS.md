@@ -1,6 +1,6 @@
 # Example asset credits
 
-These files are used only by the bundled examples (`basic_world`, `minetest`).
+These files are used only by the bundled examples (`basic_world`, `survival_terrain`).
 The library itself does not load anything from `assets/`.
 
 ## Textures

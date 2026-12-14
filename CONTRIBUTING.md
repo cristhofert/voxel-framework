@@ -150,7 +150,7 @@ The library depends on bevy with `default-features = false` and only enables: `b
 
 ### Example features
 
-Examples gate on features through `required-features` in `Cargo.toml`: for example `visual_check` requires `items`, `basic_world` requires `items,crafting` and `minetest` requires `items,crafting,mobs`. `scripts/check-examples.sh` checks each example with exactly those features, as CI does.
+Examples gate on features through `required-features` in `Cargo.toml`: for example `visual_check` requires `items`, `basic_world` requires `items,crafting` and `survival_terrain` requires `items,crafting,mobs`. `scripts/check-examples.sh` checks each example with exactly those features, as CI does.
 
 ## Verifying visual changes yourself
 
