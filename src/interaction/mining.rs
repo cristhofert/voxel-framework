@@ -987,10 +987,7 @@ mod tests {
                     "soft",
                     BlockDropDefinition::fixed(DefaultItem::Cobblestone, 1),
                 );
-                drops.register_drop(
-                    "ore",
-                    BlockDropDefinition::fixed(DefaultItem::IronIngot, 1),
-                );
+                drops.register_drop("ore", BlockDropDefinition::fixed(DefaultItem::IronIngot, 1));
             }
             let mut chunk = Chunk::<PatchVoxel>::new();
             for (x, y) in [(4, 4), (4, 5), (5, 5), (6, 5)] {

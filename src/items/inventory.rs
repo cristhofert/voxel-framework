@@ -1666,9 +1666,9 @@ mod player_inventory_tests {
             assert_eq!(inventory.add(item, 1), 0);
         }
         assert!(inventory.is_full());
-        assert_eq!(inventory.add(DefaultItem::Coal, 3), 3);
+        assert_eq!(inventory.add(DefaultItem::Planks, 3), 3);
         assert!(inventory.equipment().is_none());
-        assert_eq!(inventory.count_of(DefaultItem::Coal), 0);
+        assert_eq!(inventory.count_of(DefaultItem::Planks), 0);
     }
 
     #[test]
@@ -1692,10 +1692,7 @@ mod player_inventory_tests {
             .set_equipment(Some(stack(DefaultItem::Coal, 1)))
             .unwrap();
         inventory.swap_equipment_with_hotbar(2).unwrap();
-        assert_eq!(
-            inventory.hotbar_slot(2),
-            Some(&stack(DefaultItem::Coal, 1))
-        );
+        assert_eq!(inventory.hotbar_slot(2), Some(&stack(DefaultItem::Coal, 1)));
         assert_eq!(inventory.equipment(), Some(&stack(DefaultItem::Wood, 5)));
         // Swapping with an empty slot moves the stack.
         inventory.swap_equipment_with_hotbar(0).unwrap();

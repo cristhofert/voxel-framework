@@ -1582,6 +1582,42 @@ impl DefaultVoxel {
     }
 }
 
+#[cfg(feature = "asteroid")]
+impl crate::generator::asteroid::AsteroidVoxel {
+    /// Block definitions of the asteroid palette with its mining data.
+    ///
+    /// Nothing registers them for you; a game that uses
+    /// [`AsteroidVoxel`](crate::generator::asteroid::AsteroidVoxel) and wants
+    /// this hardness and these mining levels registers them at startup:
+    ///
+    /// ```rust
+    /// use bevy::prelude::*;
+    /// use voxel_framework::content::BlockRegistry;
+    /// use voxel_framework::generator::asteroid::AsteroidVoxel;
+    ///
+    /// fn register(mut blocks: ResMut<BlockRegistry<AsteroidVoxel>>) {
+    ///     for definition in AsteroidVoxel::block_definitions() {
+    ///         blocks.insert_or_replace(definition);
+    ///     }
+    /// }
+    /// ```
+    pub fn block_definitions() -> Vec<BlockDefinition<Self>> {
+        [
+            ("rock", Self::Rock, 3.0, 1),
+            ("iron_ore", Self::IronOre, 4.0, 2),
+            ("silicon_crystal", Self::SiliconCrystal, 2.5, 1),
+            ("rare_mineral", Self::RareMineral, 5.0, 2),
+        ]
+        .into_iter()
+        .map(|(id, voxel, hardness, level)| {
+            BlockDefinition::new(id, voxel)
+                .hardness(hardness)
+                .mining_level(level)
+        })
+        .collect()
+    }
+}
+
 #[cfg(feature = "items")]
 impl DefaultItem {
     /// Item definitions of the built-in items. The block items place the

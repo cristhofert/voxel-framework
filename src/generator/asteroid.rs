@@ -46,7 +46,6 @@ use bevy::math::{IVec3, Vec3};
 
 use crate::chunk::CHUNK_SIZE;
 use crate::chunk::Chunk;
-use crate::content::BlockDefinition;
 use crate::noise::{fbm, hash3};
 use crate::voxel::VoxelType;
 
@@ -168,40 +167,6 @@ impl VoxelType for AsteroidVoxel {
             AsteroidVoxel::SiliconCrystal => 3,
             AsteroidVoxel::RareMineral => 4,
         }
-    }
-}
-
-impl AsteroidVoxel {
-    /// Block definitions of the asteroid palette with its mining data.
-    ///
-    /// Nothing registers them for you; a game that uses [`AsteroidVoxel`] and
-    /// wants this hardness and these mining levels registers them at startup:
-    ///
-    /// ```rust
-    /// use bevy::prelude::*;
-    /// use voxel_framework::content::BlockRegistry;
-    /// use voxel_framework::generator::asteroid::AsteroidVoxel;
-    ///
-    /// fn register(mut blocks: ResMut<BlockRegistry<AsteroidVoxel>>) {
-    ///     for definition in AsteroidVoxel::block_definitions() {
-    ///         blocks.insert_or_replace(definition);
-    ///     }
-    /// }
-    /// ```
-    pub fn block_definitions() -> Vec<BlockDefinition<Self>> {
-        [
-            ("rock", Self::Rock, 3.0, 1),
-            ("iron_ore", Self::IronOre, 4.0, 2),
-            ("silicon_crystal", Self::SiliconCrystal, 2.5, 1),
-            ("rare_mineral", Self::RareMineral, 5.0, 2),
-        ]
-        .into_iter()
-        .map(|(id, voxel, hardness, level)| {
-            BlockDefinition::new(id, voxel)
-                .hardness(hardness)
-                .mining_level(level)
-        })
-        .collect()
     }
 }
 

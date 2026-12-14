@@ -57,3 +57,28 @@ With the `automation` feature, on this machine (display :0):
   this change only touched for item names).
 - Loading a world saved before this change with `AsteroidVoxel` was not
   tried by hand; the bytes are covered by the unit tests above.
+
+## After the rebase onto the merge chain
+
+Rebased onto the merge chain (origin/dev plus the pull requests merged
+before this one). What changed while resolving:
+
+- `WorldConfig` and `world.json` (#185 made it a read contract with an
+  `asteroids` field): the field is gone from both. A `world.json` that has
+  it still reads (`world::manifest::tests::an_asteroids_field_of_an_earlier_development_build_is_ignored`).
+- The sky part of `world.toml` was already removed by #185, so this change
+  only keeps the new `SkyboxMode::default()`.
+- `AsteroidVoxel::block_definitions()` moved from `generator::asteroid` to
+  `content` (still an inherent method of `AsteroidVoxel`, feature
+  `asteroid`): naming `content` from `generator` put a new edge on a module
+  cycle, which `tests/module_cycles.rs` rejects.
+- `tests/prelude_surface.rs` names `generator::asteroid` only with the
+  feature; the tests added by the chain use the neutral palette and items.
+
+Checks after the rebase: `cargo fmt --check`; clippy `--all-features
+--all-targets` and `--no-default-features --all-targets` with `-D
+warnings`; `cargo doc --no-deps --all-features`; `scripts/check-examples.sh`;
+`cargo test --all-features --lib --tests` (1201 lib + 5 + 21 + 4 + 3);
+`cargo test --no-default-features --lib --tests` (849 lib + 5 + 18 + 4 + 3);
+doctests `--all-features -- --test-threads=1` (199 passed, 3 ignored). The
+screenshots above were not repeated after the rebase.
