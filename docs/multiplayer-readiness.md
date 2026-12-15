@@ -11,7 +11,11 @@
 > `stats`, `content`, `effects`, `lighting/placed.rs`, `chunk`,
 > `mesh/systems.rs`, `render/terrain.rs`, the UI (retained HUD, hotbar
 > colors, pickup notifications) and the mobs, spawner included. See
-> [Audit of 2026-12-07](#audit-of-2026-12-07).
+> [Audit of 2026-12-07](#audit-of-2026-12-07). On 2026-12-15, at 0.15.1,
+> the modules added or moved by 0.15 were audited the same way: `pause`,
+> `interaction`, `world/voxel_edits.rs`, `world/voxel_ops.rs`,
+> `world/storage.rs`, `world/clock.rs`, `headless`, and the settings and
+> player files. See [Audit of 2026-12-15](#audit-of-2026-12-15).
 
 ## Why this matters
 
@@ -48,11 +52,15 @@ requirement breaks before the game even gets a packet.
    `src/generator/mod.rs`.
 6. **Message-driven mutations.** Voxel changes flow through `ChunkModified`,
    `VoxelBroken`, and `VoxelPlaced` (Bevy 0.18 Message API), declared in
-   `src/world/mod.rs`, `src/world/voxel_ops.rs`, `src/world/mining.rs`,
-   `src/world/placement.rs`, and consumed by `mesh/systems.rs`,
+   `src/world/mod.rs`, `src/interaction/mining.rs` and
+   `src/interaction/placement.rs`, and consumed by `mesh/systems.rs`,
    `world/occlusion.rs`, `world/persistence.rs`, `fragments/mod.rs`,
-   `audio/mod.rs`, `items/mod.rs`. A future replicator can intercept these
-   without rewriting the simulation.
+   `audio/mod.rs` and `items/drops.rs`. Every write to a loaded chunk made
+   by the framework goes through one function, `edit_voxel`
+   (`src/world/voxel_edits.rs`), which sends `ChunkModified`; mining,
+   placement, `set_voxel_at` and the `VoxelEdits` system parameter all call
+   it. A future replicator can intercept these without rewriting the
+   simulation.
 7. **Wall-clock free simulation.** A search for `SystemTime::now` and
    `Instant::now` in `src/` returns hits only in test code (a polling
    timeout in the tests of `src/ui/hud.rs`). All time-driven
@@ -106,6 +114,7 @@ rotation (written to `Transform` on animation completion) is authoritative state
 |---|---|---|---|
 | `thread_rng` / `rand::random` / `fastrand` | (none) | NON-ISSUE | Zero hits in `src/`. |
 | `SystemTime::now` / `Instant::now` | tests of `src/ui/hud.rs` | NON-ISSUE | Test code only: a timeout while polling asset loading. |
+| `f32::partial_cmp(..).unwrap()` in a test | `spawner_is_deterministic_for_a_seed` in `src/mobs/spawner.rs` | NON-ISSUE | Test code only: sorts mob positions to compare two runs. |
 | `f32::partial_cmp(..).unwrap()` | `src/world/collision.rs` (two `min_by`) | NON-ISSUE | Picks the shallowest exit from a voxel among six penetration depths. A depth is NaN only when the position being resolved is already NaN; the panic then stops a state that was broken before. Reviewed by reading on 2026-12-06. |
 | `sort_by` with `total_cmp` or string ids | `src/lighting/placed.rs`, `src/stats/mod.rs`, `src/content/mod.rs` | NON-ISSUE | Total orders: `f32::total_cmp` with a position tie-break, or ids compared as strings. |
 | `HashMap<IVec3, Entity>` loaded chunks | `ChunkManager` in `src/world/mod.rs` | NON-ISSUE | Local entity cache; iteration order never escapes to disk or wire. |
@@ -118,9 +127,12 @@ rotation (written to `Transform` on animation completion) is authoritative state
 | Derived `Serialize` over `HashMap` | `StatSet` in `src/stats/mod.rs`, `ActiveEffectSet` in `src/effects/mod.rs` | CAVEAT | The serialized key order changes from one process to the next (`std` hash maps are randomly seeded); the values and a round trip are correct. Use `snapshot()`, which sorts by id, for anything compared, hashed or sent. See the audit of 2026-12-07. |
 | Player order and seed of the mob spawner | `mob_spawner_system` in `src/mobs/spawner.rs` | CAVEAT | Seeded (`MobSpawnRules::seed`, separate from `WorldConfig::seed`) and reproducible in one process, but players are ordered by `Entity` and evaluations follow `Update` frame time. See the audit of 2026-12-07. |
 | Patrol direction from `Time::elapsed_secs` and `sin`/`cos` | `mob_ai_system` in `src/mobs/mod.rs` | CAVEAT | Mob AI and physics run in `Update` with the frame delta, so mob positions depend on frame timing; `f32` trigonometry is not guaranteed bit-identical across platforms. See the audit of 2026-12-07. |
+| State byte written without `ChunkModified` | `set_state_at` in `src/world/voxel_ops.rs` | CAVEAT | The chunk is marked dirty and the byte is saved, but no message is sent, so a replicator that hooks `ChunkModified` misses it. See the audit of 2026-12-15. |
+| One `MiningState` and one `PlacementState` | resources in `src/interaction/` | CAVEAT | Single-player assumption: one miner and one placer per app. Progress and cooldown advance with the frame delta. See the audit of 2026-12-15. |
+| `WorldClock` advanced by the frame delta, not saved | `src/world/clock.rs` | CAVEAT | Two machines drift apart, and the time of day restarts at its default on every launch. See the audit of 2026-12-15. |
 
-No real blockers found in the 2026-05-08 audit, nor in the audit of
-2026-12-07 below.
+No real blockers found in the 2026-05-08 audit, nor in the audits of
+2026-12-07 and 2026-12-15 below.
 
 ## Audit of 2026-12-07
 
@@ -173,6 +185,54 @@ searches for OS randomness and wall-clock reads (results unchanged: none in
 | `src/ui/mod.rs` | `HashSet<I>` in `PickupNotificationSeen` | Membership only; no iteration is exposed; not persisted. |
 | `src/ui/hotbar/content.rs` | `ItemIconPalette` map | Lookup only (already listed above). |
 
+## Audit of 2026-12-15
+
+Done by reading the code at 0.15.1 (`0d29327`), after the same searches as
+the previous audits: no OS randomness in `src/`; `Instant::now` only in the
+tests of `src/ui/hud.rs`; `rg -t rust 'HashMap|HashSet'` finds no hash
+container in the modules below. No code was changed.
+
+### Findings that need attention
+
+1. **`set_state_at` changes a saved byte without a message.** The state
+   byte (door flags, growth stage, placement face) is part of the saved
+   chunk (`src/chunk/persistence.rs`). `Chunk::set_state` marks the chunk
+   dirty, so the byte is saved, but `set_state_at` sends no
+   `ChunkModified`, on purpose: the state does not change the mesh. A
+   replicator that hooks `ChunkModified` or `edit_voxel` does not see the
+   change. Placement is not affected: it writes the placement face right
+   after `edit_voxel` in the same call, and that call sends `ChunkModified`.
+   A game that replicates state bytes must hook its own calls to
+   `set_state_at`. Possible follow-up (not done here): a `VoxelStateChanged`
+   message.
+2. **Mining and placement keep one state for the whole app.**
+   `MiningState` and `PlacementState` are resources: one target, one
+   progress and one cooldown. A server that mines for several players needs
+   one state per player, which `tick_mining` and `try_place_voxel` allow
+   because they take the state as an argument; the built-in input adapters
+   (`MiningInputPlugin`, `PlacementInputPlugin`) do not. Progress and
+   cooldown add up the frame delta, so the frame in which a voxel breaks
+   depends on frame timing; a server-authoritative game decides it on the
+   server.
+3. **`WorldClock` is local and not saved.** `WorldClockPlugin` adds
+   `delta / day_length_secs` every `Update`, in `f32`, so two machines that
+   start together drift apart, and nothing writes the time of day to
+   `world.json`. Mob spawn windows and the day cycle read it. A networked
+   game sends the time of day from the authority and either leaves
+   `WorldClockPlugin` out on the clients or overwrites the resource.
+
+### Modules reviewed, no issue
+
+| Module | Why it is deterministic where it matters, or why it does not matter |
+|---|---|
+| `src/world/voxel_edits.rs` | The single edit path. `edit_voxels` applies the edits in the order the caller gives them and sends one `ChunkModified` per touched chunk, neighbours included, in a fixed order; it does not iterate a hash container. |
+| `src/world/voxel_ops.rs` | `set_voxel_at` goes through `edit_voxel`. `set_state_at`: finding 1. |
+| `src/interaction/` | No randomness and no hash containers. Mining reads hardness from the block registry by voxel; area mining builds its offsets with nested ranges, in a fixed order. The drops of a broken voxel are rolled from a seed made of its position (`src/items/drops.rs`, unchanged). Per-app state: finding 2. |
+| `src/pause.rs` | `PauseState` gates only the local player, its camera response, the crosshair and `GameplayInputSystems`. The clock, mobs, streaming and generation keep running while paused, so a local pause cannot stop a shared simulation. A networked game keeps it local and does not replicate it. |
+| `src/world/storage.rs` | Paths only. `player_data.json` holds one spawn position per world: a single-player layout, which a server with several players replaces with its own files. |
+| `src/settings.rs`, `src/settings/` | Settings are local preferences, not world state. Custom values are a `BTreeMap`, so `settings.json` is written in key order. |
+| `src/headless.rs` | Test and tooling support: `HeadlessPlugins` runs the composition without a window, GPU or audio device. It changes no simulation rule, and is a starting point for a dedicated server. |
+
 ## CI enforcement
 
 `scripts/check-determinism.sh` runs as the **Determinism guard** job of the
@@ -182,8 +242,8 @@ when:
 - `thread_rng`, `rand::random`, `rand::rng`, `fastrand` or `OsRng` appears
   anywhere in `src/`;
 - `SystemTime::now` or `Instant::now` appears in `src/generator/`,
-  `src/chunk/`, `src/noise/`, `src/world/persistence.rs` or
-  `src/items/persistence.rs`.
+  `src/chunk/`, `src/noise/`, `src/world/persistence.rs`,
+  `src/items/persistence.rs` or `src/atomic_write.rs`.
 
 Comment lines are ignored, so documentation may name the calls. The clock
 stays allowed elsewhere, for FX timing and telemetry, as the rules above say.
@@ -192,9 +252,9 @@ script.
 
 The guard is a grep rather than a Clippy configuration: `disallowed-methods`
 in `clippy.toml` applies to the whole crate, where `Instant::now` is
-legitimate, and CI does not run Clippy. A custom lint or an `xtask` remains
-possible if the grep proves too coarse. A `[lints]` section in `Cargo.toml`
-is a separate decision and is not part of this guard.
+legitimate. A custom lint or an `xtask` remains
+possible if the grep proves too coarse. The `[lints.clippy]` section of
+`Cargo.toml` only allows two style lints; it is not part of this guard.
 
 ## Out of scope
 
