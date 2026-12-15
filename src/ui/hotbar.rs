@@ -167,6 +167,68 @@ impl HotbarSlotStyle {
     }
 }
 
+/// Where [`HotbarUiPlugin`] places the hotbar on screen.
+///
+/// The hotbar is centred horizontally; `bottom` is the distance in logical
+/// pixels from the bottom edge of the window to the bottom edge of the slot
+/// row (the held-item label sits above the row and moves with it). The
+/// default, `16.0`, is where the hotbar always was.
+///
+/// Insert the resource before or after the plugin; it is read every frame,
+/// so changing it moves the hotbar on the next frame. It applies in both
+/// [`HudMode`](crate::ui::HudMode)s: the visor arcs and leans the hotbar
+/// around the bottom edge of the row wherever the row is placed. A negative
+/// value counts as `0.0` and a value that is not finite as the default.
+///
+/// It is a resource of its own, not a field of [`HotbarUiConfig`], so that
+/// existing `HotbarUiConfig { .. }` literals keep compiling.
+///
+/// ```rust,no_run
+/// use bevy::prelude::*;
+/// use voxel_framework::prelude::*;
+///
+/// App::new()
+///     .add_plugins(DefaultPlugins)
+///     .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
+///     // Raise the hotbar well above the bottom edge.
+///     .insert_resource(HotbarPlacement::new(96.0));
+/// ```
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct HotbarPlacement {
+    bottom: f32,
+}
+
+impl HotbarPlacement {
+    /// The default distance from the bottom edge, in logical pixels.
+    pub const DEFAULT_BOTTOM: f32 = 16.0;
+
+    /// The hotbar `bottom` logical pixels above the bottom edge of the window.
+    pub fn new(bottom: f32) -> Self {
+        Self { bottom }
+    }
+
+    /// The distance from the bottom edge as given, before it is made valid.
+    pub fn bottom(&self) -> f32 {
+        self.bottom
+    }
+
+    /// The distance the layout uses: never negative, the default when the
+    /// given value is not finite.
+    fn effective_bottom(&self) -> f32 {
+        if self.bottom.is_finite() {
+            self.bottom.max(0.0)
+        } else {
+            Self::DEFAULT_BOTTOM
+        }
+    }
+}
+
+impl Default for HotbarPlacement {
+    fn default() -> Self {
+        Self::new(Self::DEFAULT_BOTTOM)
+    }
+}
+
 /// Marker for the hotbar root container.
 #[derive(Component)]
 struct HotbarUiRoot;
@@ -191,6 +253,7 @@ fn spawn_hotbar_ui(
     hotbar: Res<HotbarState>,
     content: Option<Res<content::ContentEnabled>>,
     style: Option<Res<HotbarSlotStyle>>,
+    placement: Option<Res<HotbarPlacement>>,
 ) {
     if !config.visible {
         return;
@@ -209,7 +272,11 @@ fn spawn_hotbar_ui(
             Node {
                 width: percent(100),
                 position_type: PositionType::Absolute,
-                bottom: px(16),
+                bottom: px(placement
+                    .as_deref()
+                    .copied()
+                    .unwrap_or_default()
+                    .effective_bottom()),
                 padding: UiRect::horizontal(px(16)),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
@@ -304,6 +371,24 @@ fn fit_hotbar(
     }
 }
 
+// Moves the hotbar to the distance from the bottom edge that
+// `HotbarPlacement` asks for.
+fn place_hotbar(
+    placement: Option<Res<HotbarPlacement>>,
+    mut roots: Query<&mut Node, With<HotbarUiRoot>>,
+) {
+    let bottom = px(placement
+        .as_deref()
+        .copied()
+        .unwrap_or_default()
+        .effective_bottom());
+    for mut root in &mut roots {
+        if root.bottom != bottom {
+            root.bottom = bottom;
+        }
+    }
+}
+
 pub(super) fn slot_color(config: &HotbarUiConfig, selected: bool, fade: f32) -> Color {
     let [r, g, b, a] = if selected {
         config.selected_color
@@ -358,7 +443,8 @@ fn update_hotbar_selection(
 /// one [`Node`] quad per slot, and reads selection in PostUpdate before UI layout.
 /// It works without an inventory. Add [`HotbarContentPlugin<I>`] for item content.
 ///
-/// Customize via [`HotbarUiConfig`] inserted before this plugin. Borders and
+/// Customize via [`HotbarUiConfig`] inserted before this plugin; move it up
+/// with [`HotbarPlacement`]. Borders and
 /// the alpha of empty slots come from [`HotbarSlotStyle`]; the optional pickup
 /// reaction is [`HotbarPickupPulse`].
 ///
@@ -386,7 +472,7 @@ impl Plugin for HotbarUiPlugin {
         app.add_systems(Startup, spawn_hotbar_ui);
         app.add_systems(
             PostUpdate,
-            (fit_hotbar, update_hotbar_selection)
+            (place_hotbar, fit_hotbar, update_hotbar_selection)
                 .chain()
                 .before(bevy::ui::UiSystems::Prepare),
         );
@@ -412,6 +498,47 @@ mod tests {
         assert_eq!(root.padding.right, Val::Px(16.0));
         assert_eq!(world.query::<&HotbarSlot>().iter(world).count(), 14);
     }
+    fn root_bottom(app: &mut App) -> Val {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Node, With<HotbarUiRoot>>()
+            .single(world)
+            .unwrap()
+            .bottom
+    }
+
+    #[test]
+    fn placement_moves_the_hotbar_up_and_follows_runtime_changes() {
+        let mut app = App::new();
+        app.insert_resource(HotbarState::default())
+            .add_plugins(HotbarUiPlugin);
+        app.update();
+        assert_eq!(root_bottom(&mut app), Val::Px(16.0), "the default margin");
+
+        app.insert_resource(HotbarPlacement::new(120.0));
+        app.update();
+        assert_eq!(root_bottom(&mut app), Val::Px(120.0));
+
+        // Values the layout cannot use fall back to the nearest valid one.
+        app.insert_resource(HotbarPlacement::new(-5.0));
+        app.update();
+        assert_eq!(root_bottom(&mut app), Val::Px(0.0));
+        app.insert_resource(HotbarPlacement::new(f32::NAN));
+        app.update();
+        assert_eq!(root_bottom(&mut app), Val::Px(16.0));
+    }
+
+    #[test]
+    fn placement_inserted_before_startup_is_used_at_spawn() {
+        let mut app = App::new();
+        app.insert_resource(HotbarState::default())
+            .insert_resource(HotbarPlacement::new(80.0))
+            .add_plugins(HotbarUiPlugin);
+        app.update();
+        assert_eq!(root_bottom(&mut app), Val::Px(80.0));
+        assert_eq!(HotbarPlacement::default().bottom(), 16.0);
+    }
+
     #[test]
     fn the_hotbar_names_its_root_and_slots() {
         let mut app = App::new();

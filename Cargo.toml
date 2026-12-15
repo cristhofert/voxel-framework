@@ -66,7 +66,7 @@ too_many_arguments = "allow"
 [dependencies]
 bevy = { version = "0.18", default-features = false, features = [
     "bevy_asset", "bevy_render", "bevy_pbr", "bevy_core_pipeline", "multi_threaded",
-    "bevy_ui", "bevy_text", "bevy_sprite", "bevy_state",
+    "bevy_ui", "bevy_ui_render", "bevy_text", "bevy_sprite", "bevy_state",
     "bevy_audio", "vorbis"
 ] }
 serde = { version = "1", features = ["derive"] }

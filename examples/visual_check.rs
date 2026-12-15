@@ -35,6 +35,9 @@
 //!   --visor-side <deg>      `side_tilt_deg`
 //!   --visor-perspective <w> `perspective`
 //!   --visor-backdrop <a>    `panel_backdrop_alpha`
+//!   --hotbar-bottom <px>    `HotbarPlacement::new(px)`
+//!   --nearest-images        `ImagePlugin::default_nearest()`, as pixel-art
+//!                           games use: shows that visor text stays smooth
 //!
 //! Built with `--features automation`, `--automation <script.json>` runs the
 //! steps in the file and exits, and `--automation-remote <port>` serves the
@@ -115,7 +118,12 @@ fn main() -> AppExit {
     };
 
     let mut app = App::new();
-    app.add_plugins(DefaultPlugins)
+    let images = if has_flag("--nearest-images") {
+        ImagePlugin::default_nearest()
+    } else {
+        ImagePlugin::default()
+    };
+    app.add_plugins(DefaultPlugins.set(images))
         .add_plugins(VoxelPlugin::<AsteroidVoxel>::new())
         .add_plugins(GeneratorPlugin::<AsteroidVoxel>::new())
         .add_plugins(PlayerPlugin::<AsteroidVoxel>::new())
@@ -270,6 +278,9 @@ fn main() -> AppExit {
             .add_systems(Startup, register_hud_panels);
     }
 
+    if let Some(bottom) = flag_value("--hotbar-bottom").and_then(|v| v.parse::<f32>().ok()) {
+        app.insert_resource(HotbarPlacement::new(bottom));
+    }
     if has_flag("--visor") {
         let number = |flag: &str| {
             flag_value(flag).map(|value| {

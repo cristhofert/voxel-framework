@@ -199,8 +199,8 @@ pub use crate::ui::{
 };
 #[cfg(feature = "items")]
 pub use crate::ui::{
-    HotbarContentPlugin, HotbarPickupPulse, HotbarSlotStyle, HotbarUiConfig, HotbarUiPlugin,
-    ItemIconPalette, PickupNotificationAccentBar, PickupNotificationConfig,
+    HotbarContentPlugin, HotbarPickupPulse, HotbarPlacement, HotbarSlotStyle, HotbarUiConfig,
+    HotbarUiPlugin, ItemIconPalette, PickupNotificationAccentBar, PickupNotificationConfig,
     PickupNotificationFilter, PickupNotificationLabel, PickupNotificationLayout,
     PickupNotificationPlugin, PickupNotificationSeen, ShowPickupNotification,
 };
