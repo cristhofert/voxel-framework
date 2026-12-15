@@ -3,7 +3,8 @@
 ## Purpose
 
 Define the actions the built-in systems read, their bindings, and the camera
-used for interaction (`src/input/`).
+used for interaction (`src/world/bindings.rs`,
+`src/world/interaction_camera.rs` and `src/world/input.rs`).
 
 Source of truth: this file. Last updated by archive of `input-bindings` on 2026-12-14.
 

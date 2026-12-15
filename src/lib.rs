@@ -77,7 +77,7 @@
 //!        ▼
 //! WorldPlugin — streaming system
 //!   Computes which chunks are within the configured render distance.
-//!   Emits ChunkRequested events for chunks not yet loaded.
+//!   Writes a ChunkLoadRequest message for each chunk not yet loaded.
 //!        │
 //!        ▼
 //! GeneratorPlugin — async generation (AsyncComputeTaskPool)
@@ -89,12 +89,13 @@
 //!        ▼
 //! MeshPlugin — greedy mesh generation
 //!   Reacts to ChunkModified. Iterates the chunk with a configurable LOD
-//!   step, runs the greedy meshing algorithm, and uploads a Bevy Mesh asset.
+//!   step, runs the greedy meshing algorithm, uploads a Bevy Mesh asset and
+//!   gives the chunk entity its Mesh3d and MeshMaterial3d.
 //!        │
 //!        ▼
-//! RenderPlugin — PBR material + entity spawn
-//!   Attaches a shared chunk PBR material and a MeshBundle to the chunk
-//!   entity so Bevy's renderer picks it up on the next frame.
+//! RenderPlugin — chunk materials
+//!   Creates the shared chunk PBR material (ChunkMaterialHandle) and the
+//!   terrain materials the mesh system puts on each chunk.
 //!        │
 //!        ▼
 //! OcclusionPlugin — neighbor-solid occlusion
