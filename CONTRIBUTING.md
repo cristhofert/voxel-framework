@@ -113,26 +113,40 @@ Games pick explicit plugins or use a convenience bundle:
 
 ### Generic voxel type `V: VoxelType`
 
-The core data structures (`Chunk<V>`, `GeneratorPlugin<V>`, `MeshPlugin<V>`, etc.) are generic over any type implementing `VoxelType` (trait in `src/voxel.rs`). `DefaultVoxel` is the built-in enum (Air, Rock, IronOre, SiliconCrystal, RareMineral).
+The core data structures (`Chunk<V>`, `GeneratorPlugin<V>`, `MeshPlugin<V>`, etc.) are generic over any type implementing `VoxelType` (trait in `src/voxel.rs`). `DefaultVoxel` is the built-in neutral block palette (Air, Grass, Dirt, Stone, Sand, Wood, Leaves, …, Brick). The asteroid palette `AsteroidVoxel` and its generator are behind the `asteroid` feature.
 
 ### Module map
 
 | Path | Purpose |
 |---|---|
 | `src/voxel.rs` | `VoxelType` trait, `DefaultVoxel`, `VoxelPalette` |
-| `src/chunk/` | `Chunk<V>` (16³ flat-array), `ChunkCoord`, coordinate utilities, binary persistence |
+| `src/chunk/` | `Chunk<V>` (16³ flat-array), `ChunkCoord`, coordinate utilities, binary chunk files |
 | `src/noise/` | Seed-based value noise, FBM, `hash3` — no external noise crates |
-| `src/generator/` | `ChunkGenerator<V>` trait + `GeneratorPlugin`; `asteroid/` = built-in generator |
+| `src/generator/` | `ChunkGenerator<V>` trait, `GeneratorPlugin`, `MultiGeneratorPlugin` (regions), `TerrainGenerator`; `asteroid.rs` behind the `asteroid` feature |
 | `src/mesh/` | Greedy meshing (`generate_chunk_mesh`), `MeshPlugin`, LOD (`lod.rs`), neighbor-aware meshing |
-| `src/world/` | Streaming (`loading.rs`), `ChunkManager`, `ViewerPosition`, `WorldConfig`, raycast, collision, mining, placement, occlusion, persistence |
-| `src/render/` | `RenderPlugin`, shared `StandardMaterial`, `ChunkMaterial` |
-| `src/player/` | 6DOF jetpack player (`PlayerPlugin`, `spawn_player`, capsule collision helpers) |
-| `src/items/` | `Inventory`, `HotbarState`, `DroppedItem`, `DropTable`, item persistence |
-| `src/ui/` | `CrosshairPlugin`, `LoadingScreenPlugin`, `HotbarUiPlugin`, `PickupNotificationPlugin` |
-| `src/skybox/` | `SkyboxPlugin` with `SkyboxMode` (e.g. starfield) |
+| `src/world/` | Streaming (`loading.rs`), `ChunkManager`, `ViewerPosition`, `WorldConfig`, `WorldStorage`, `VoxelEdits`, world manifest, raycast, collision, occlusion, persistence, `WorldClock`, `InputBindings` and `InteractionCamera` |
+| `src/interaction/` | Mining and placement rules (`MiningPlugin`, `PlacementPlugin`, `tick_mining`, `try_place_voxel`) and the mining overlay |
+| `src/render/` | `RenderPlugin`, shared `StandardMaterial`, `ChunkMaterial`, terrain materials |
+| `src/player/` | First-person player, grounded by default with free flight opt-in (`PlayerPlugin`, `spawn_player`, camera response, player data) |
+| `src/content/` | Author-defined registries: `BlockRegistry`, `ItemRegistry`, `BlockDropRegistry` |
+| `src/stats/` | `StatRegistry`, `StatSet`, `StatChanged` |
+| `src/effects/` | `EffectRegistry`, `ActiveEffectSet` |
+| `src/items/` | `Inventory`, `PlayerInventory`, `ContainerComponent`, `HotbarState`, `DroppedItem`, drops, death drops, inventory persistence (feature `items`) |
+| `src/crafting/` | `CraftingRegistry`, `CraftingPlugin`, `CraftingUiPlugin` (feature `crafting`) |
+| `src/mobs/` | `MobRegistry`, `MobPlugin`, `MobSpawnerPlugin` (feature `mobs`) |
+| `src/ui/` | Crosshair, loading screen, hotbar, pickup notifications, pause and settings menus, retained HUD (`VoxelHudPlugin`), visor mode, fonts, text shadow |
+| `src/pause.rs` | `PauseState`, `PausePlugin` |
+| `src/settings.rs`, `src/settings/` | `SettingsPlugin`, the world's `settings.json`, game-registered settings |
+| `src/lighting/` | `SceneLightingPlugin`, `DayCyclePlugin`, `HeadlampPlugin`, `PlacedLightsPlugin` |
+| `src/skybox/` | `SkyboxPlugin` with `SkyboxMode` (starfield, plain colour, static layers) |
+| `src/particles/` | `AmbientParticlesPlugin` |
 | `src/audio/` | `SfxPlugin`, `SfxEvent`, `SfxRequest`, `PitchedSfxRequest`, `SfxFilter`, `DefaultAudioPlugin` |
 | `src/fragments/` | `FragmentPlugin` for voxel fragment particles |
-| `src/prelude.rs` | Convenience re-export of all public types |
+| `src/automation/` | `AutomationPlugin`, scripted steps, screenshots, remote endpoint (feature `automation`); `AutomationId` is always available |
+| `src/headless.rs` | `HeadlessPlugins`, the stand-in for `DefaultPlugins` in tests |
+| `src/plugin_category.rs` | Plugin category marker traits |
+| `src/atomic_write.rs`, `src/profile.rs` | Internal: one-step file replacement, profiling spans |
+| `src/prelude.rs` | The game-facing API: plugins, main resources, components, messages, traits |
 
 ### Key design decisions
 

@@ -41,7 +41,7 @@ There are no open issues or pull requests.
 | C2 game rules in the input adapters | Fixed (#173, #174, #175, #195): one voxel, held item, pause and input ownership |
 | C3 space-mining defaults | Fixed (#177, #178): neutral `DefaultVoxel`, grounded player, plain sky, `asteroid` feature |
 | I1 two data models | Fixed (#179): registries for game data, traits for the engine; `PlayerHealth` and `StatusEffect` removed |
-| I2 hidden dependencies and cycles | Partly (#180): the `ui` cycles and the day-cycle dependency are gone; 19 cycle edges remain, see I3 below |
+| I2 hidden dependencies and cycles | Partly (#180): the `ui` cycles and the day-cycle dependency are gone; 20 cycle edges remain, see I3 below |
 | I3 input gaps | Fixed (#181): `InputAction`, `InputBindings`, `InteractionCamera` |
 | I4 persistence safety | Fixed (#182); one inconsistency remains, see I5 below |
 | I5 public surface | Fixed (#183, #208): game-facing prelude (251 lines), `VoxelEdits` |
@@ -109,7 +109,7 @@ per document (snippets that need a window marked `no_run`, fragments marked
 
 #### I3. Module cycles remain and the rule has no issue
 
-`tests/module_cycles.rs` tolerates 19 edges that lie on cycles between
+`tests/module_cycles.rs` tolerates 20 edges that lie on cycles between
 top-level modules: `world` ↔ `generator`, `world` ↔ `mesh`, `mesh` ↔
 `render`, `mesh` → `generator`, `items` ↔ `audio`, `items` ↔ `interaction`,
 `items` ↔ `content`, `items` → `player`, `interaction` → `player` /
@@ -120,7 +120,7 @@ names the Default Implementation `audio` (`DropsPlugin` writes `SfxRequest`,
 `SfxPlugin` reads `HotbarSelectionChanged`). The test stops new cycles, which
 is good, but nothing tracks removing the old ones.
 
-Fix: open an issue for §10 and work it down by pairs, cheapest first: move
+Fix: open an issue for §10 (#234, opened 2026-12-15) and work it down by pairs, cheapest first: move
 the message types `audio` and `items` exchange into the lower module (or a
 small `events` module), so `items` no longer names `audio`; then the
 `world`/`generator`/`mesh` triangle, which needs the chunk lifecycle types in

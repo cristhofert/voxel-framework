@@ -90,9 +90,10 @@ rules.
   game changes the reach of mining through `MiningConfig::reach` (owner's
   decision of 2026-12-13, #173). **Holds.**
 - Gameplay input stops while the game is paused (`PauseState::Paused`, set
-  by the pause menu or by the game). **Holds** for the built-in adapters,
-  which run in `GameplayInputSystems`, and for the player. Stopping it also while the window does not own input, and
-  discarding partial mining progress, is **Pending (#195)**.
+  by the pause menu or by the game) and while the window does not own input
+  (unfocused, or the cursor not captured); half-done mining is discarded
+  whenever the mining input stops. **Holds** for the built-in adapters,
+  which run in `GameplayInputSystems`, and for the player (#195, #225).
 
 ## 6. Input
 
@@ -157,7 +158,7 @@ the drops of a broken voxel and the voxel an item places. **Holds.**
   Implementation or Convenience. **Holds** (`src/plugin_category.rs`).
 - Dependencies point one way: Convenience → Default Implementation →
   Gameplay → World Data → Engine. No cycles, no hidden dependency on a
-  plugin the game did not add. **Pending**: #180 removed the cycles
+  plugin the game did not add. **Pending (#234)**: #180 removed the cycles
   through `ui` (pause state in the Engine module `pause`,
   `SaveSettingsRequest` in `settings`), the mob spawner's dependency on the
   day cycle (`WorldClock`), and moved mining and placement out of `world`
