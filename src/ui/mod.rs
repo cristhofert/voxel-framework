@@ -100,6 +100,7 @@ pub use hud::{
 // ─── Visor mode ───────────────────────────────────────────────────────────────
 
 pub(crate) mod visor;
+pub(crate) mod visor_smoothing;
 pub use visor::{HudMode, RegisterVisorSettingExt, VisorHudConfig, VisorHudParam, VisorHudZone};
 
 // ─── Fonts ────────────────────────────────────────────────────────────────────
@@ -514,8 +515,8 @@ impl Plugin for LoadingScreenPlugin {
 pub mod hotbar;
 #[cfg(feature = "items")]
 pub use hotbar::{
-    HotbarContentPlugin, HotbarPickupPulse, HotbarSlotStyle, HotbarUiConfig, HotbarUiPlugin,
-    ItemIconPalette,
+    HotbarContentPlugin, HotbarPickupPulse, HotbarPlacement, HotbarSlotStyle, HotbarUiConfig,
+    HotbarUiPlugin, ItemIconPalette,
 };
 
 // ─── Pickup Notification ──────────────────────────────────────────────────────

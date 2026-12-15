@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `HotbarPlacement`: the distance in logical pixels from the bottom edge of
+  the window to the hotbar's slot row (default 16, as before). Read every
+  frame, in both HUD modes, so a game can raise the hotbar, for example to
+  leave room for a downward visor arc (#229).
+
+### Fixed
+
+- Visor HUD edges: elements turned or scaled by `HudMode::Visor` had
+  stair-stepped outer edges, because Bevy blends a UI node's edge only inside
+  its own rectangle. Plain backgrounds and square borders of those elements
+  are now drawn with a fully blended edge, and while anything is drawn in
+  perspective the glyph atlases of smoothed fonts are sampled linearly, so
+  text stays smooth also under `ImagePlugin::default_nearest()`. Item icons
+  and rounded borders keep Bevy's drawing; the flat mode is unchanged (#229).
+
+### Changed
+
+- The crate enables Bevy's `bevy_ui_render` feature, which the edge
+  smoothing extends. Every game that draws the framework's UI already
+  enabled it.
+
 ## [0.15.0] - 2026-12-14
 
 Breaking: most games need changes. The prelude holds the game-facing API

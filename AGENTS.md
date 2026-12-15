@@ -185,7 +185,10 @@ read every frame and is purely presentational: pointer hit-testing follows
 the drawing, selection is unchanged. Tag a panel of your own with
 `VisorHudZone` to turn it with a zone, and use
 `app.register_visor_setting(param, SettingDef::stepper(..))` to let the
-player change a parameter. See the README "Visor HUD Mode" section.
+player change a parameter. Turned elements keep smooth edges and text, also
+under `ImagePlugin::default_nearest()`. The hotbar sits 16 px above the
+bottom edge; `HotbarPlacement::new(px)` raises it, in both modes. See the
+README "Visor HUD Mode" section.
 
 ## Test automation
 

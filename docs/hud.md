@@ -248,8 +248,9 @@ zone, those on the right anchors with the right zone, and the centre anchors
 stay flat. `panel_backdrop_alpha`, when set, replaces the alpha of each side
 element's background while the mode is on; the element gets its own colour
 back afterwards. The retained HUD needs no change for it: definitions, values
-and snapshots are the same in both modes. See the README section "Visor HUD
-Mode" for every parameter.
+and snapshots are the same in both modes. Turned elements keep smooth edges
+and text (see the README section "Visor HUD Mode" for every parameter and
+what is smoothed).
 
 ## Headless example
 

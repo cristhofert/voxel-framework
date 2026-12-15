@@ -359,6 +359,7 @@ pub(crate) fn register_visor(app: &mut App) {
     }
     app.insert_resource(VisorRegistered)
         .init_resource::<HudMode>()
+        .add_plugins(crate::ui::visor_smoothing::VisorSmoothingPlugin)
         .add_systems(
             PostUpdate,
             (apply_visor_transforms, apply_visor_backdrops).in_set(UiSystems::PostLayout),
@@ -513,20 +514,51 @@ fn apply_visor_transforms(
     zones: Query<(Entity, &VisorHudZone)>,
     children: Query<&Children>,
     arc_slots: Query<&VisorArcSlot>,
-    mut nodes: Query<(
-        &ComputedNode,
-        &mut UiGlobalTransform,
-        Option<&ComputedUiRenderTargetInfo>,
-    )>,
+    mut drawn_nodes: Option<ResMut<crate::ui::visor_smoothing::VisorDrawnNodes>>,
+    mut nodes: ZoneNodes,
 ) {
-    let Some(config) = mode.as_deref().and_then(HudMode::visor) else {
-        return;
-    };
-    if !config.has_geometry() {
-        return;
+    let mut drawn = Vec::new();
+    let config = mode.as_deref().and_then(HudMode::visor);
+    if let Some(config) = config.filter(VisorHudConfig::has_geometry) {
+        transform_zones(
+            &config,
+            windows.single().ok(),
+            &zones,
+            &children,
+            &arc_slots,
+            &mut nodes,
+            &mut drawn,
+        );
     }
-    let window = windows.single().ok();
-    for (root, zone) in &zones {
+    // The extraction smooths the edges of exactly these nodes.
+    if let Some(set) = drawn_nodes.as_deref_mut()
+        && (!drawn.is_empty() || !set.0.is_empty())
+    {
+        set.0.clear();
+        set.0.extend(drawn);
+    }
+}
+
+type ZoneNodes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static ComputedNode,
+        &'static mut UiGlobalTransform,
+        Option<&'static ComputedUiRenderTargetInfo>,
+    ),
+>;
+
+fn transform_zones(
+    config: &VisorHudConfig,
+    window: Option<&Window>,
+    zones: &Query<(Entity, &VisorHudZone)>,
+    children: &Query<&Children>,
+    arc_slots: &Query<&VisorArcSlot>,
+    nodes: &mut ZoneNodes,
+    drawn: &mut Vec<Entity>,
+) {
+    for (root, zone) in zones {
         let Ok((root_node, root_transform, target)) = nodes.get(root) else {
             continue;
         };
@@ -605,11 +637,14 @@ fn apply_visor_transforms(
                 continue;
             };
             let flat = **transform;
-            let drawn = match arc {
+            let projected = match arc {
                 Some(arc) => approximate(|p| map.apply(arc.apply(p)), flat),
                 None => approximate(|p| map.apply(p), flat),
             };
-            *transform = drawn.into();
+            if crate::ui::visor_smoothing::is_turned_or_scaled(&projected) {
+                drawn.push(entity);
+            }
+            *transform = projected.into();
         }
     }
 }
@@ -1180,6 +1215,31 @@ mod tests {
             .set("visor.tilt", crate::settings::SettingValue::Number(30.0));
         app.update();
         assert_eq!(*app.world().resource::<HudMode>(), HudMode::Flat);
+    }
+
+    #[test]
+    fn the_nodes_drawn_in_perspective_are_recorded_for_smoothing() {
+        use crate::ui::visor_smoothing::VisorDrawnNodes;
+        let (mut app, bar, left, right) = populated(None);
+        app.init_resource::<VisorDrawnNodes>();
+        app.update();
+        let flat = all_transforms(&mut app);
+        assert!(app.world().resource::<VisorDrawnNodes>().0.is_empty());
+
+        // Only the side zones turn: the hotbar keeps its flat transforms.
+        app.insert_resource(HudMode::Visor(VisorHudConfig {
+            side_tilt_deg: 16.0,
+            ..default()
+        }));
+        app.update();
+        let drawn = app.world().resource::<VisorDrawnNodes>().0.clone();
+        assert!(drawn.contains(&left) && drawn.contains(&right));
+        assert!(!drawn.contains(&bar.slots[0]) && !drawn.contains(&bar.label));
+
+        reset(&mut app, &flat);
+        app.insert_resource(HudMode::Flat);
+        app.update();
+        assert!(app.world().resource::<VisorDrawnNodes>().0.is_empty());
     }
 
     #[test]

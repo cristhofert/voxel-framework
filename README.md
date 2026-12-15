@@ -97,6 +97,15 @@ app.insert_resource(HotbarSlotStyle {
 .insert_resource(HotbarPickupPulse { scale: 1.15, duration: 0.2 });
 ```
 
+The hotbar sits 16 logical pixels above the bottom edge of the window. Insert
+`HotbarPlacement::new(px)` to move it up: `px` is the distance from the
+bottom edge to the bottom of the slot row, and the held-item label moves with
+it. It is read every frame and applies in both HUD modes.
+
+```rust
+app.insert_resource(HotbarPlacement::new(96.0));
+```
+
 ## Visible collectible drops
 
 With the `items` feature, explicitly compose `DropsPlugin<V, I>` for gameplay and
@@ -776,8 +785,9 @@ resolution:
 
 Values outside a range are clamped; values that are not finite count as the
 default. A negative `hotbar_curve` lowers the end slots by up to one slot size,
-and the hotbar sits 16 px above the bottom edge. With 50 px slots, the end
-slots start to cross the edge below about −0.32. The HUD has three zones: the hotbar with its held-item label at the
+and the hotbar sits 16 px above the bottom edge by default. With 50 px slots,
+the end slots start to cross the edge below about −0.32; raise the hotbar
+with `HotbarPlacement` (see "Inventory-backed hotbar") to leave them room. The HUD has three zones: the hotbar with its held-item label at the
 bottom, and the left and right edges, which hold the retained HUD elements on
 the left or right `HudAnchor`s and the pickup notifications when they are
 anchored to a side. Centre anchors, the crosshair and the menus stay flat. A
@@ -791,6 +801,18 @@ uses to test the pointer. Each element gets the local approximation of the
 zone's perspective at its own centre, so text stays the engine's own text.
 Automation screenshots show the HUD as drawn, and `ui_list` reports the box
 around each element as drawn.
+
+Edges stay smooth in perspective. Bevy blends the edge of a UI node only
+inside the node's own rectangle, which is enough while the edge lies on a
+pixel border but not once the node is turned. For the elements the visor
+turns or scales, the framework therefore draws each plain background from a
+rectangle one screen pixel larger with the shape inset by the same amount,
+and each square border as up to four such strips, so the whole edge is
+blended. While anything is drawn in perspective, the glyph atlases of
+smoothed fonts are sampled linearly, also in a game that uses
+`ImagePlugin::default_nearest()` for its pixel-art textures. Images (item
+icons) and borders with rounded corners keep Bevy's own drawing. Nothing
+changes in the flat mode.
 
 `HudMode` and `VisorHudConfig` are `serde` data with defaults for missing
 fields, so a game can keep them in its own data files; the framework reads no
@@ -808,7 +830,8 @@ app.register_visor_setting(
 
 `cargo run --example visual_check -- --hud-panels --visor --visor-curve -0.5
 --visor-gap 0.12 --visor-side 16` shows it; `V` switches between flat and
-visor.
+visor. Add `--hotbar-bottom 80` to raise the hotbar and `--nearest-images`
+to draw with nearest-texel sampling as pixel-art games do.
 
 ## World Configuration
 
