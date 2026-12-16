@@ -79,7 +79,7 @@ they are convenience bundles rather than the primary architecture:
 | Bundle | Gives you | Use when |
 |---|---|---|
 | `VoxelCorePlugin<V>` | Engine foundation plus mining and placement primitives | You want to own UI, audio, and other presentation choices |
-| `VoxelPlugin<V>` | Core plus selected defaults: skybox, SFX events, hotbar with `items`, fragments, and UI | You want a quick prototype or example |
+| `VoxelPlugin<V>` | Core plus selected defaults: skybox, SFX events, hotbar with `items`, fragments, and UI with `ui` | You want a quick prototype or example |
 
 Generation and persistence remain explicit World Data choices regardless of
 the bundle:
@@ -161,8 +161,9 @@ The plugin can coexist with `UiPlugin` and custom Bevy UI. Migrate a custom
 overlay element by element: preserve the game-owned query, publish its neutral
 view value explicitly, verify the retained replacement, then remove the old UI
 entity. Do not invent automatic stats/effects bridges, player discovery,
-gameplay rules, or genre presets. See [`docs/hud.md`](./docs/hud.md) and the
-feature-independent [`examples/hud.rs`](./examples/hud.rs).
+gameplay rules, or genre presets. See [`docs/hud.md`](./docs/hud.md) and
+[`examples/hud.rs`](./examples/hud.rs). The HUD needs the `ui` feature (on by
+default).
 
 ## Headless tests
 
@@ -349,12 +350,14 @@ does nothing:
 
 | Feature | Default | Purpose |
 |---------|---------|---------|
-| `items` | yes | Inventory, hotbar, drops, pickup UI |
+| `items` | yes | Inventory, hotbar, drops (their UI also needs `ui`) |
 | `crafting` | yes (implies `items`) | Recipe registry, crafting |
 | `mobs` | yes | Hostile/passive mob AI |
+| `audio` | yes | Sound playback through Bevy audio (`DefaultAudioPlugin`); the sound requests exist without it |
+| `ui` | yes | The `ui` module (built-in screens, hotbar, HUD, visor, fonts) and `CraftingUiPlugin` |
 | `tracing` | no | Internal profiling spans on hot paths |
 | `tracy` | no (implies `tracing`) | Route spans to a Tracy client |
-| `automation` | no | Scripted steps, screenshots and a localhost-only remote endpoint for tests |
+| `automation` | no (implies `ui`) | Scripted steps, screenshots and a localhost-only remote endpoint for tests |
 | `asteroid` | no | The asteroid generator, its palette `AsteroidVoxel` and `AsteroidConfigToml` |
 
 ## Commands
@@ -366,12 +369,12 @@ does nothing:
 | `cargo run --example content_definitions` | Headless; requires `items` (enabled by default) | Inspect author-defined blocks, items, and drops |
 | `cargo run --example stats_definitions` | Headless | Inspect author-defined global/entity stats |
 | `cargo run --example effect_definitions` | Headless | Inspect author-defined global/entity effects |
-| `cargo run --example hud` | Headless; feature-independent | Inspect neutral retained HUD definitions, same-frame publication, and updates |
+| `cargo run --example hud` | Headless; requires `ui` (enabled by default) | Inspect neutral retained HUD definitions, same-frame publication, and updates |
 | `cargo run --example terrain_materials` | Graphical; display required; feature-independent | See one voxel type drawn with a game-registered material |
-| `cargo run --example ui_styling` | Graphical; display required; feature-independent | See the loading screen layout and the HUD text shadow over bright terrain |
-| `cargo run --example visual_check --features asteroid -- --static-sky` | Graphical; display required; requires `items` (enabled by default) and `asteroid` | Turn on one optional presentation feature per flag (particles, static sky, lighting, crosshair styles, mining overlay, hotbar style, fonts, camera response) |
-| `cargo run --example basic_world --features asteroid` | Graphical; display required; requires `items`, `crafting` (enabled by default) and `asteroid` | Run the small playable asteroid example |
-| `cargo run --example survival_terrain` | Graphical; display required; requires `items`, `crafting`, and `mobs` (enabled by default) | Run the larger integration example |
+| `cargo run --example ui_styling` | Graphical; display required; requires `ui` (enabled by default) | See the loading screen layout and the HUD text shadow over bright terrain |
+| `cargo run --example visual_check --features asteroid -- --static-sky` | Graphical; display required; requires `items`, `ui` (enabled by default) and `asteroid` | Turn on one optional presentation feature per flag (particles, static sky, lighting, crosshair styles, mining overlay, hotbar style, fonts, camera response) |
+| `cargo run --example basic_world --features asteroid` | Graphical; display required; requires `items`, `crafting`, `ui` (enabled by default) and `asteroid` | Run the small playable asteroid example |
+| `cargo run --example survival_terrain` | Graphical; display required; requires `items`, `crafting`, `mobs`, `ui` and `audio` (enabled by default) | Run the larger integration example |
 
 ## Where to look next
 

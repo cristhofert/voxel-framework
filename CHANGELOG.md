@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Breaking only for games that turn the default features off: a game with
+`default-features = false` that uses the built-in UI or `DefaultAudioPlugin`
+adds `ui` and/or `audio` to its features. With default features nothing
+changes.
+
+### Added
+
+- Cargo features `audio` and `ui`, both on by default (audit item I4).
+  `audio` enables Bevy's `bevy_audio` and `vorbis` and `DefaultAudioPlugin`;
+  `ui` enables Bevy's UI and text stack, the `ui` module and
+  `CraftingUiPlugin`. A dedicated server, a headless tool or a game with its
+  own UI and sound can turn them off and no longer compiles `rodio`, `cpal`,
+  `alsa-sys` (no ALSA development package needed on Linux), `taffy`,
+  `cosmic-text` or the embedded Noto fonts.
+
+### Changed
+
+- `SfxPlugin`, `SfxEvent`, `SfxRequest`, `PitchedSfxRequest`, `SfxConfig`
+  and `SfxFilter` stay available without `audio`; `AutomationId`,
+  `PausePlugin`, `SettingsPlugin` and the hotbar logic stay available
+  without `ui`.
+- `VoxelPlugin` adds `UiPlugin` only with `ui`. `HeadlessPlugins` registers
+  `Font` storage only with `ui` and `AudioSource` storage only with `audio`.
+- `automation` now implies `ui`.
+- Examples that draw UI or play sound list `ui` / `audio` in their
+  `required-features`.
+
+### Migration
+
+```toml
+# Before (0.15), with default features off:
+voxel-framework = { version = "0.15", default-features = false, features = ["items"] }
+# After (0.16), keeping the built-in UI and sound playback:
+voxel-framework = { version = "0.16", default-features = false, features = ["items", "ui", "audio"] }
+```
+
 ## [0.15.1] - 2026-12-15
 
 Additive: games built on 0.15.0 compile unchanged.

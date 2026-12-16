@@ -26,13 +26,15 @@
 //! frame count, assets, states, keyboard and mouse input with the
 //! `MouseMotion` and `MouseWheel` messages, and empty storage for the asset
 //! types the render, UI and audio plugins create (`Mesh`, `Image`,
-//! `StandardMaterial`, `Font`, `AudioSource`). Nothing is drawn, played or
+//! `StandardMaterial`, and `Font` with the `ui` feature, `AudioSource` with
+//! the `audio` feature). Nothing is drawn, played or
 //! decoded. [`HeadlessPlugins::without_generation`] keeps
 //! [`GeneratorSystems`] from running, for
 //! tests that insert their own chunks.
 
 use bevy::app::{PluginGroup, PluginGroupBuilder, ScheduleRunnerPlugin, TaskPoolPlugin};
 use bevy::asset::{Asset, AssetApp, AssetPlugin, Assets};
+#[cfg(feature = "audio")]
 use bevy::audio::AudioSource;
 use bevy::diagnostic::FrameCountPlugin;
 use bevy::image::Image;
@@ -41,6 +43,7 @@ use bevy::mesh::Mesh;
 use bevy::pbr::StandardMaterial;
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
+#[cfg(feature = "ui")]
 use bevy::text::Font;
 use bevy::time::TimePlugin;
 
@@ -111,8 +114,8 @@ impl PluginGroup for HeadlessPlugins {
 /// and audio plugins create or load, so they run without Bevy's render, text
 /// and audio plugins.
 ///
-/// Registers `Mesh`, `Image`, `StandardMaterial`, `Font` and `AudioSource`,
-/// each only if no other plugin registered it already. Needs `AssetPlugin`.
+/// Registers `Mesh`, `Image`, `StandardMaterial`, `Font` (feature `ui`) and
+/// `AudioSource` (feature `audio`), each only if no other plugin registered it already. Needs `AssetPlugin`.
 /// Part of [`HeadlessPlugins`].
 pub struct HeadlessAssetsPlugin;
 
@@ -121,7 +124,9 @@ impl Plugin for HeadlessAssetsPlugin {
         init_asset_once::<Mesh>(app);
         init_asset_once::<Image>(app);
         init_asset_once::<StandardMaterial>(app);
+        #[cfg(feature = "ui")]
         init_asset_once::<Font>(app);
+        #[cfg(feature = "audio")]
         init_asset_once::<AudioSource>(app);
     }
 }

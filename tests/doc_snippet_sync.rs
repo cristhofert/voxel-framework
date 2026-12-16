@@ -146,7 +146,13 @@ fn generate(root: &Path) -> String {
          //!\n\
          //! Each function holds one snippet. They are compiled, never called.\n\
          \n\
-         #![cfg(all(feature = \"items\", feature = \"crafting\", feature = \"mobs\"))]\n\
+         #![cfg(all(\n\
+         \x20   feature = \"items\",\n\
+         \x20   feature = \"crafting\",\n\
+         \x20   feature = \"mobs\",\n\
+         \x20   feature = \"ui\",\n\
+         \x20   feature = \"audio\"\n\
+         ))]\n\
          \n\
          #[path = \"doc_snippets_fixtures/mod.rs\"]\n\
          mod fixtures;\n\

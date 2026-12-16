@@ -5,7 +5,7 @@ context: |
   Architecture: reusable library crate (no main.rs); plugins generic over `V: VoxelType`;
     chunks 16³ flat-array; greedy meshing with 2 LOD levels (threshold 200u);
     pure-function APIs for mining/placement; persistence via serde/toml/binary chunk format.
-  Cargo features: items (default), crafting (default, implies items), mobs (default), tracing, tracy, automation.
+  Cargo features: items (default), crafting (default, implies items), mobs (default), audio (default), ui (default), asteroid, tracing, tracy, automation (implies ui).
   Testing: cargo test (no external test framework). Use `cargo check` — never `cargo build`.
   Distribution: crates.io, with a git tag and a GitHub Release per version (see docs/releasing.md).
   Style: rustfmt defaults; conventional commits.
