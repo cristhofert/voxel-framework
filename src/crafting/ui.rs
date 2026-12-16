@@ -271,7 +271,7 @@ fn handle_craft_click<I: ItemType>(
 ///
 /// Adds [`CraftingMenuState`], spawns the in-game crafting panel, and wires the
 /// `C`-key toggle, recipe highlighting, and click-to-craft. Requires
-/// [`CraftingPlugin<I>`] to have been added first (for the registry).
+/// [`CraftingPlugin<I>`](super::CraftingPlugin) to have been added first (for the registry).
 ///
 /// # Example
 ///

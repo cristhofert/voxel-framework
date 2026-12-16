@@ -17,6 +17,7 @@ directory, after touching every source file.
 | `cargo test --no-default-features --lib --tests` | lib 660; `doc_snippet_sync` 2; `headless` 5; `integration_tests` 18 (+1 ignored); `module_cycles` 4; `prelude_surface` 3 — all pass |
 | `cargo test --all-features --doc -- --test-threads=1` | 201 passed, 3 ignored |
 | `cargo test --no-default-features --doc -- --test-threads=1` | 128 passed, 3 ignored |
+| `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features` | pass, after one fix (below) |
 
 The library test counts match the audit (1,207 all features at 0.15.0, 1,215
 on `dev` before this change). Without default features the library runs 660
@@ -64,6 +65,14 @@ in the dependencies a fresh build (CI, a server image) compiles.
   `# #[cfg(feature = …)]` lines with an empty `main` otherwise.
 - `keyboard_input_reaches_the_pause_menu` (`tests/headless.rs`) needs the
   pause menu, so it is gated on `ui`.
+
+## Found by CI
+
+`cargo doc` was left out of the first local run. The "Docs and package
+audit" job of the pull request failed on a link the move to
+`src/crafting/ui.rs` broke (`[CraftingPlugin<I>]`, no longer in scope
+there). The link now points to `super::CraftingPlugin`, and the command
+above passes locally.
 
 ## Not checked
 
