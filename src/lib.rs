@@ -175,6 +175,7 @@ pub mod render;
 pub mod settings;
 pub mod skybox;
 pub mod stats;
+#[cfg(feature = "ui")]
 pub mod ui;
 pub mod voxel;
 pub mod world;
@@ -193,6 +194,7 @@ use items::hotbar::HotbarPlugin;
 use mesh::MeshPlugin;
 use render::RenderPlugin;
 use skybox::SkyboxPlugin;
+#[cfg(feature = "ui")]
 use ui::UiPlugin;
 use voxel::DefaultVoxel;
 use voxel::VoxelType;
@@ -379,6 +381,7 @@ impl<V: VoxelType> Plugin for VoxelPlugin<V> {
         app.add_plugins(SfxPlugin);
         #[cfg(feature = "items")]
         app.add_plugins(HotbarPlugin);
+        #[cfg(feature = "ui")]
         app.add_plugins(UiPlugin);
     }
 }

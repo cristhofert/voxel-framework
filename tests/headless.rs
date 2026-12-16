@@ -27,27 +27,32 @@ fn game(app: &mut App, dir: &std::path::Path, calls: Arc<AtomicUsize>) {
             generator: Arc::new(CountingGenerator(calls)),
         })
         .add_plugins(PlayerPlugin::<DefaultVoxel>::new())
-        .add_plugins(PauseMenuPlugin)
-        .add_plugins(DefaultAudioPlugin)
-        .add_plugins(VoxelHudPlugin)
+        .add_plugins(PausePlugin)
         .add_plugins(VoxelStatsPlugin)
         .add_plugins(VoxelEffectsPlugin)
         .add_plugins(VoxelContentPlugin::<DefaultVoxel>::new())
         .add_plugins(SceneLightingPlugin)
         .add_plugins(HeadlampPlugin)
         .add_plugins(PlacedLightsPlugin)
-        .add_plugins(DayCyclePlugin)
+        .add_plugins(DayCyclePlugin);
+    #[cfg(feature = "ui")]
+    app.add_plugins(PauseMenuPlugin)
+        .add_plugins(VoxelHudPlugin)
         .add_plugins(DebugOverlayPlugin);
+    #[cfg(feature = "audio")]
+    app.add_plugins(DefaultAudioPlugin);
     #[cfg(feature = "items")]
     app.add_plugins(ItemContentPlugin::<DefaultItem>::new())
         .add_plugins(MiningInputPlugin::<DefaultVoxel, DefaultItem>::new())
         .add_plugins(PlacementInputPlugin::<DefaultVoxel, DefaultItem>::new())
         .add_plugins(DropsPlugin::<DefaultVoxel, DefaultItem>::new())
-        .add_plugins(DropVisualPlugin::<DefaultItem>::new())
-        .add_plugins(HotbarContentPlugin::<DefaultItem>::new());
+        .add_plugins(DropVisualPlugin::<DefaultItem>::new());
+    #[cfg(all(feature = "items", feature = "ui"))]
+    app.add_plugins(HotbarContentPlugin::<DefaultItem>::new());
     #[cfg(feature = "crafting")]
-    app.add_plugins(CraftingPlugin::<DefaultItem>::new())
-        .add_plugins(CraftingUiPlugin::<DefaultItem>::new());
+    app.add_plugins(CraftingPlugin::<DefaultItem>::new());
+    #[cfg(all(feature = "crafting", feature = "ui"))]
+    app.add_plugins(CraftingUiPlugin::<DefaultItem>::new());
     #[cfg(feature = "mobs")]
     app.add_plugins(MobPlugin::<DefaultVoxel>::new())
         .add_plugins(MobSpawnerPlugin::<DefaultVoxel>::new());
@@ -127,6 +132,7 @@ fn chunks_inserted_by_the_test_stay_when_generation_is_off() {
 
 /// A key press as the window would report it: `InputPlugin` turns it into
 /// `ButtonInput<KeyCode>` in `PreUpdate`, as on the desktop.
+#[cfg(feature = "ui")]
 fn key_message(
     key: KeyCode,
     state: bevy::input::ButtonState,
@@ -141,6 +147,8 @@ fn key_message(
     }
 }
 
+/// The pause menu is part of the built-in UI.
+#[cfg(feature = "ui")]
 #[test]
 fn keyboard_input_reaches_the_pause_menu() {
     use bevy::input::ButtonState;
@@ -190,4 +198,24 @@ fn mouse_messages_are_registered() {
 
     assert!(app.world().contains_resource::<ButtonInput<MouseButton>>());
     assert!(app.world().contains_resource::<Time>());
+}
+
+/// Without `ui` and `audio`, `HeadlessPlugins` still provides the asset
+/// storage the world needs, and the convenience bundle builds without the
+/// built-in UI.
+#[cfg(not(any(feature = "ui", feature = "audio")))]
+#[test]
+fn headless_plugins_and_voxel_plugin_run_without_ui_and_audio() {
+    let mut app = App::new();
+    app.add_plugins(HeadlessPlugins::without_generation())
+        .insert_resource(WorldStorage::disabled())
+        .add_plugins(VoxelPlugin::<DefaultVoxel>::new())
+        .add_plugins(PausePlugin);
+    app.update();
+
+    assert!(app.world().contains_resource::<Assets<Mesh>>());
+    // `SfxPlugin`, part of the bundle, still registers the sound requests.
+    assert!(app.world().contains_resource::<SfxConfig>());
+    #[cfg(feature = "items")]
+    assert!(app.world().contains_resource::<HotbarState>());
 }

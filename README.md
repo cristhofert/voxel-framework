@@ -118,7 +118,7 @@ a drop's own position is never changed. The game owns the camera,
 mining input, mappings, and collector/container entities.
 
 See [the drop integration guide](docs/drops.md) and run
-`cargo run --example drops --no-default-features --features items` for a visible
+`cargo run --example drops --no-default-features --features items,ui` for a visible
 collection/expiration demo. These plugins are not added by convenience bundles.
 
 ## Known Limitations
@@ -170,7 +170,7 @@ architecture:
 | Bundle | What it composes |
 |---|---|
 | `VoxelCorePlugin<V>` | Engine foundation plus the lightweight gameplay primitives `MiningPlugin` and `PlacementPlugin` |
-| `VoxelPlugin<V>` | `VoxelCorePlugin<V>` plus selected defaults: fragments, skybox, SFX events, UI, and hotbar when the `items` feature is enabled |
+| `VoxelPlugin<V>` | `VoxelCorePlugin<V>` plus selected defaults: fragments, skybox, SFX events, UI when the `ui` feature is enabled, and hotbar when the `items` feature is enabled |
 
 `GeneratorPlugin<V>` and `PersistencePlugin<V>` are explicit World Data choices
 regardless of which convenience bundle you use.
@@ -222,6 +222,30 @@ bevy = "0.18"
 
 > To run the bundled examples, clone the repository — the demo `assets/` live in the repo and are not pulled in automatically when depending via git.
 
+### Cargo features
+
+| Feature | Default | What it adds |
+|---|---|---|
+| `items` | yes | Inventory, hotbar, drops |
+| `crafting` | yes (implies `items`) | Recipe registry and crafting |
+| `mobs` | yes | Mob registry, AI and spawner |
+| `audio` | yes | Sound playback with Bevy audio (`DefaultAudioPlugin`, Ogg Vorbis). The sound requests (`SfxPlugin`, `SfxRequest`, `SfxConfig`) exist without it |
+| `ui` | yes | The built-in screens and HUD (the `ui` module: crosshair, loading screen, hotbar, pickup notifications, pause and settings menus, retained HUD, visor) and `CraftingUiPlugin` |
+| `asteroid` | no | The asteroid generator and its palette |
+| `automation` | no (implies `ui`) | Scripted steps, screenshots and a remote endpoint for tests |
+| `tracing`, `tracy` | no | Profiling spans |
+
+A dedicated server, a headless tool or a game with its own UI and sound can
+turn `audio` and `ui` off and skip Bevy's audio stack (including ALSA on
+Linux) and its UI and text stack:
+
+```toml
+voxel-framework = { version = "0.16", default-features = false, features = ["items", "crafting", "mobs"] }
+```
+
+`VoxelPlugin` then adds no built-in UI, and `HeadlessPlugins` registers no
+`Font` or `AudioSource` storage.
+
 ### Choosing the right starting point
 
 | I want to... | Start with | Notes |
@@ -234,7 +258,7 @@ bevy = "0.18"
 | Drive loading screens | `LoadingPlugin` / `WorldReady` / `LoadingProgress` | Bundled by the convenience plugins |
 | Mine or place blocks manually | `MiningPlugin` / `PlacementPlugin` | Call `tick_mining`, `stop_mining`, `try_place_voxel`, and `tick_placement` from your systems |
 | Publish an author-defined retained HUD | `VoxelHudPlugin` | Explicit, non-generic, domain-neutral, and not included in `UiPlugin` or convenience bundles |
-| Use included item/hotbar UX | default features or `--features items` | Enables inventory, hotbar, drops, and related UI |
+| Use included item/hotbar UX | default features or `--features items,ui` | Enables inventory, hotbar, drops, and related UI |
 
 Minimal `main.rs` that spawns a terrain world with config and persistence:
 
@@ -302,14 +326,14 @@ cargo run --example basic_world --features asteroid
 | `content_definitions` | Headless (`MinimalPlugins`); requires `items` (enabled by default) | Author-defined blocks, items, drops, validation, and snapshots |
 | `stats_definitions` | Headless (`MinimalPlugins`) | Author-defined global/entity stats, mutation helpers, and messages |
 | `effect_definitions` | Headless (`MinimalPlugins`) | Author-defined global/entity effects, ticking, and lifecycle messages |
-| `hud` | Headless (`MinimalPlugins`); feature-independent | Neutral text, bar, icon, and segment definitions with same-frame publication and retained updates |
+| `hud` | Headless (`MinimalPlugins`); requires `ui` (enabled by default) | Neutral text, bar, icon, and segment definitions with same-frame publication and retained updates |
 | `terrain_materials` | Graphical; display required; feature-independent | A custom palette where one voxel type is drawn with a game-registered material |
-| `ui_styling` | Graphical; display required; feature-independent | The loading screen layout and the text shadow of a retained HUD element over bright terrain |
-| `visual_check` | Graphical; display required; requires `items` and `asteroid` | One flag per optional presentation feature of the 0.13 line, for automated visual checks |
-| `basic_world` | Graphical; display required; requires `items`, `crafting` (enabled by default) and `asteroid` | Small playable asteroid world; see [`examples/basic_world.md`](examples/basic_world.md) |
-| `survival_terrain` | Graphical; display required; requires `items`, `crafting`, and `mobs` (enabled by default) | Larger integration example, including day/night mob spawn rules |
-| `drops` | Graphical; display required; requires `items` | Visible drops, collection and expiry; see [the drop guide](docs/drops.md) |
-| `hotbar_icons` | Graphical; display required; requires `items` | Inventory-backed hotbar icons and layout checks; see [the hotbar guide](docs/hotbar.md) |
+| `ui_styling` | Graphical; display required; requires `ui` (enabled by default) | The loading screen layout and the text shadow of a retained HUD element over bright terrain |
+| `visual_check` | Graphical; display required; requires `items`, `ui` and `asteroid` | One flag per optional presentation feature of the 0.13 line, for automated visual checks |
+| `basic_world` | Graphical; display required; requires `items`, `crafting`, `ui` (enabled by default) and `asteroid` | Small playable asteroid world; see [`examples/basic_world.md`](examples/basic_world.md) |
+| `survival_terrain` | Graphical; display required; requires `items`, `crafting`, `mobs`, `ui` and `audio` (enabled by default) | Larger integration example, including day/night mob spawn rules |
+| `drops` | Graphical; display required; requires `items` and `ui` | Visible drops, collection and expiry; see [the drop guide](docs/drops.md) |
+| `hotbar_icons` | Graphical; display required; requires `items` and `ui` | Inventory-backed hotbar icons and layout checks; see [the hotbar guide](docs/hotbar.md) |
 | `player_focus` | Graphical; display required | Diagnostic for click-to-capture, Escape and focus loss |
 
 The headless examples are the fastest way to inspect author-defined APIs without
@@ -749,11 +773,12 @@ their space in the type.
 
 There are no reserved ids, vertical presets, automatic stats/effects/content
 bridges, player discovery, gameplay thresholds, rules, or interactions. See the complete
-[HUD guide](docs/hud.md) and run the feature-independent headless example:
+[HUD guide](docs/hud.md) and run the headless example, which needs only the
+`ui` feature:
 
 ```sh
 cargo run --example hud
-cargo run --no-default-features --example hud
+cargo run --no-default-features --features ui --example hud
 ```
 
 ## Visor HUD Mode
@@ -2490,7 +2515,7 @@ app.insert_resource(PauseMenuTheme {
 
 ## Sound Effects
 
-Sound effects are split into a request layer and a playback layer. `SfxPlugin` (included in `VoxelPlugin`) turns framework events into `SfxRequest` messages; `DefaultAudioPlugin` (opt-in) plays them with Bevy audio, or you read the messages in your own playback system. `SfxConfig` maps each `SfxEvent` to asset paths and holds the SFX volume; it is an ordinary resource, so paths can be re-registered at runtime to swap a sound set.
+Sound effects are split into a request layer and a playback layer. `SfxPlugin` (included in `VoxelPlugin`) turns framework events into `SfxRequest` messages; `DefaultAudioPlugin` (opt-in, feature `audio`) plays them with Bevy audio, or you read the messages in your own playback system. `SfxConfig` maps each `SfxEvent` to asset paths and holds the SFX volume; it is an ordinary resource, so paths can be re-registered at runtime to swap a sound set.
 
 The framework requests every `SfxEvent` except `Custom`; the game only registers files:
 

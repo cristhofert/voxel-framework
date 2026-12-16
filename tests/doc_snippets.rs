@@ -4,7 +4,13 @@
 //!
 //! Each function holds one snippet. They are compiled, never called.
 
-#![cfg(all(feature = "items", feature = "crafting", feature = "mobs"))]
+#![cfg(all(
+    feature = "items",
+    feature = "crafting",
+    feature = "mobs",
+    feature = "ui",
+    feature = "audio"
+))]
 
 #[path = "doc_snippets_fixtures/mod.rs"]
 mod fixtures;

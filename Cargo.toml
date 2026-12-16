@@ -34,7 +34,7 @@ exclude = [
 all-features = true
 
 [features]
-default = ["items", "crafting", "mobs"]
+default = ["items", "crafting", "mobs", "audio", "ui"]
 # Items, inventory, drops, hotbar, and item-pickup UI.
 items = ["dep:tempfile", "dep:windows-sys"]
 # Crafting recipes and registry. Recipes consume items, so this implies `items`.
@@ -54,7 +54,13 @@ tracy = ["tracing", "dep:tracing-tracy", "dep:tracing-subscriber"]
 # Test automation and inspection: scripted steps, screenshots and a localhost-only
 # Bevy Remote Protocol endpoint. Off by default; even when compiled in, nothing runs
 # unless the game adds `AutomationPlugin::enabled(..)`.
-automation = ["bevy/bevy_remote", "bevy/png"]
+automation = ["ui", "bevy/bevy_remote", "bevy/png"]
+# Sound playback through Bevy audio (`DefaultAudioPlugin`, Ogg Vorbis). The
+# sound requests (`SfxPlugin`, `SfxRequest`, `SfxConfig`) exist without it.
+audio = ["bevy/bevy_audio", "bevy/vorbis"]
+# The built-in screens and HUD (the `ui` module, `CraftingUiPlugin`) and the
+# Bevy UI and text stack they draw with.
+ui = ["bevy/bevy_ui", "bevy/bevy_ui_render", "bevy/bevy_text", "bevy/bevy_sprite", "dep:ttf-parser"]
 
 [lints.clippy]
 # Bevy systems take many parameters and nested query types by design; Bevy
@@ -66,15 +72,14 @@ too_many_arguments = "allow"
 [dependencies]
 bevy = { version = "0.18", default-features = false, features = [
     "bevy_asset", "bevy_render", "bevy_pbr", "bevy_core_pipeline", "multi_threaded",
-    "bevy_ui", "bevy_ui_render", "bevy_text", "bevy_sprite", "bevy_state",
-    "bevy_audio", "vorbis"
+    "bevy_state"
 ] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = { version = "=3.27.0", optional = true }
 toml = "0.8"
 # Reads the weight class of a font file; the version fontdb (via bevy_text) already uses.
-ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+ttf-parser = { version = "0.25", default-features = false, features = ["std"], optional = true }
 # Profiling deps — pulled in only via the `tracing` / `tracy` features.
 # Versions match what Bevy 0.18 transitively resolves to (tracing 0.1, tracing-subscriber 0.3).
 tracing = "0.1"
@@ -106,22 +111,22 @@ tempfile = "=3.27.0"
 name = "basic_world"
 path = "examples/basic_world.rs"
 # `asteroid` for its generator and palette.
-required-features = ["items", "crafting", "asteroid"]
+required-features = ["items", "crafting", "asteroid", "ui"]
 
 [[example]]
 name = "hotbar_icons"
 path = "examples/hotbar_icons.rs"
-required-features = ["items"]
+required-features = ["items", "ui"]
 
 [[example]]
 name = "hotbar_terrain"
 path = "examples/hotbar_terrain.rs"
-required-features = ["items"]
+required-features = ["items", "ui"]
 
 [[example]]
 name = "drops"
 path = "examples/drops.rs"
-required-features = ["items"]
+required-features = ["items", "ui"]
 
 [[example]]
 name = "content_definitions"
@@ -139,6 +144,7 @@ path = "examples/effect_definitions.rs"
 [[example]]
 name = "hud"
 path = "examples/hud.rs"
+required-features = ["ui"]
 
 [[example]]
 name = "terrain_materials"
@@ -147,12 +153,17 @@ path = "examples/terrain_materials.rs"
 [[example]]
 name = "visual_check"
 path = "examples/visual_check.rs"
-required-features = ["items", "asteroid"]
+required-features = ["items", "asteroid", "ui"]
 
 [[example]]
 name = "survival_terrain"
 path = "examples/survival_terrain.rs"
-required-features = ["items", "crafting", "mobs"]
+required-features = ["items", "crafting", "mobs", "ui", "audio"]
+
+[[example]]
+name = "ui_styling"
+path = "examples/ui_styling.rs"
+required-features = ["ui"]
 
 # Optimize dependencies in debug builds for acceptable performance during development.
 # Your own code stays unoptimized (fast recompile), Bevy and others run at near-release speed.

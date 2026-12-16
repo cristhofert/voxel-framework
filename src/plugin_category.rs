@@ -19,12 +19,16 @@
 
 use bevy::app::Plugin;
 
-use crate::audio::{DefaultAudioPlugin, SfxPlugin};
+#[cfg(feature = "audio")]
+use crate::audio::DefaultAudioPlugin;
+use crate::audio::SfxPlugin;
 use crate::content::VoxelContentPlugin;
 #[cfg(feature = "items")]
 use crate::content::{BlockDropContentPlugin, ItemContentPlugin};
 #[cfg(feature = "crafting")]
-use crate::crafting::{CraftingPlugin, CraftingUiPlugin};
+use crate::crafting::CraftingPlugin;
+#[cfg(all(feature = "crafting", feature = "ui"))]
+use crate::crafting::CraftingUiPlugin;
 use crate::effects::VoxelEffectsPlugin;
 use crate::fragments::FragmentPlugin;
 use crate::generator::{GeneratorPlugin, MultiGeneratorPlugin};
@@ -47,11 +51,12 @@ use crate::render::RenderPlugin;
 use crate::settings::SettingsPlugin;
 use crate::skybox::SkyboxPlugin;
 use crate::stats::VoxelStatsPlugin;
+#[cfg(feature = "ui")]
 use crate::ui::{
     CrosshairPlugin, DebugOverlayPlugin, LoadingScreenPlugin, PauseMenuPlugin, UiPlugin,
     VoxelHudPlugin,
 };
-#[cfg(feature = "items")]
+#[cfg(all(feature = "items", feature = "ui"))]
 use crate::ui::{HotbarContentPlugin, HotbarUiPlugin, PickupNotificationPlugin};
 use crate::voxel::VoxelType;
 use crate::world::manifest::WorldManifestPlugin;
@@ -199,38 +204,54 @@ impl DefaultImplementationPlugin for SkyboxPlugin {}
 impl VoxelFrameworkPlugin for SfxPlugin {}
 impl DefaultImplementationPlugin for SfxPlugin {}
 
+#[cfg(feature = "audio")]
 impl VoxelFrameworkPlugin for DefaultAudioPlugin {}
+#[cfg(feature = "audio")]
 impl DefaultImplementationPlugin for DefaultAudioPlugin {}
 
+#[cfg(feature = "ui")]
 impl VoxelFrameworkPlugin for UiPlugin {}
+#[cfg(feature = "ui")]
 impl DefaultImplementationPlugin for UiPlugin {}
 
+#[cfg(feature = "ui")]
 impl VoxelFrameworkPlugin for VoxelHudPlugin {}
+#[cfg(feature = "ui")]
 impl DefaultImplementationPlugin for VoxelHudPlugin {}
 
+#[cfg(feature = "ui")]
 impl VoxelFrameworkPlugin for CrosshairPlugin {}
+#[cfg(feature = "ui")]
 impl DefaultImplementationPlugin for CrosshairPlugin {}
 
+#[cfg(feature = "ui")]
 impl<V: VoxelType> VoxelFrameworkPlugin for crate::ui::CrosshairTargetPlugin<V> {}
+#[cfg(feature = "ui")]
 impl<V: VoxelType> ConveniencePlugin for crate::ui::CrosshairTargetPlugin<V> {}
 
+#[cfg(feature = "ui")]
 impl VoxelFrameworkPlugin for LoadingScreenPlugin {}
+#[cfg(feature = "ui")]
 impl DefaultImplementationPlugin for LoadingScreenPlugin {}
 
-#[cfg(feature = "items")]
+#[cfg(all(feature = "items", feature = "ui"))]
 impl VoxelFrameworkPlugin for HotbarUiPlugin {}
-#[cfg(feature = "items")]
+#[cfg(all(feature = "items", feature = "ui"))]
 impl DefaultImplementationPlugin for HotbarUiPlugin {}
 
-#[cfg(feature = "items")]
+#[cfg(all(feature = "items", feature = "ui"))]
 impl<I: ItemType> VoxelFrameworkPlugin for PickupNotificationPlugin<I> {}
-#[cfg(feature = "items")]
+#[cfg(all(feature = "items", feature = "ui"))]
 impl<I: ItemType> DefaultImplementationPlugin for PickupNotificationPlugin<I> {}
 
+#[cfg(feature = "ui")]
 impl VoxelFrameworkPlugin for PauseMenuPlugin {}
+#[cfg(feature = "ui")]
 impl DefaultImplementationPlugin for PauseMenuPlugin {}
 
+#[cfg(feature = "ui")]
 impl VoxelFrameworkPlugin for DebugOverlayPlugin {}
+#[cfg(feature = "ui")]
 impl DefaultImplementationPlugin for DebugOverlayPlugin {}
 
 impl VoxelFrameworkPlugin for DayCyclePlugin {}
@@ -275,12 +296,12 @@ impl<V: VoxelType, I: ItemType> VoxelFrameworkPlugin for PlacementInputPlugin<V,
 #[cfg(feature = "items")]
 impl<V: VoxelType, I: ItemType> ConveniencePlugin for PlacementInputPlugin<V, I> {}
 
-#[cfg(feature = "crafting")]
+#[cfg(all(feature = "crafting", feature = "ui"))]
 impl<I: ItemType> VoxelFrameworkPlugin for CraftingUiPlugin<I> {}
-#[cfg(feature = "crafting")]
+#[cfg(all(feature = "crafting", feature = "ui"))]
 impl<I: ItemType> ConveniencePlugin for CraftingUiPlugin<I> {}
 
-#[cfg(feature = "items")]
+#[cfg(all(feature = "items", feature = "ui"))]
 impl<I: ItemType> VoxelFrameworkPlugin for HotbarContentPlugin<I> {}
-#[cfg(feature = "items")]
+#[cfg(all(feature = "items", feature = "ui"))]
 impl<I: ItemType> DefaultImplementationPlugin for HotbarContentPlugin<I> {}

@@ -46,9 +46,11 @@ pub use crate::effects::{
 // Crafting
 #[cfg(feature = "crafting")]
 pub use crate::crafting::{
-    CraftingError, CraftingIngredient, CraftingMenuState, CraftingPlugin, CraftingRecipe,
-    CraftingRegistry, CraftingUiPlugin, can_craft, try_craft,
+    CraftingError, CraftingIngredient, CraftingPlugin, CraftingRecipe, CraftingRegistry, can_craft,
+    try_craft,
 };
+#[cfg(all(feature = "crafting", feature = "ui"))]
+pub use crate::crafting::{CraftingMenuState, CraftingUiPlugin};
 
 // Chunk types and constants
 pub use crate::chunk::{
@@ -135,9 +137,9 @@ pub use crate::particles::{
 };
 
 // Audio SFX system
-pub use crate::audio::{
-    DefaultAudioPlugin, PitchedSfxRequest, SfxConfig, SfxEvent, SfxFilter, SfxPlugin, SfxRequest,
-};
+#[cfg(feature = "audio")]
+pub use crate::audio::DefaultAudioPlugin;
+pub use crate::audio::{PitchedSfxRequest, SfxConfig, SfxEvent, SfxFilter, SfxPlugin, SfxRequest};
 
 // Test automation and inspection
 pub use crate::automation::AutomationId;
@@ -178,6 +180,7 @@ pub use crate::items::{
 };
 
 // UI system
+#[cfg(feature = "ui")]
 pub use crate::ui::hud::{
     HudAnchor, HudBar, HudBindingKind, HudConditionalStyle, HudDefinitionError, HudDiagnostic,
     HudDiagnosticKind, HudElementDefinition, HudElementId, HudElementSnapshot, HudIcon,
@@ -187,23 +190,26 @@ pub use crate::ui::hud::{
     HudValueKind, HudValueSet, HudValueSnapshot, MAX_HUD_SEGMENTS, VoxelHudPlugin,
     remove_hud_value, set_hud_value,
 };
+#[cfg(feature = "ui")]
 pub use crate::ui::{
     ButtonColors, ButtonOutline, CrosshairConfig, CrosshairPlugin, DebugOverlayPlugin,
     DebugOverlayState, LoadingScreenConfig, LoadingScreenLayout, LoadingScreenPlugin,
     LoadingScreenTheme, PauseMenuButtonOutlines, PauseMenuConfig, PauseMenuPlugin, PauseMenuState,
     PauseMenuTheme, ShadowedText, UiFonts, UiPlugin, UiTextShadow,
 };
+#[cfg(feature = "ui")]
 pub use crate::ui::{
     CrosshairReach, CrosshairShape, CrosshairStyle, CrosshairStyles, CrosshairSystems,
     CrosshairTarget, CrosshairTargetPlugin,
 };
-#[cfg(feature = "items")]
+#[cfg(all(feature = "items", feature = "ui"))]
 pub use crate::ui::{
     HotbarContentPlugin, HotbarPickupPulse, HotbarPlacement, HotbarSlotStyle, HotbarUiConfig,
     HotbarUiPlugin, ItemIconPalette, PickupNotificationAccentBar, PickupNotificationConfig,
     PickupNotificationFilter, PickupNotificationLabel, PickupNotificationLayout,
     PickupNotificationPlugin, PickupNotificationSeen, ShowPickupNotification,
 };
+#[cfg(feature = "ui")]
 pub use crate::ui::{
     HudMode, RegisterVisorSettingExt, VisorHudConfig, VisorHudParam, VisorHudZone,
 };

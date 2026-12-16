@@ -299,10 +299,15 @@ pub enum SettingsSystems {
 /// use bevy::prelude::*;
 /// use voxel_framework::prelude::*;
 ///
+/// # #[cfg(feature = "ui")]
+/// # fn main() {
 /// App::new()
 ///     .add_plugins(PauseMenuPlugin)
 ///     .add_plugins(SettingsPlugin)
 ///     .insert_resource(WorldStorage::new("worlds", "my_world"));
+/// # }
+/// # #[cfg(not(feature = "ui"))]
+/// # fn main() {}
 /// ```
 ///
 /// # At startup

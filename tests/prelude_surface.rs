@@ -98,12 +98,13 @@ fn prelude_does_not_reexport_internal_helpers() {
 #[test]
 #[allow(unused_imports)]
 fn prelude_keeps_the_game_facing_api() {
+    #[cfg(feature = "ui")]
+    use voxel_framework::prelude::set_hud_value;
     use voxel_framework::prelude::{
         CHUNK_SIZE, ChunkManager, INTERACTION_REACH, PendingChunkMeshes, ViewerPosition,
         apply_effect, build_texture_array, get_voxel_at, placed_light_voxel, player_cursor_system,
-        player_input_active, player_look, player_sync_viewer, raycast, set_hud_value, set_stat,
-        set_voxel_at, stop_mining, tick_mining, tick_placement, try_place_voxel,
-        world_to_chunk_coord,
+        player_input_active, player_look, player_sync_viewer, raycast, set_stat, set_voxel_at,
+        stop_mining, tick_mining, tick_placement, try_place_voxel, world_to_chunk_coord,
     };
 }
 
@@ -143,6 +144,7 @@ fn removed_names_stay_reachable() {
         generate_sky_layer, generate_sky_layout, pick_weighted_index, sky_brightness,
         sky_diamond_mesh, sky_twinkle_timing,
     };
+    #[cfg(feature = "ui")]
     use voxel_framework::ui::crosshair_target_system;
     use voxel_framework::world::{
         capsule_overlaps_voxels, is_chunk_occluded, resolve_capsule_collision,

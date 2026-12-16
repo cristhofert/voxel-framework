@@ -5,8 +5,8 @@ registers retained element definitions in `HudRegistry` and publishes
 screen-ready values in `HudValueSet`; the framework does not decide what an id
 means or query gameplay state on your behalf.
 
-The plugin is non-generic, has no Cargo feature, and is not included in
-`UiPlugin`, `VoxelCorePlugin<V>`, or `VoxelPlugin<V>`:
+The plugin is non-generic, needs the `ui` Cargo feature (on by default), and
+is not included in `UiPlugin`, `VoxelCorePlugin<V>`, or `VoxelPlugin<V>`:
 
 ```rust
 use bevy::prelude::*;
@@ -262,7 +262,7 @@ reading assets:
 
 ```sh
 cargo run --example hud
-cargo run --no-default-features --example hud
+cargo run --no-default-features --features ui --example hud
 ```
 
 See [`examples/hud.rs`](../examples/hud.rs) for the complete source.

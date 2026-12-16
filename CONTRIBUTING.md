@@ -171,11 +171,11 @@ The core data structures (`Chunk<V>`, `GeneratorPlugin<V>`, `MeshPlugin<V>`, etc
 
 ### Bevy features used
 
-The library depends on bevy with `default-features = false` and only enables: `bevy_asset`, `bevy_render`, `bevy_pbr`, `bevy_core_pipeline`, `multi_threaded`, `bevy_ui`, `bevy_text`, `bevy_sprite`, `bevy_state`, `bevy_audio`, `vorbis`. Games add `bevy_winit` and platform features themselves.
+The library depends on bevy with `default-features = false` and always enables only `bevy_asset`, `bevy_render`, `bevy_pbr`, `bevy_core_pipeline`, `multi_threaded` and `bevy_state`. The `ui` feature adds `bevy_ui`, `bevy_ui_render`, `bevy_text` and `bevy_sprite`; the `audio` feature adds `bevy_audio` and `vorbis`. Both are on by default. Code that draws UI goes under `src/ui/` (or behind `#[cfg(feature = "ui")]`), code that plays sound under `src/audio/playback.rs`; the request layer of `src/audio/` stays available without `audio`. Games add `bevy_winit` and platform features themselves.
 
 ### Example features
 
-Examples gate on features through `required-features` in `Cargo.toml`: for example `visual_check` requires `items,asteroid`, `basic_world` requires `items,crafting,asteroid` and `survival_terrain` requires `items,crafting,mobs`. `scripts/check-examples.sh` checks each example with exactly those features, as CI does.
+Examples gate on features through `required-features` in `Cargo.toml`: for example `visual_check` requires `items,asteroid,ui`, `basic_world` requires `items,crafting,asteroid,ui` and `survival_terrain` requires `items,crafting,mobs,ui,audio`. `scripts/check-examples.sh` checks each example with exactly those features, as CI does.
 
 ## Verifying visual changes yourself
 
