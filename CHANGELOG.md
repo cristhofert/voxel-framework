@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-16
+
 Breaking only for games that turn the default features off: a game with
 `default-features = false` that uses the built-in UI or `DefaultAudioPlugin`
 adds `ui` and/or `audio` to its features. With default features nothing
