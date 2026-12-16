@@ -129,6 +129,7 @@ An element keeps one definition while its look changes. Add rules with
 `HudElementDefinition::style_when`: each one is a `HudStyleOverride` and a
 `HudStyleCondition` that reads a published value.
 
+<!-- snippet-params: mut registry: ResMut<HudRegistry> -->
 ```rust
 let warning = HudStyleOverride {
     text_color: Some([1.0, 0.25, 0.1, 1.0]),
@@ -175,6 +176,7 @@ UI plugins. `VoxelHudPlugin` initializes it with the engine default font when
 the game has not inserted one. Give one element its own font with
 `HudElementDefinition::font`:
 
+<!-- snippet-params: mut registry: ResMut<HudRegistry>, asset_server: Res<AssetServer> -->
 ```rust
 registry.register(
     HudElementDefinition::new("title", HudPresentation::Text(HudText::new("title_value")))

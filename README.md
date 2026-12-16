@@ -576,6 +576,7 @@ inspection.
 
 Use read helpers when you want to inspect state without changing it:
 
+<!-- snippet-params: values: &StatSet, registry: &StatRegistry -->
 ```rust
 let oxygen_ratio = values.normalized("oxygen", &registry)?;
 
@@ -682,6 +683,7 @@ commands.spawn((MyMob, ActiveEffectSet::new()));
 Read-side helpers keep gameplay and UI code registry-free once an effect is
 active:
 
+<!-- snippet-params: active: &ActiveEffectSet -->
 ```rust
 if active.is_active("low_oxygen") {
     let stacks = active.stacks("low_oxygen");
@@ -903,6 +905,7 @@ min_radius = 15.0
 max_radius = 40.0
 ```
 
+<!-- snippet-features: asteroid -->
 ```rust
 use std::sync::Arc;
 use voxel_framework::generator::asteroid::{AsteroidConfigToml, AsteroidVoxel};
@@ -1034,6 +1037,7 @@ An item can limit how many units one slot holds by overriding
 `ItemType::max_stack` (default `u32::MAX`, which keeps every unit in one
 slot):
 
+<!-- snippet-impl: MyItem -->
 ```rust
 fn max_stack(&self) -> u32 {
     match self {
@@ -1213,6 +1217,7 @@ When the level changes, a `ChunkModified` event is emitted so the mesh system re
 
 `compute_lod`, `compute_lod_with_hysteresis` and `lod_to_step` are public in `voxel_framework::mesh::lod` (not in the prelude) if you need to query LOD directly:
 
+<!-- snippet-params: chunk_pos: Vec3, viewer_pos: Vec3 -->
 ```rust
 use voxel_framework::prelude::*;
 
@@ -1237,6 +1242,7 @@ App::new()
 
 You can also query occlusion directly without the plugin:
 
+<!-- snippet-params: coord: IVec3, manager: Res<ChunkManager>, chunks: Query<&Chunk<DefaultVoxel>> -->
 ```rust
 use voxel_framework::prelude::*;
 use voxel_framework::world::is_chunk_occluded;
@@ -1397,6 +1403,7 @@ action: the voxel the camera ray hits within `MiningConfig::reach` (default
 
 Call `stop_mining` when the button is released to reset progress:
 
+<!-- snippet-params: mut state: ResMut<MiningState> -->
 ```rust
 stop_mining(&mut state);
 ```
@@ -1821,7 +1828,7 @@ App::new()
     .add_systems(Startup, spawn_player)
     .add_systems(Update, player_cursor_system)
     .add_systems(Update,
-        (player_look, player_move, player_resolve_collision::<DefaultVoxel>)
+        (player_look, player_move::<DefaultVoxel>, player_resolve_collision::<DefaultVoxel>)
             .chain()
             .run_if(in_state(MyState::Playing)),
     );
@@ -2195,6 +2202,7 @@ runs.
 One retained HUD element can use another font, which takes precedence over
 `UiFonts::text`:
 
+<!-- snippet-params: mut registry: ResMut<HudRegistry>, asset_server: Res<AssetServer> -->
 ```rust
 registry.register(
     HudElementDefinition::new("title", HudPresentation::Text(HudText::new("title_value")))
@@ -2218,6 +2226,7 @@ the engine takes a face of that family only at exactly that weight. For text
 of your own with a font whose weight is not 400, set the weight of the file,
 or the text may be drawn in another font that is already loaded:
 
+<!-- snippet-params: asset_server: Res<AssetServer> -->
 ```rust
 commands.spawn((
     Text::new("Title"),
@@ -2642,6 +2651,7 @@ All functions use Euclidean division so negative coordinates map to the correct 
 
 The asteroid generator is behind the Cargo feature `asteroid` (off by default) and is not in the prelude: import it from `voxel_framework::generator::asteroid`. `AsteroidGenerator` is generic over the voxel palette. `AsteroidGenerator::new(config)` builds the field of its own `AsteroidVoxel` palette (rock with rare mineral, silicon crystal and iron ore veins) and its output for a given configuration does not change. `AsteroidGenerator::with_materials(config, materials)` takes your own material set for any `V: VoxelType`:
 
+<!-- snippet-features: asteroid -->
 ```rust
 use std::sync::Arc;
 use voxel_framework::generator::asteroid::{
