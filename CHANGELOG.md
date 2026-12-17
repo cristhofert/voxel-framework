@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-17
+
+No API change. Saving changes behavior in two cases, listed below: a new
+inventory file is no longer private, and a save over a read-only or
+hard-linked file, or through a dangling link, now fails instead of
+replacing it.
+
 ### Changed
 
 - Every saved file goes through one atomic writer (audit item I5). The
