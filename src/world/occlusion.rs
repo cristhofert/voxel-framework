@@ -39,7 +39,7 @@
 use bevy::prelude::*;
 
 use crate::chunk::Chunk;
-use crate::generator::GeneratorSystems;
+use crate::chunk_pipeline::GeneratorSystems;
 use crate::voxel::VoxelType;
 use crate::world::{ChunkManager, ChunkModified};
 

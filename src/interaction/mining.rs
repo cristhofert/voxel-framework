@@ -172,27 +172,7 @@ impl Default for ToolStats {
 
 // ─── Messages ────────────────────────────────────────────────────────────────
 
-/// Message fired once when a voxel's break time is fully elapsed.
-///
-/// Emitted by [`tick_mining`] in the same frame the voxel is destroyed.
-/// Systems that react to block destruction (e.g. particle effects, inventory
-/// updates) should read this message.
-#[derive(Message, Debug, Clone)]
-pub struct VoxelBroken {
-    /// Chunk-grid coordinate of the chunk that contained the broken voxel.
-    pub chunk_coord: IVec3,
-    /// Local voxel index `(x, y, z)` within the chunk.  Each component is in
-    /// `[0, CHUNK_SIZE)`.
-    pub local: (usize, usize, usize),
-    /// World-space center of the broken voxel.
-    pub world_pos: Vec3,
-    /// Stable byte id of the voxel that was destroyed.
-    ///
-    /// Captured before the voxel is replaced with [`VoxelType::air`], so
-    /// content and drop systems can map the destroyed block to author-defined
-    /// item drops without guessing from position.
-    pub voxel_byte: u8,
-}
+pub use crate::voxel_events::VoxelBroken;
 
 /// Message sent every frame while a voxel is being mined.
 ///

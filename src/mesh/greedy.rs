@@ -34,13 +34,7 @@ use bevy::mesh::{Indices, Mesh, MeshVertexAttribute, PrimitiveTopology, VertexFo
 use crate::chunk::{CHUNK_SIZE, Chunk, VOXEL_SIZE};
 use crate::voxel::{TerrainMaterialId, VoxelType};
 
-/// Custom mesh vertex attribute carrying the texture array layer index.
-///
-/// Each vertex stores a `u32` that selects which layer of the GPU texture
-/// array the `ChunkMaterial` shader samples when rendering that vertex.
-/// The value comes from [`crate::voxel::VoxelType::texture_layer`].
-pub const ATTRIBUTE_TEXTURE_LAYER: MeshVertexAttribute =
-    MeshVertexAttribute::new("Vertex_TextureLayer", 988540919, VertexFormat::Uint32);
+pub use crate::render::material::ATTRIBUTE_TEXTURE_LAYER;
 
 /// Custom mesh vertex attribute that tells a face uncovered by an edit from a
 /// face of the generated surface.

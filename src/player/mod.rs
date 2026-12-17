@@ -130,9 +130,9 @@ use bevy::input::mouse::MouseMotion;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
-use crate::audio::{SfxEvent, SfxRequest};
 use crate::chunk::{CHUNK_SIZE, Chunk, VOXEL_SIZE, world_to_chunk_coord};
 use crate::pause::{PauseState, gameplay_running as gameplay_active};
+use crate::sfx_request::{SfxEvent, SfxRequest};
 use crate::stats::{StatChanged, StatDefinition, StatId, StatRegistry, StatSet};
 use crate::voxel::VoxelType;
 use crate::world::{ChunkManager, InputAction, ViewerPosition, WorldStorage, get_voxel_at};

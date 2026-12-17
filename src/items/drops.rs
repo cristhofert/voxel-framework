@@ -40,11 +40,11 @@ use std::marker::PhantomData;
 use bevy::prelude::*;
 
 use crate::content::{BlockDropRegistry, BlockRegistry};
-use crate::interaction::VoxelBroken;
 use crate::voxel::VoxelType;
+use crate::voxel_events::VoxelBroken;
 
 use super::inventory::{ItemPickedUp, ItemType, PlayerInventory};
-use crate::audio::{SfxEvent, SfxRequest};
+use crate::sfx_request::{SfxEvent, SfxRequest};
 
 // ─── MagnetConfig ─────────────────────────────────────────────────────────────
 

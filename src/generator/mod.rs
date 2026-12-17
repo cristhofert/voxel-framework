@@ -69,12 +69,7 @@ use bevy::prelude::*;
 use crate::chunk::Chunk;
 use crate::voxel::VoxelType;
 
-/// System set label for the generator pipeline.
-///
-/// `chunk_mesh_system` uses `.after(GeneratorSystems)` to guarantee it reads
-/// `ChunkModified` messages emitted in the same frame by `chunk_task_poll_system`.
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct GeneratorSystems;
+pub use crate::chunk_pipeline::GeneratorSystems;
 
 /// Contract for procedural chunk generation strategies.
 ///

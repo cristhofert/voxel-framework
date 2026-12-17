@@ -157,6 +157,7 @@ The core data structures (`Chunk<V>`, `GeneratorPlugin<V>`, `MeshPlugin<V>`, etc
 | `src/headless.rs` | `HeadlessPlugins`, the stand-in for `DefaultPlugins` in tests |
 | `src/plugin_category.rs` | Plugin category marker traits |
 | `src/atomic_write.rs`, `src/profile.rs` | Internal: one-step file replacement, profiling spans |
+| `src/chunk_pipeline.rs`, `src/sfx_request.rs`, `src/voxel_events.rs`, `src/item_type.rs` | Internal: types shared by two modules that would otherwise name each other (`GeneratorSystems` / `MeshSystems` / `PendingChunkMeshes`, the SFX requests, `VoxelBroken` / `VoxelPlaced`, `ItemType` / `DefaultItem`), re-exported at their public paths so the module graph has no cycle |
 | `src/prelude.rs` | The game-facing API: plugins, main resources, components, messages, traits |
 
 ### Key design decisions

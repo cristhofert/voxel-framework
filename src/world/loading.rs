@@ -56,8 +56,8 @@
 
 use bevy::prelude::*;
 
-use crate::generator::GeneratorSystems;
-use crate::mesh::{MeshSystems, PendingChunkMeshes};
+use crate::chunk_pipeline::GeneratorSystems;
+use crate::chunk_pipeline::{MeshSystems, PendingChunkMeshes};
 
 use super::systems::chunks_in_load_range;
 use super::{ChunkManager, ViewerPosition};

@@ -50,7 +50,7 @@ use bevy::prelude::{App, Plugin, Resource};
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "items")]
-use crate::items::{DefaultItem, ItemType};
+use crate::item_type::{DefaultItem, ItemType};
 use crate::voxel::{DefaultVoxel, VoxelType};
 
 /// Stable identifier for author-defined content.
