@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-17
+
+No change for games: every public path stays.
+
 ### Changed
 
 - The top-level modules have no dependency cycle any more (`CONTRACT.md`
