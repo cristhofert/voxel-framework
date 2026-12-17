@@ -186,6 +186,7 @@ if wants msrv; then
     run cargo +1.89.0 check --locked --lib --all-features
     run cargo +1.89.0 test --locked --lib --no-default-features --features items,crafting items::inventory::tests
     run cargo +1.89.0 test --locked --lib --no-default-features --features items,crafting items::persistence::tests
+    run cargo +1.89.0 test --locked --lib --no-default-features --features items,crafting atomic_write::tests
     run cargo +1.89.0 test --locked --lib --no-default-features --features items,crafting crafting::tests
 fi
 

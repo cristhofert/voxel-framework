@@ -135,9 +135,13 @@ the drops of a broken voxel and the voxel an item places. **Holds.**
   data (palette, items, drops, recipes) is not saved there: it lives in the
   registries. A field is added or removed only with a new
   `schema_version`. **Holds** (#185).
-- Every saved file is written atomically, chunk files carry a versioned
-  header, and errors are logged through `bevy::log` (its `tracing` macros).
-  **Holds.** The inventory keeps its own atomic writer.
+- Every saved file is written atomically, by one writer, chunk files carry a
+  versioned header, and errors are logged through `bevy::log` (its `tracing`
+  macros). The writer follows a symlinked save and rejects a target it
+  cannot replace safely (read-only, not a regular file, a dangling link, a
+  Unix file with several hard links). No world file is private: a new file
+  gets the platform's default permissions, an existing one keeps its own.
+  **Holds** (since the inventory moved to the same writer).
 - Before 1.0, the save format may change in a 0.x minor release; the
   changelog says so. There is no long-term compatibility promise. **Holds.**
 

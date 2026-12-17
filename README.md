@@ -1119,21 +1119,23 @@ Valid holes, duplicate stacks, and slot order are preserved, including
 zero-capacity inventories. No save migration or arbitrary capacity ceiling is
 introduced.
 
-Saving serializes first, writes a private sibling temporary file with
-`write_all`, applies existing `Permissions`, syncs the file, and replaces the
-destination atomically. Any failure before replacement preserves the previous
-bytes and cleans up the temporary file; there is no delete-old-first or direct
-write fallback. New files retain private temporary-file permissions. Existing
-symlinks are followed while preserving the link; dangling symlinks, non-regular
-or read-only targets, and multiply hard-linked files on Unix are rejected.
+Saving serializes first and then writes through the same atomic writer as
+every other file the framework saves: a sibling temporary file next to the
+target, existing `Permissions` applied, synced, and renamed over the
+destination. Any failure before replacement preserves the previous bytes and
+cleans up the temporary file; there is no delete-old-first or direct write
+fallback. A new file gets the default permissions of the platform, like the
+rest of the world's files. Existing symlinks are followed while preserving the
+link; dangling symlinks, non-regular or read-only targets, and multiply
+hard-linked files on Unix are rejected.
 
 These guarantees concern whole-file visibility and pre-replacement failure,
 **not universal power-cut durability**. Existing `Permissions` are preserved,
 but ownership, ACLs, extended attributes, and protection against hostile parent
 namespace races are not guaranteed. Concurrent successful writers leave one
-whole last-writer snapshot, not transaction isolation. These inventory-JSON
-guarantees do not change chunk/world persistence or add automatic game-state
-saving.
+whole last-writer snapshot, not transaction isolation. The same rules apply
+to chunk files, `player_data.json`, `settings.json` and `world.json`; the
+inventory functions do not add automatic game-state saving.
 
 ## Persistence
 

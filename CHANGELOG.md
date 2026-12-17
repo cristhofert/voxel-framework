@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Every saved file goes through one atomic writer (audit item I5). The
+  inventory files of `save_inventory` / `save_player_inventory` no longer
+  have a writer of their own, and the rules the inventory had now apply to
+  chunk files, `player_data.json`, `settings.json`, `world.json` and
+  automation reports too: a symlinked save is updated through the link
+  (before, the link was replaced by a regular file), and a read-only target,
+  a target that is not a regular file, a dangling link or a Unix file with
+  several hard links is rejected with a logged error instead of being
+  replaced.
+- A new inventory file is no longer private (0600 on Unix, owner-only ACL on
+  Windows): it gets the platform's default permissions, like every other
+  file of the world. An existing file keeps its permissions.
+
+### Removed
+
+- The `items` feature no longer depends on `tempfile` or, on Windows,
+  `windows-sys`.
+
 ## [0.16.1] - 2026-12-17
 
 No change for games: every public path stays.

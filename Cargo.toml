@@ -36,7 +36,7 @@ all-features = true
 [features]
 default = ["items", "crafting", "mobs", "audio", "ui"]
 # Items, inventory, drops, hotbar, and item-pickup UI.
-items = ["dep:tempfile", "dep:windows-sys"]
+items = []
 # Crafting recipes and registry. Recipes consume items, so this implies `items`.
 crafting = ["items"]
 # Hostile/passive mob entities (AI, pathing, damage). Independent of `items`.
@@ -76,7 +76,6 @@ bevy = { version = "0.18", default-features = false, features = [
 ] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tempfile = { version = "=3.27.0", optional = true }
 toml = "0.8"
 # Reads the weight class of a font file; the version fontdb (via bevy_text) already uses.
 ttf-parser = { version = "0.25", default-features = false, features = ["std"], optional = true }
@@ -85,12 +84,6 @@ ttf-parser = { version = "0.25", default-features = false, features = ["std"], o
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", optional = true }
 tracing-tracy = { version = "0.11", optional = true }
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", optional = true, features = [
-    "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization",
-    "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_SystemServices",
-] }
 
 [dev-dependencies]
 # Only what the tests and examples use, on top of the library's own list.
@@ -104,7 +97,7 @@ bevy = { version = "0.18", default-features = false, features = [
     "bevy_ui_render", "default_font", "png", "tonemapping_luts", "ktx2", "zstd_rust",
     "bevy_mesh", "bevy_audio", "vorbis",
 ] }
-# Isolated temp dirs for persistence tests, also without the `items` feature.
+# Isolated temp dirs for the persistence and atomic-write tests.
 tempfile = "=3.27.0"
 
 [[example]]

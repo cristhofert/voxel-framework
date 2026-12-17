@@ -11,7 +11,7 @@ creates or pushes a tag, or creates a GitHub Release.
    candidate and retain it as verification evidence. Install Rust **1.89.0**
    as well as stable before running the gate; the preflight does not substitute
    stable for the minimum toolchain. Dependency resolution on that exact minimum
-   must be checked, including the optional `tempfile =3.27.0` used by `items`.
+   must be checked.
 2. Add a dated `## [X.Y.Z] - YYYY-MM-DD` heading and release notes to
    `CHANGELOG.md`.
 3. From a clean working tree, run the complete local gate:

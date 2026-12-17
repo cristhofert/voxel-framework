@@ -59,7 +59,7 @@ if rustup toolchain list 2>/dev/null | grep -q '^1\.89\.0'; then
     step cargo +1.89.0 check --lib
     step cargo +1.89.0 check --lib --no-default-features
     step cargo +1.89.0 check --lib --all-features
-    for filter in items::inventory::tests items::persistence::tests crafting::tests; do
+    for filter in items::inventory::tests items::persistence::tests atomic_write::tests crafting::tests; do
         step cargo +1.89.0 test --lib --no-default-features --features items,crafting "$filter"
     done
 else
