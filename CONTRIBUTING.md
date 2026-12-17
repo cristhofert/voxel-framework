@@ -73,7 +73,7 @@ with the reason next to it. Locally: `cargo install cargo-audit`, then
 
 `voxel-framework` is a reusable **Bevy 0.18** library crate. Games depend on it and compose its plugins. It is **not** a game — there is no `main.rs`.
 
-The 0.15 line has **Rust MSRV 1.89**: Bevy 0.18.1 and `bevy_ecs` declare
+The 0.16 line has **Rust MSRV 1.89**: Bevy 0.18.1 and `bevy_ecs` declare
 1.89.0. Verify with `cargo +1.89.0 check --locked --lib` and
 `cargo +1.89.0 check --locked --lib --no-default-features`, not latest stable.
 The dedicated Linux CI lane resolves its own lockfile because `Cargo.lock` is
@@ -103,7 +103,7 @@ compatibility and quick starts:
   primitives `MiningPlugin` and `PlacementPlugin`.
 - `VoxelPlugin` composes `VoxelCorePlugin` plus selected defaults:
   `FragmentPlugin`, `SkyboxPlugin`, `SfxPlugin`, `HotbarPlugin` when `items` is
-  enabled, and `UiPlugin`.
+  enabled, and `UiPlugin` when `ui` is enabled.
 
 New domain behavior should not start in Convenience. Put it in Engine, World
 Data, Gameplay, or Default Implementation first; use Convenience only to

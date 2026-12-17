@@ -25,7 +25,7 @@
 
 ## Release Status & Stability
 
-`voxel-framework` 0.15 is the current package line for this Bevy-first voxel game
+`voxel-framework` 0.16 is the current package line for this Bevy-first voxel game
 framework. It is intended to be usable by real consumer crates, examples, and
 experiments, but it is not a 1.0 stability promise yet. Package metadata and
 guidance may be prepared before the corresponding crate and tag are published.
@@ -38,7 +38,7 @@ Compatibility target:
 
 | Area | Current status |
 |---|---|
-| Crate version | `0.15.x` |
+| Crate version | `0.16.x` |
 | Bevy version | `0.18` |
 | Rust version | MSRV `1.89` |
 | Stability | Public API can still change across `0.x` minor releases |
@@ -205,14 +205,14 @@ chosen repository revision. Do not assume candidate metadata implies a tag.
 
 ```toml
 [dependencies]
-# Option A — released 0.15 line (recommended for consumers):
-voxel-framework = "0.15"
+# Option A — released 0.16 line (recommended for consumers):
+voxel-framework = "0.16"
 
 # Option B — local clone side-by-side (development):
 voxel-framework = { path = "../voxel-framework" }
 
 # Option C — from the matching release tag:
-voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", tag = "v0.15.0" }
+voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", tag = "v0.16.0" }
 
 # Option D — follow the dev branch (bleeding-edge):
 voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", branch = "dev" }
@@ -2302,7 +2302,7 @@ fn the_game_runs_headless() {
 }
 ```
 
-The group adds Bevy's task pools (terrain generation runs on the async compute pool, as on the desktop), time, frame count, assets, states, and keyboard and mouse input with the `MouseMotion` and `MouseWheel` messages, plus empty storage for `Mesh`, `Image`, `StandardMaterial`, `Font` and `AudioSource`. Nothing is drawn, played or decoded. Drive input as the window would: write `KeyboardInput` / `MouseButtonInput` messages, which `InputPlugin` turns into `ButtonInput` in `PreUpdate`, or press and release `ButtonInput` directly between updates.
+The group adds Bevy's task pools (terrain generation runs on the async compute pool, as on the desktop), time, frame count, assets, states, and keyboard and mouse input with the `MouseMotion` and `MouseWheel` messages, plus empty storage for `Mesh`, `Image` and `StandardMaterial`, `Font` with the `ui` feature and `AudioSource` with `audio`. Nothing is drawn, played or decoded. Drive input as the window would: write `KeyboardInput` / `MouseButtonInput` messages, which `InputPlugin` turns into `ButtonInput` in `PreUpdate`, or press and release `ButtonInput` directly between updates.
 
 `HeadlessPlugins::without_generation()` adds `GenerationOffPlugin`, which keeps `GeneratorSystems` from running: requested chunks are neither generated nor restored from disk, and chunks the test spawns and registers in `ChunkManager` stay as they are. The generator plugins stay in the app, so the composition is the same.
 

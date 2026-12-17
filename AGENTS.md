@@ -13,7 +13,7 @@ non-obvious runtime contracts. For the deep API, read the rustdoc
 
 ## Stability & scope
 
-`voxel-framework` 0.15 is the current package line intended for real Bevy
+`voxel-framework` 0.16 is the current package line intended for real Bevy
 consumer crates, examples, and experiments. It targets Bevy 0.18 and Rust MSRV
 1.89 (Bevy 0.18.1 requires 1.89.0). Treat it as useful but pre-1.0: public APIs
 and the local persistence format may still change across 0.x minor releases.
@@ -170,8 +170,8 @@ default).
 `HeadlessPlugins` stands in for `DefaultPlugins` so a game's real
 composition builds and updates in `cargo test` with no window, GPU or audio
 device: task pools (generation runs), time, assets, states, keyboard and
-mouse input, and empty `Mesh` / `Image` / `StandardMaterial` / `Font` /
-`AudioSource` storage. `HeadlessPlugins::without_generation()` stops
+mouse input, and empty `Mesh` / `Image` / `StandardMaterial` storage, plus
+`Font` with the `ui` feature and `AudioSource` with `audio`. `HeadlessPlugins::without_generation()` stops
 `GeneratorSystems` for tests that insert their own chunks. It does not move
 saved data: insert `WorldStorage::new(temp_dir.path(), "test")`, or
 `WorldStorage::disabled()` to write nothing. See the README "Headless Tests" section.
