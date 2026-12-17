@@ -8,7 +8,7 @@ built-in look, the fonts and crosshair it draws, the settings a game can
 save and extend, and the automation names of its elements. The pause state itself (`PauseState`) is specified in
 `architecture`; this file covers the pause menu screens built on it.
 
-Source of truth: this file. Last updated by archive of `gameplay-input-paused`, `one-ui-color-space`, `world-storage`, `plugin-dependency-direction`, `gameplay-input-ownership` on 2026-12-14.
+Source of truth: this file. Last updated by archive of `audio-ui-features` on 2026-12-17.
 
 ## Requirements
 
@@ -843,3 +843,27 @@ In every `Update` in which `GameplayInputSystems` does not run the mining system
 - GIVEN the progress was discarded that way
 - WHEN the condition becomes true again and the button is still held at the same voxel
 - THEN the progress MUST start again from zero
+
+### Requirement: Built-in UI behind the `ui` feature
+The crate MUST have a Cargo feature `ui`, enabled by default, that is the
+only way the crate enables Bevy's `bevy_ui`, `bevy_ui_render`, `bevy_text`
+and `bevy_sprite` features and its `ttf-parser` dependency. The module `ui`
+and `CraftingUiPlugin` MUST exist only with it. The `automation` feature
+MUST imply `ui`. `AutomationId`, `PausePlugin`, `PauseState`,
+`SettingsPlugin`, the game-registered settings, `HotbarPlugin` and
+`HotbarState` MUST exist without it.
+
+`VoxelPlugin` MUST add `UiPlugin` only with `ui`; without it, `VoxelPlugin`
+MUST still build an app with every other plugin it adds.
+
+#### Scenario: Bundle without the UI
+- GIVEN the crate built without the `ui` feature
+- WHEN an app with `HeadlessPlugins` adds `VoxelPlugin::<DefaultVoxel>`
+  and `PausePlugin` and runs one update
+- THEN the update MUST succeed and `SfxConfig` MUST exist, and with the
+  `items` feature `HotbarState` MUST exist
+
+#### Scenario: No UI stack in the dependency graph
+- GIVEN the crate built with `--no-default-features`
+- WHEN its normal dependency graph is listed
+- THEN it MUST NOT contain `bevy_ui`, `bevy_text`, `taffy` or `cosmic-text`

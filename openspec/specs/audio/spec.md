@@ -4,7 +4,7 @@
 
 Define the sound effect requests of the framework (`src/audio/`). This spec covers pitched requests and the global low-pass filter; the rest of the audio module has no accepted requirements yet.
 
-Source of truth: this file. Last updated by archive of `emit-defined-sounds` on 2026-12-14.
+Source of truth: this file. Last updated by archive of `audio-ui-features` on 2026-12-17.
 
 ## Requirements
 
@@ -183,3 +183,21 @@ With the `items` feature, `SfxPlugin` MUST write one `SfxRequest` with `SfxEvent
 - GIVEN a full primary container
 - WHEN the collector touches a drop
 - THEN no `ItemPickup` request MUST be written
+
+### Requirement: Audio playback behind the `audio` feature
+The crate MUST have a Cargo feature `audio`, enabled by default, that is
+the only way the crate enables Bevy's `bevy_audio` and `vorbis` features.
+`DefaultAudioPlugin` MUST exist only with it. `SfxPlugin`, `SfxEvent`,
+`SfxRequest`, `PitchedSfxRequest`, `SfxConfig` and `SfxFilter` MUST exist
+with every feature combination, at the same paths, and
+`SfxPlugin` MUST behave the same with and without `audio`.
+
+#### Scenario: Requests without playback
+- GIVEN the crate built without the `audio` feature
+- WHEN an app adds `SfxPlugin` and a `VoxelPlaced` message is written
+- THEN one `SfxRequest` with `SfxEvent::BlockPlace` MUST be written
+
+#### Scenario: No audio backend in the dependency graph
+- GIVEN the crate built with `--no-default-features`
+- WHEN its normal dependency graph is listed
+- THEN it MUST NOT contain `bevy_audio`, `rodio`, `cpal` or `alsa-sys`
