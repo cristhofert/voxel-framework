@@ -295,6 +295,8 @@ jobs:
     timeout-minutes: 60
     # No graphical examples, mobs, or full Windows gameplay test matrix.
     # Platform-specific permission/link cases are gated by the tests themselves.
+    # Covers the one atomic writer every saved file uses, not only the
+    # inventory; the job keeps its name, which docs/releasing.md cites.
     env:
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
@@ -326,8 +328,8 @@ jobs:
       - name: Resolve CI lockfile
         run: cargo generate-lockfile
 
-      - name: Test inventory persistence only
-        run: cargo test --locked --lib --no-default-features --features items items::persistence::tests
+      - name: Test the atomic writer and inventory persistence
+        run: cargo test --locked --lib --no-default-features --features items -- items::persistence::tests atomic_write::tests
 
   docs-and-package:
     name: Docs and package audit
