@@ -24,6 +24,7 @@ use crate::world::{ChunkManager, ChunkModified, ChunkUnloadRequest, ViewerPositi
 use super::lod::{compute_lod, compute_lod_with_hysteresis, lod_to_step};
 use super::neighbor::generate_chunk_material_meshes_with;
 use super::{ChunkNeighbors, MeshConfig};
+pub use crate::chunk_pipeline::PendingChunkMeshes;
 
 // ─── EmptyMesh ────────────────────────────────────────────────────────────────
 
@@ -112,92 +113,6 @@ impl ChunkMeshBudget {
 impl Default for ChunkMeshBudget {
     fn default() -> Self {
         Self::new(Self::DEFAULT_MAX_CHUNKS_PER_FRAME)
-    }
-}
-
-// ─── PendingChunkMeshes ───────────────────────────────────────────────────────
-
-/// Chunks waiting for [`chunk_mesh_system`] to (re)build their mesh.
-///
-/// Every [`ChunkModified`] coord enters this queue once (duplicates are
-/// merged) and leaves it when the mesh system reaches it under
-/// [`ChunkMeshBudget`]. Neighbour remeshes staged by the mesh system are
-/// queued here as soon as they are flushed, so the queue is empty only when
-/// meshing has caught up, which is what [`loading_progress_system`](crate::world::loading::loading_progress_system)
-/// waits for before it reports the world ready.
-#[derive(Resource, Debug, Default)]
-pub struct PendingChunkMeshes {
-    order: Vec<ChunkCoord>,
-    queued: bevy::platform::collections::HashSet<ChunkCoord>,
-    /// Set while the mesh system cannot build anything (no chunk material).
-    stalled: bool,
-}
-
-impl PendingChunkMeshes {
-    /// Number of chunks waiting for a mesh.
-    pub fn len(&self) -> usize {
-        self.order.len()
-    }
-
-    /// `true` when no chunk is waiting for a mesh.
-    pub fn is_empty(&self) -> bool {
-        self.order.is_empty()
-    }
-
-    /// `true` while meshing cannot proceed because no chunk material exists
-    /// (for example a headless app with [`MeshPlugin`](crate::mesh::MeshPlugin)
-    /// but no render setup). Requests are kept, but nothing will consume them,
-    /// so callers waiting for the queue to drain should not wait.
-    pub fn is_stalled(&self) -> bool {
-        self.stalled
-    }
-
-    /// `true` if `coord` is waiting for a mesh.
-    pub fn contains(&self, coord: ChunkCoord) -> bool {
-        self.queued.contains(&coord)
-    }
-
-    /// Queues `coord` unless it is already waiting.
-    pub(crate) fn push(&mut self, coord: ChunkCoord) {
-        if self.queued.insert(coord) {
-            self.order.push(coord);
-        }
-    }
-
-    /// Orders the backlog nearest to `viewer` first.
-    ///
-    /// Skipped while everything fits in one frame (`len() <= max`): then the
-    /// chunks are processed in the order they were requested.
-    fn prioritize(&mut self, max: usize, viewer: Vec3) {
-        if self.order.len() <= max {
-            return;
-        }
-        let chunk_size = CHUNK_SIZE as f32;
-        let distance = |coord: &ChunkCoord| {
-            let center = coord.as_vec3() * chunk_size + Vec3::splat(chunk_size * 0.5);
-            center.distance_squared(viewer)
-        };
-        self.order
-            .sort_unstable_by(|a, b| distance(a).total_cmp(&distance(b)));
-    }
-
-    /// Keeps only the queued chunks for which `keep` returns `true`.
-    fn retain(&mut self, mut keep: impl FnMut(ChunkCoord) -> bool) {
-        let queued = &mut self.queued;
-        self.order.retain(|&coord| {
-            let kept = keep(coord);
-            if !kept {
-                queued.remove(&coord);
-            }
-            kept
-        });
-    }
-
-    /// Drops the first `count` chunks of the backlog: the ones just processed.
-    fn finish(&mut self, count: usize) {
-        for coord in self.order.drain(..count) {
-            self.queued.remove(&coord);
-        }
     }
 }
 

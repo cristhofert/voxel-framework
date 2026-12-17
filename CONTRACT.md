@@ -158,13 +158,13 @@ the drops of a broken voxel and the voxel an item places. **Holds.**
   Implementation or Convenience. **Holds** (`src/plugin_category.rs`).
 - Dependencies point one way: Convenience → Default Implementation →
   Gameplay → World Data → Engine. No cycles, no hidden dependency on a
-  plugin the game did not add. **Pending (#234)**: #180 removed the cycles
-  through `ui` (pause state in the Engine module `pause`,
-  `SaveSettingsRequest` in `settings`), the mob spawner's dependency on the
-  day cycle (`WorldClock`), and moved mining and placement out of `world`
-  into `interaction`. Other cycles between top-level modules remain (for
-  example `world` ↔ `generator`, `mesh` ↔ `render`, `items` ↔ `audio`); they
-  are the baseline of `tests/module_cycles.rs`, which fails on any new one.
+  plugin the game did not add. **Holds** since #234: the top-level modules
+  of `src/` have no dependency cycle, and `tests/module_cycles.rs` fails on
+  any. #180 removed the cycles through `ui` and the mob spawner's dependency
+  on the day cycle; #234 moved the types that closed the others to small
+  internal modules below them (the generation and meshing labels, the sound
+  requests, the voxel broken / placed messages, the item type), each still
+  public at its old path.
 - Generic plugins name no concrete voxel or item type. **Holds** since #180
   (`UiPlugin` no longer adds `PickupNotificationPlugin::<DefaultItem>`);
   `VoxelCorePlugin` and `VoxelPlugin` only default their type parameter to

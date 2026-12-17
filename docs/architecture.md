@@ -397,5 +397,5 @@ is not a documented public contract yet.
 | `src/items/` | Inventory, hotbar, drops, pickup, item persistence |
 | `src/ui/` | Default UI: crosshair, loading screen, hotbar, notifications, pause and settings menus, retained HUD |
 | `src/plugin_category.rs` | Category marker traits and which plugin belongs to which |
-| `tests/module_cycles.rs` | Fails when a new dependency cycle appears between top-level modules |
+| `tests/module_cycles.rs` | Fails when any dependency cycle appears between top-level modules (the graph has none) |
 | `openspec/specs/<capability>/spec.md` | Formal spec of a capability, for example `player`, `items`, `ui` |

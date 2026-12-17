@@ -97,26 +97,7 @@ impl PlacementState {
 
 // ─── Messages ────────────────────────────────────────────────────────────────
 
-/// Message fired once when a voxel is successfully placed.
-///
-/// Emitted by [`try_place_voxel`] on the same frame the voxel is written.
-/// Systems that react to new blocks (e.g. sound effects, achievement tracking)
-/// should read this message.
-#[derive(Message, Debug, Clone)]
-pub struct VoxelPlaced {
-    /// Chunk-grid coordinate of the chunk that received the new voxel.
-    pub chunk_coord: IVec3,
-    /// Local voxel index `(x, y, z)` within the chunk.  Each component is in
-    /// `[0, CHUNK_SIZE)`.
-    pub local: (usize, usize, usize),
-    /// World-space center of the newly placed voxel.
-    pub world_pos: Vec3,
-    /// Integer face normal of the surface the block was placed against.
-    ///
-    /// Each component is `−1`, `0`, or `1`.  Use [`crate::chunk::face_to_state`]
-    /// to convert this to a compact 3-bit state value.
-    pub face_normal: IVec3,
-}
+pub use crate::voxel_events::VoxelPlaced;
 
 // ─── Free functions ───────────────────────────────────────────────────────────
 

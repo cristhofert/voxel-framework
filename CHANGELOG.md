@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The top-level modules have no dependency cycle any more (`CONTRACT.md`
+  §10, issue #234). `GeneratorSystems`, `MeshSystems`,
+  `PendingChunkMeshes`, `SfxEvent`, `SfxRequest`, `PitchedSfxRequest`,
+  `VoxelBroken`, `VoxelPlaced`, `ItemType` and `DefaultItem` are defined
+  in internal modules and re-exported at every path they had, so games
+  compile unchanged. `ATTRIBUTE_TEXTURE_LAYER` is defined next to the
+  chunk material and is also public as
+  `render::material::ATTRIBUTE_TEXTURE_LAYER`.
+
 ## [0.16.0] - 2026-12-16
 
 Breaking only for games that turn the default features off: a game with

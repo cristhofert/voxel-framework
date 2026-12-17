@@ -87,17 +87,10 @@ pub use systems::{
 use bevy::prelude::*;
 
 use crate::chunk::CHUNK_SIZE;
-use crate::generator::GeneratorSystems;
+use crate::chunk_pipeline::GeneratorSystems;
 use crate::voxel::VoxelType;
 
-/// System set containing the chunk meshing systems that
-/// [`MeshPlugin`] adds: [`chunk_mesh_system`] and
-/// [`flush_neighbor_remesh_system`].
-///
-/// Order your own systems `.after(MeshSystems)` to observe the state left by
-/// this frame's meshing, such as [`PendingChunkMeshes`].
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct MeshSystems;
+pub use crate::chunk_pipeline::MeshSystems;
 
 // ─── MeshPlugin ───────────────────────────────────────────────────────────────
 

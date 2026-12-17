@@ -13,7 +13,7 @@
 
 use bevy::asset::RenderAssetUsages;
 use bevy::math::bounding::Aabb3d;
-use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::mesh::{MeshVertexAttribute, MeshVertexBufferLayoutRef, VertexFormat};
 use bevy::pbr::{Material, MaterialPipeline, MaterialPipelineKey, MeshPipelineKey};
 use bevy::prelude::*;
 use bevy::render::alpha::AlphaMode;
@@ -22,7 +22,13 @@ use bevy::render::render_resource::{
 };
 use bevy::shader::ShaderRef;
 
-use crate::mesh::ATTRIBUTE_TEXTURE_LAYER;
+/// Custom mesh vertex attribute carrying the texture array layer index.
+///
+/// Each vertex stores a `u32` that selects which layer of the GPU texture
+/// array the [`ChunkMaterial`] shader samples when rendering that vertex.
+/// The value comes from [`crate::voxel::VoxelType::texture_layer`].
+pub const ATTRIBUTE_TEXTURE_LAYER: MeshVertexAttribute =
+    MeshVertexAttribute::new("Vertex_TextureLayer", 988540919, VertexFormat::Uint32);
 
 // ─── ChunkMaterial (texture array path) ───────────────────────────────────────
 

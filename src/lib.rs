@@ -150,6 +150,7 @@ pub(crate) mod atomic_write;
 pub mod audio;
 pub mod automation;
 pub mod chunk;
+mod chunk_pipeline;
 pub mod content;
 #[cfg(feature = "crafting")]
 pub mod crafting;
@@ -158,6 +159,8 @@ pub mod fragments;
 pub mod generator;
 pub mod headless;
 pub mod interaction;
+#[cfg(feature = "items")]
+mod item_type;
 #[cfg(feature = "items")]
 pub mod items;
 pub mod lighting;
@@ -173,11 +176,13 @@ pub mod prelude;
 pub mod profile;
 pub mod render;
 pub mod settings;
+mod sfx_request;
 pub mod skybox;
 pub mod stats;
 #[cfg(feature = "ui")]
 pub mod ui;
 pub mod voxel;
+mod voxel_events;
 pub mod world;
 
 #[cfg(test)]

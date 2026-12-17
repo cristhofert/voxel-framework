@@ -3,9 +3,8 @@
 //!
 //! The graph is read from the sources: an edge `a -> b` exists when code of
 //! module `a` (outside comments and `#[cfg(test)]` modules) names
-//! `crate::b`. Edges that lie on a cycle and are listed in
-//! [`KNOWN_CYCLE_EDGES`] are tolerated: they are the cycles the crate had when
-//! this test was written (issue #180). Any other edge on a cycle fails.
+//! `crate::b`. The graph has no cycle (issues #180 and #234): any edge on a
+//! cycle fails, unless it is listed in [`KNOWN_CYCLE_EDGES`], which is empty.
 //!
 //! When the test fails, remove the new dependency (move the shared type to the
 //! lower module) rather than adding the edge to the baseline.
@@ -14,32 +13,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-/// Edges that were already on a cycle. Shrink this list when a cycle goes
-/// away; do not grow it.
-const KNOWN_CYCLE_EDGES: &[(&str, &str)] = &[
-    ("audio", "interaction"),
-    // `SfxPlugin` reads `items::HotbarSelectionChanged` and `DropsPlugin`
-    // writes `audio::SfxRequest` (both before this test was merged).
-    ("audio", "items"),
-    ("content", "items"),
-    ("generator", "world"),
-    ("interaction", "content"),
-    ("interaction", "items"),
-    ("interaction", "player"),
-    ("items", "audio"),
-    ("items", "content"),
-    ("items", "interaction"),
-    ("items", "player"),
-    ("mesh", "generator"),
-    ("mesh", "render"),
-    ("mesh", "world"),
-    ("player", "audio"),
-    ("player", "stats"),
-    ("render", "mesh"),
-    ("stats", "content"),
-    ("world", "generator"),
-    ("world", "mesh"),
-];
+/// Edges that were already on a cycle. Empty since issue #234 removed the
+/// last ones: every cycle fails. Do not add to it; move the shared type to a
+/// lower module instead.
+const KNOWN_CYCLE_EDGES: &[(&str, &str)] = &[];
 
 /// Edges issue #180 removed. They must never come back.
 const FORBIDDEN_EDGES: &[(&str, &str)] = &[

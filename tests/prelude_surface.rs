@@ -151,3 +151,55 @@ fn removed_names_stay_reachable() {
         resolve_sphere_collision, sphere_overlaps_voxels,
     };
 }
+
+/// Types moved to private modules to remove the module cycles (issue #234)
+/// stay reachable at every public path they had, as the same type.
+#[test]
+fn types_moved_to_break_cycles_keep_their_paths() {
+    use std::any::TypeId;
+
+    let _: voxel_framework::generator::GeneratorSystems =
+        voxel_framework::generator::GeneratorSystems;
+    assert_eq!(
+        TypeId::of::<voxel_framework::mesh::MeshSystems>(),
+        TypeId::of::<voxel_framework::prelude::MeshSystems>()
+    );
+    assert_eq!(
+        TypeId::of::<voxel_framework::mesh::PendingChunkMeshes>(),
+        TypeId::of::<voxel_framework::mesh::systems::PendingChunkMeshes>()
+    );
+    assert_eq!(
+        voxel_framework::mesh::ATTRIBUTE_TEXTURE_LAYER.id,
+        voxel_framework::render::material::ATTRIBUTE_TEXTURE_LAYER.id
+    );
+    assert_eq!(
+        TypeId::of::<voxel_framework::audio::SfxEvent>(),
+        TypeId::of::<voxel_framework::prelude::SfxEvent>()
+    );
+    assert_eq!(
+        TypeId::of::<voxel_framework::audio::SfxRequest>(),
+        TypeId::of::<voxel_framework::prelude::SfxRequest>()
+    );
+    assert_eq!(
+        TypeId::of::<voxel_framework::audio::PitchedSfxRequest>(),
+        TypeId::of::<voxel_framework::prelude::PitchedSfxRequest>()
+    );
+    assert_eq!(
+        TypeId::of::<voxel_framework::interaction::VoxelBroken>(),
+        TypeId::of::<voxel_framework::interaction::mining::VoxelBroken>()
+    );
+    assert_eq!(
+        TypeId::of::<voxel_framework::interaction::VoxelPlaced>(),
+        TypeId::of::<voxel_framework::interaction::placement::VoxelPlaced>()
+    );
+    #[cfg(feature = "items")]
+    {
+        use voxel_framework::items::inventory::ItemType as InventoryItemType;
+        fn is_item_type<I: voxel_framework::items::ItemType + InventoryItemType>() {}
+        is_item_type::<voxel_framework::items::DefaultItem>();
+        assert_eq!(
+            TypeId::of::<voxel_framework::items::DefaultItem>(),
+            TypeId::of::<voxel_framework::items::inventory::DefaultItem>()
+        );
+    }
+}
