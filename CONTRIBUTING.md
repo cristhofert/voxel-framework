@@ -89,6 +89,12 @@ worktree; see "Worktrees") with a 4500M cap through `systemd-run`.
 `sweep.sh` needs `cargo install --locked cargo-sweep`.
 Dynamic linking is only for the local cycle: run `verify.sh` before pushing.
 
+Agents, skills and the sessions of a batch run cargo only through these
+scripts, never bare `cargo`: `t.sh` takes any cargo command (for example
+`scripts/dev/t.sh doc --no-deps --all-features` or
+`scripts/dev/t.sh +1.89.0 check --locked --lib`), so every run gets the
+shared target and the memory cap.
+
 ## Architecture
 
 `voxel-framework` is a reusable **Bevy 0.18** library crate. Games depend on it and compose its plugins. It is **not** a game — there is no `main.rs`.
@@ -244,10 +250,13 @@ only the place they are created from.
    `.claude/worktrees/issue-105` on `claude/issue-105-settings-values`.
 2. **The main checkout stays on `dev` and clean.** Do not edit, commit or
    switch branches there. Update it with `git pull --ff-only`.
-3. **Do not remove a worktree or delete its branch on your own**, local or
-   remote, not even after its pull request is merged. The owner of the
-   repository asks for the cleanup. When asked, list the worktrees with the
-   state of their pull requests first.
+3. **A merged pull request takes its worktree and branch with it.** When the
+   owner of the repository merges an issue's pull request, delete that
+   issue's worktree and its branch, local and remote (`git worktree remove`,
+   `git branch -d`, `git push origin --delete <branch>`; `herdr worktree
+   remove` for one created through Herdr). First check that the branch has
+   no commit outside `origin/dev`; if it has, keep both and tell the owner.
+   Any other worktree or branch is removed only when the owner asks.
 4. **Use the waiting time.** While one pull request waits for CI or for the
    release preflight (about 20 minutes each), start the next piece of work in
    another worktree. Two things do not run in parallel: `cargo` (one run at a
@@ -262,6 +271,11 @@ only the place they are created from.
    release preflight validated: [`docs/releasing.md`](docs/releasing.md)
    asks for a clean checkout of that commit, and the main checkout may have
    moved on.
+7. **A batch starts with a sweep.** Whoever launches several sessions at
+   once (one per issue worktree) runs `scripts/dev/sweep.sh` first, before
+   starting any agent, so the shared `target/` is trimmed while no cargo
+   runs. If it refuses because cargo is running, find out whose run it is
+   before launching anything.
 
 Worktrees may share one build directory (`CARGO_TARGET_DIR`) to avoid
 compiling Bevy once per worktree. Two worktrees at the same crate version
