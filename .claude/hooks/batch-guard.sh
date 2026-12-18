@@ -25,6 +25,13 @@ has "\bworktree\s+remove\b" && block "removing a worktree"
 has "${git_part}\bbranch\s+[^;&|]*(-d|-D|--delete)\b" && block "deleting a branch"
 has "(^|[;&|(]\s*)(\S+=\S+\s+)*cargo(\s|$)" && block "bare cargo (use scripts/dev/t.sh, verify.sh)"
 
+# Scripts a batch session may run, and Claude Code's own directory, are
+# never written from Bash either: editing them would let a session run
+# anything through an allowed command. Reading and running them is fine.
+protected='(\.claude/|scripts/dev/|scripts/ci-local\.sh|scripts/check-[A-Za-z0-9_.-]*\.sh)'
+has "(>|\btee\b|\bcp\b|\bmv\b|\brm\b|\bln\b|\binstall\b|\btruncate\b|\bsed\s+-i|\bgit\s+(mv|rm|checkout|restore|apply)\b)[^;&|]*${protected}" \
+  && block "writing a protected file (.claude/, scripts/dev/, scripts/ci-local.sh, scripts/check-*.sh)"
+
 # A rebase is allowed only before the branch's first push.
 if has "${git_part}\brebase\b" && ! has "\brebase\s+--abort\b"; then
   branch=$(git -C "${cwd:-.}" branch --show-current 2>/dev/null)

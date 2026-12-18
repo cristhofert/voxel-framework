@@ -24,6 +24,7 @@
       "Bash(git add:*)",
       "Bash(git mv:*)",
       "Bash(git rm:*)",
+      "Bash(git update-index --chmod=+x:*)",
       "Bash(git commit:*)",
       "Bash(git fetch:*)",
       "Bash(git rebase origin/dev)",
@@ -50,7 +51,8 @@
       "Bash(sed -n:*)",
       "Bash(sort:*)",
       "Bash(diff:*)",
-      "Bash(mkdir:*)"
+      "Bash(mkdir:*)",
+      "Bash(chmod +x scripts/*)"
     ],
     "deny": [
       "Bash(git push --force:*)",
@@ -69,7 +71,23 @@
       "Bash(herdr worktree remove:*)",
       "Bash(git branch -d:*)",
       "Bash(git branch -D:*)",
-      "Bash(cargo:*)"
+      "Bash(cargo:*)",
+      "Edit(.claude/**)",
+      "Edit(**/.claude/**)",
+      "Edit(scripts/dev/**)",
+      "Edit(**/scripts/dev/**)",
+      "Edit(scripts/ci-local.sh)",
+      "Edit(**/scripts/ci-local.sh)",
+      "Edit(scripts/check-*.sh)",
+      "Edit(**/scripts/check-*.sh)",
+      "Write(.claude/**)",
+      "Write(**/.claude/**)",
+      "Write(scripts/dev/**)",
+      "Write(**/scripts/dev/**)",
+      "Write(scripts/ci-local.sh)",
+      "Write(**/scripts/ci-local.sh)",
+      "Write(scripts/check-*.sh)",
+      "Write(**/scripts/check-*.sh)"
     ]
   },
   "hooks": {

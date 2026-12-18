@@ -323,6 +323,20 @@ merges, checking out `dev` or `main`, removing worktrees or branches, bare
 GitHub. A command the session needs and the file refuses is a Stop; the
 owner decides whether to allow it.
 
+**Protected files** are the ones a batch session may run or that configure
+it: `.claude/`, `scripts/dev/`, `scripts/ci-local.sh` and
+`scripts/check-*.sh`. A batch session never writes them: the settings deny
+`Edit` and `Write` there, and the hook blocks writing them from the shell
+(redirections, `cp`, `mv`, `git mv`, `git rm`, `sed -i`, and so on).
+Otherwise a session could change a script and then run anything through
+it. A plan whose Files list names a protected file does not go whole to a
+batch: the `batch` skill warns before launching, the session does the rest
+and leaves those files pending in its pull request, and the main session
+adds them on the same branch.
+This does not cover code the session writes and `t.sh` then builds and
+runs (tests, build scripts, examples): it could still run commands. The
+review of the pull request is the safeguard there.
+
 ## Spec-Driven Development (SDD)
 
 This repo uses **SDD** for substantial changes. The artifacts are files in `openspec/`, written by hand: no command generates them. See [`docs/sdd/workflow.md`](docs/sdd/workflow.md) for the full workflow and [`docs/sdd/conventions.md`](docs/sdd/conventions.md) for what counts as substantial.
