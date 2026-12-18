@@ -22,6 +22,7 @@ exclude = [
     "worlds/**",
     "CLAUDE.md",
     "CONTRIBUTING.md",
+    "changelog.d/**",
     "docs/sdd/**",
     "docs/verification/**",
     "docs/releasing.md",

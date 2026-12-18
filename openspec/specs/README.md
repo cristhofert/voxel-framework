@@ -31,7 +31,7 @@ Don't edit files here outside the archive step. The flow is:
 
 1. A change creates **delta specs** in `openspec/changes/<change>/specs/<capability>/spec.md`.
 2. After the change is released, whoever archives it appends the requirements of each delta to `openspec/specs/<capability>/spec.md` and updates the `Last updated by archive of ...` line of that file.
-3. `README.md` and `CHANGELOG.md` are updated in the pull request of the change itself, not at archive time.
+3. `README.md` and the changelog fragment (`changelog.d/`, collected into `CHANGELOG.md` at release) are written in the pull request of the change itself, not at archive time.
 
 The steps are in [`docs/sdd/workflow.md`](../../docs/sdd/workflow.md#archiving).
 

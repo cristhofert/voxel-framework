@@ -40,5 +40,5 @@ rules:
     coverage_threshold: 0
   archive:
     - Archive after the release. Append each delta to openspec/specs/<capability>/spec.md and add archive-report.md.
-    - Check that README.md and CHANGELOG.md describe a change with public-API impact; they are updated in the change's own PR.
+    - Check that README.md and CHANGELOG.md describe a change with public-API impact; README.md and the changelog fragment (changelog.d/) are written in the change's own PR, and the release collects the fragment into CHANGELOG.md.
     - Warn before merging destructive deltas (large removals or breaking signature changes).

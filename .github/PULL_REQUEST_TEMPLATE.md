@@ -13,7 +13,7 @@
 
 - [ ] `cargo check` passes (and `scripts/check-examples.sh` if examples touched)
 - [ ] `cargo test` passes
-- [ ] If public API or behavior changed, `README.md` and `CHANGELOG.md` are in sync with the accepted spec
+- [ ] If public API or behavior changed, `README.md` and the changelog fragment in `changelog.d/` are in sync with the accepted spec (`CHANGELOG.md` itself is not edited)
 - [ ] If the change touches a documented invariant, `docs/multiplayer-readiness.md` (or relevant audit doc) is reviewed
 
 ## Notes for the reviewer
