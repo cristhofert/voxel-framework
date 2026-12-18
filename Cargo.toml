@@ -160,8 +160,11 @@ required-features = ["ui"]
 
 # Optimize dependencies in debug builds for acceptable performance during development.
 # Your own code stays unoptimized (fast recompile), Bevy and others run at near-release speed.
+# Dependencies carry no debug info: smaller rlibs and test binaries, less to link
+# and write. Backtraces still name this crate's own files and lines.
 [profile.dev.package."*"]
 opt-level = 3
+debug = false
 
 [profile.dev]
 opt-level = 1
