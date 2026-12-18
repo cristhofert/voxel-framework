@@ -5,8 +5,10 @@ worlds/
 .DS_Store
 assets/
 
-# Claude Code local state
-.claude/
+# Claude Code: worktrees and personal settings stay local; skills, hooks
+# and batch-settings.json are shared
+.claude/worktrees/
+.claude/settings.local.json
 # Output of AutomationPlugin runs (screenshots, UI lists, reports)
 /automation/
 # Logs of scripts/dev/t.sh and scripts/dev/verify.sh
