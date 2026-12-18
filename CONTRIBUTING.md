@@ -15,6 +15,7 @@ The rules below live in other files; open the file before doing the thing.
 | start a substantial change | [`docs/sdd/workflow.md`](docs/sdd/workflow.md), [`docs/sdd/conventions.md`](docs/sdd/conventions.md) and the per-artifact rules in `openspec/config.yaml` |
 | prepare or publish a release | [`docs/releasing.md`](docs/releasing.md) |
 | decide whether a change belongs in the framework, or whether it is breaking | [`CONTRACT.md`](CONTRACT.md); a pull request that moves the code toward one of its rules updates that rule's status |
+| implement an issue, alone or in a batch | "Working on an issue" below and, for a batch, [`.claude/skills/batch/SKILL.md`](.claude/skills/batch/SKILL.md) |
 | change something that is drawn | "Verifying visual changes yourself" below and [`docs/automation.md`](docs/automation.md) |
 
 A rule for contributors belongs in this file or in one of the files of this
@@ -282,6 +283,45 @@ compiling Bevy once per worktree. Two worktrees at the same crate version
 then reuse each other's test binary: before trusting a result, touch the
 sources (`find src tests examples -name '*.rs' -exec touch {} +`) and check
 that the number of tests run is the one you expect.
+
+## Working on an issue
+
+Planning and implementing are separate. The owner plans an issue with the
+`/story` skill in the main session: its comment on the issue holds the
+criteria, the plan and a `## Files` list, and the issue gets the `planned`
+label. Implementation starts only from such an issue, in its own worktree,
+alone or in a batch launched with the `batch` skill
+(`.claude/skills/batch/SKILL.md`).
+
+1. **Implement with `/pair`.** A session with nobody to answer uses its
+   no-navigator mode. The Files list is the boundary: a file outside it is a
+   Stop.
+2. **Before the first push:** `scripts/dev/verify.sh`, then
+   `scripts/dev/t.sh clippy --all-features --all-targets -- -D warnings`,
+   `scripts/dev/t.sh clippy --no-default-features -- -D warnings` and
+   `scripts/dev/t.sh doc --no-deps --all-features`. Add the
+   `CHANGELOG.md` entry the change needs.
+3. **Rebase only before the first push.** If the branch is already on GitHub
+   and needs a rebase, that is a Stop.
+4. **Open the pull request** with the template and wait for CI. The session
+   ends at "pull request open, CI green". It never merges.
+5. **On a Stop**, the session comments on the issue why (what it tried, what
+   blocks it, what needs a decision), reports, and ends without waiting for
+   an answer.
+
+Review a pull request with `/code-review` from a clean context (a subagent
+or another session, not the one that wrote it); answer review comments with
+the `review-feedback` skill.
+
+**Batch sessions** start with
+`claude --settings .claude/batch-settings.json --permission-mode dontAsk`:
+anything that file does not allow is refused instead of asked, so no
+session waits for approval. `.claude/hooks/batch-guard.sh` also blocks,
+even inside compound commands: force pushes, pushes to `dev` or `main`,
+merges, checking out `dev` or `main`, removing worktrees or branches, bare
+`cargo` (including `cargo clean`), and a rebase once the branch is on
+GitHub. A command the session needs and the file refuses is a Stop; the
+owner decides whether to allow it.
 
 ## Spec-Driven Development (SDD)
 
