@@ -9,3 +9,6 @@ assets/
 .claude/
 # Output of AutomationPlugin runs (screenshots, UI lists, reports)
 /automation/
+# Logs of scripts/dev/t.sh and scripts/dev/verify.sh
+/t.log
+/integration.log

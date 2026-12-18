@@ -27,6 +27,7 @@ exclude = [
     "docs/releasing.md",
     "scripts/ci-local.sh",
     "scripts/release-preflight.sh",
+    "scripts/dev/**",
 ]
 
 # Build docs.rs pages with every feature so the full public API renders.
