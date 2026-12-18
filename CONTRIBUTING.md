@@ -69,6 +69,24 @@ dependency in its own pull request; when no fixed version can be reached
 with the reason next to it. Locally: `cargo install cargo-audit`, then
 `cargo generate-lockfile && cargo audit --deny yanked`.
 
+### Local helper scripts
+
+`scripts/dev/` holds three wrappers for working on a developer machine. Run
+them from the worktree you are building. Each run's output goes to a log
+file, never to the terminal, and is capped in memory:
+
+| Script | Use | Log |
+|---|---|---|
+| `scripts/dev/t.sh <cargo args>` | development cycle; links Bevy dynamically (`bevy/dynamic_linking`), `T_STATIC=1` turns it off | `./t.log` |
+| `scripts/dev/verify.sh [doc-filter]` | before a push: format, tests, doctests, examples, no default features; static, as in CI | `./integration.log` |
+| `scripts/dev/publish.sh [crate...]` | the publish step of [`docs/releasing.md`](docs/releasing.md); static | `.claude/worktrees/publish.log` in the main checkout |
+
+By default they build into the main checkout's `target/` (shared by every
+worktree; see "Worktrees") with a 4500M cap through `systemd-run`.
+`CARGO_TARGET_DIR`, `DEV_MEMORY_MAX` (empty or `0` for no cap) and
+`PUBLISH_LOG` override the defaults; `scripts/dev/lib.sh` describes them.
+Dynamic linking is only for the local cycle: run `verify.sh` before pushing.
+
 ## Architecture
 
 `voxel-framework` is a reusable **Bevy 0.18** library crate. Games depend on it and compose its plugins. It is **not** a game — there is no `main.rs`.
