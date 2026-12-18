@@ -212,7 +212,7 @@ voxel-framework = "0.16"
 voxel-framework = { path = "../voxel-framework" }
 
 # Option C — from the matching release tag:
-voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", tag = "v0.16.1" }
+voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", tag = "v0.16.2" }
 
 # Option D — follow the dev branch (bleeding-edge):
 voxel-framework = { git = "https://github.com/cristhofert/voxel-framework", branch = "dev" }
