@@ -163,7 +163,7 @@ the drops of a broken voxel and the voxel an item places. **Holds.**
 - Dependencies point one way: Convenience → Default Implementation →
   Gameplay → World Data → Engine. No cycles, no hidden dependency on a
   plugin the game did not add. **Holds** since #234: the top-level modules
-  of `src/` have no dependency cycle, and `tests/module_cycles.rs` fails on
+  of `src/` have no dependency cycle, and `tests/it/module_cycles.rs` fails on
   any. #180 removed the cycles through `ui` and the mob spawner's dependency
   on the day cycle; #234 moved the types that closed the others to small
   internal modules below them (the generation and meshing labels, the sound

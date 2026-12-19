@@ -19,7 +19,7 @@ fi
 {
   cargo fmt --check && echo FMT_OK || echo FMT_FAIL
   cargo test --lib -- --test-threads=2 2>&1 | grep -v '^test .* ok$' | tail -60 \
-  && cargo test --test integration_tests 2>&1 | tail -6 \
+  && cargo test --test it 2>&1 | tail -6 \
   && cargo test --doc "${1:-}" -- --test-threads=1 2>&1 | grep -v ' ok$' | tail -30 \
   && cargo check --examples 2>&1 | grep -A12 '^warning\|^error' | head -80
   cargo check --examples 2>&1 | tail -1

@@ -12,7 +12,7 @@ Phase 2 only: the issues were planned with `/story` in the main session. Every r
 
 1. Run `scripts/dev/sweep.sh`. If it refuses because cargo is running, stop and tell me whose run it is.
 2. Take the open issues labelled `planned`, or the ones I name. Read each issue's plan comment (the one with `## Files`). No such comment: skip the issue and list it in the summary.
-3. Group by files. Two issues overlap when their Files lists share a path (`README.md` and `docs/*.md` count too: their Rust blocks regenerate `tests/doc_snippets.rs`). Each group of overlapping issues is a queue: only its first issue runs in this batch, the rest wait for the next one, after my merges.
+3. Group by files. Two issues overlap when their Files lists share a path (`README.md` and `docs/*.md` count too: their Rust blocks regenerate `tests/it/doc_snippets.rs`). Each group of overlapping issues is a queue: only its first issue runs in this batch, the rest wait for the next one, after my merges.
 4. Show me the plan of the batch (runs now, queued, skipped) before launching anything.
 
 ## 2. Launch

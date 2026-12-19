@@ -739,7 +739,7 @@ mod load_pacing_probe {
     //! Probe: how long do single updates take while the initial region loads?
     //!
     //! Ignored by default. Run with:
-    //! `cargo test --test integration_tests load_pacing -- --ignored --nocapture`
+    //! `cargo test --test it load_pacing -- --ignored --nocapture`
 
     use std::sync::Arc;
     use std::time::{Duration, Instant};
