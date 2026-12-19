@@ -1,5 +1,5 @@
 //! The example types, systems and values that the docs use without defining
-//! them, so `tests/doc_snippets.rs` can compile the snippets that name them.
+//! them, so `tests/it/doc_snippets.rs` can compile the snippets that name them.
 //!
 //! A snippet that defines one of these names itself (the README defines
 //! `MyVoxel` and `MyGenerator`) uses its own definition: items declared

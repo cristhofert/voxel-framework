@@ -2308,7 +2308,7 @@ The group adds Bevy's task pools (terrain generation runs on the async compute p
 
 `HeadlessPlugins::without_generation()` adds `GenerationOffPlugin`, which keeps `GeneratorSystems` from running: requested chunks are neither generated nor restored from disk, and chunks the test spawns and registers in `ChunkManager` stay as they are. The generator plugins stay in the app, so the composition is the same.
 
-The group does not move saved data: `PlayerPlugin`, `PersistencePlugin` and `SettingsPlugin` still write in the directory chosen by `WorldStorage` (`worlds/world/` by default). In tests, insert `WorldStorage::new(temp_dir.path(), "test")`, or `WorldStorage::disabled()` to write nothing. The framework's `tests/headless.rs` runs a composition close to the `survival_terrain` example this way.
+The group does not move saved data: `PlayerPlugin`, `PersistencePlugin` and `SettingsPlugin` still write in the directory chosen by `WorldStorage` (`worlds/world/` by default). In tests, insert `WorldStorage::new(temp_dir.path(), "test")`, or `WorldStorage::disabled()` to write nothing. The framework's `tests/it/headless.rs` runs a composition close to the `survival_terrain` example this way.
 
 ## Test Automation
 

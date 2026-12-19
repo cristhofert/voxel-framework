@@ -72,7 +72,7 @@ const REMOVED_FROM_PRELUDE: &[&str] = &[
 
 /// Identifiers of the `pub use` items of `src/prelude.rs`, comments removed.
 fn prelude_identifiers() -> Vec<String> {
-    let source = include_str!("../src/prelude.rs");
+    let source = include_str!("../../src/prelude.rs");
     let code: String = source
         .lines()
         .map(|line| line.split("//").next().unwrap_or(""))
