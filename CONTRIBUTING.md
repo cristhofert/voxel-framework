@@ -12,6 +12,7 @@ The rules below live in other files; open the file before doing the thing.
 | Before you... | Read |
 |---|---|
 | open a pull request | [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md): keep its sections and tick the SDD box |
+| write a changelog entry | [`changelog.d/README.md`](changelog.d/README.md): one fragment per pull request, never `CHANGELOG.md` itself |
 | start a substantial change | [`docs/sdd/workflow.md`](docs/sdd/workflow.md), [`docs/sdd/conventions.md`](docs/sdd/conventions.md) and the per-artifact rules in `openspec/config.yaml` |
 | prepare or publish a release | [`docs/releasing.md`](docs/releasing.md) |
 | decide whether a change belongs in the framework, or whether it is breaking | [`CONTRACT.md`](CONTRACT.md); a pull request that moves the code toward one of its rules updates that rule's status |
@@ -262,7 +263,7 @@ only the place they are created from.
    release preflight (about 20 minutes each), start the next piece of work in
    another worktree. Two things do not run in parallel: `cargo` (one run at a
    time on the machine) and steps that depend on each other, such as two
-   pull requests that edit `[Unreleased]` in `CHANGELOG.md`.
+   pull requests that edit the same file.
 5. **Keep a baseline for "before".** For a visual change, take the "before"
    screenshot from a worktree on `origin/dev` (`.claude/worktrees/baseline`,
    detached; refresh it with `git switch --detach origin/dev`) and the
@@ -299,8 +300,10 @@ alone or in a batch launched with the `batch` skill
 2. **Before the first push:** `scripts/dev/verify.sh`, then
    `scripts/dev/t.sh clippy --all-features --all-targets -- -D warnings`,
    `scripts/dev/t.sh clippy --no-default-features -- -D warnings` and
-   `scripts/dev/t.sh doc --no-deps --all-features`. Add the
-   `CHANGELOG.md` entry the change needs.
+   `scripts/dev/t.sh doc --no-deps --all-features`. Add the changelog
+   entry the change needs as a fragment, `changelog.d/<issue>.md`
+   ([`changelog.d/README.md`](changelog.d/README.md)); never edit
+   `CHANGELOG.md` itself.
 3. **Rebase only before the first push.** If the branch is already on GitHub
    and needs a rebase, that is a Stop.
 4. **Open the pull request** with the template and wait for CI. The session
@@ -330,7 +333,7 @@ This repo uses **SDD** for substantial changes. The artifacts are files in `open
 **Quick reference**:
 - Substantial change → create `openspec/changes/<change-name>/` and write proposal → delta spec → design → tasks, then implement, write `verify-report.md`, and archive after the release.
 - Trivial change (typo, internal refactor, doc tweak that tracks an accepted spec) → straight to PR, no SDD.
-- The change folder, `README.md` and `CHANGELOG.md` go in the same PR as the code, so docs don't drift from the spec.
+- The change folder, `README.md` and the changelog fragment (`changelog.d/`) go in the same PR as the code, so docs don't drift from the spec.
 - On archive, the delta specs are appended to `openspec/specs/<capability>/spec.md` and the folder moves to `openspec/changes/archive/`.
 
 When uncertain, default to substantial and start by exploring (an optional `exploration.md`) — exploration is cheap.

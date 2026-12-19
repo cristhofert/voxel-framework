@@ -77,6 +77,10 @@ if [[ $allow_dirty == 1 && -n $worktree_status ]]; then
     printf 'Never use RELEASE_PREFLIGHT_ALLOW_DIRTY=1 for an actual release.\n' >&2
 fi
 
+# Every fragment of changelog.d/ must be in the dated section already, and
+# [Unreleased] must be empty.
+bash scripts/collect-changelog.sh --check
+
 package_info=$(
     cargo metadata --locked --offline --no-deps --format-version 1 |
         python3 -c '

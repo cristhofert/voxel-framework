@@ -66,7 +66,7 @@ If the delta changes or removes an existing requirement, say so in its first par
 
 ## The pull request
 
-The whole change folder goes in the same PR as the code, with `README.md`, `CHANGELOG.md` (under `[Unreleased]`) and the rustdoc already updated. Public documents are not left for the archive step: the change is released from that PR.
+The whole change folder goes in the same PR as the code, with `README.md`, the changelog fragment (`changelog.d/<issue>.md`, see [`changelog.d/README.md`](../../changelog.d/README.md); `CHANGELOG.md` itself is not edited) and the rustdoc already updated. Public documents are not left for the archive step: the change is released from that PR.
 
 Tick "Substantial change" in the PR template and name the folder.
 

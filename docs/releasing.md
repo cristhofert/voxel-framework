@@ -12,8 +12,17 @@ creates or pushes a tag, or creates a GitHub Release.
    as well as stable before running the gate; the preflight does not substitute
    stable for the minimum toolchain. Dependency resolution on that exact minimum
    must be checked.
-2. Add a dated `## [X.Y.Z] - YYYY-MM-DD` heading and release notes to
-   `CHANGELOG.md`.
+2. Collect the changelog fragments into `CHANGELOG.md`:
+
+   ```sh
+   ./scripts/collect-changelog.sh X.Y.Z
+   ```
+
+   It adds the dated `## [X.Y.Z] - YYYY-MM-DD` section under `[Unreleased]`
+   from the files of `changelog.d/` and deletes them (see
+   `changelog.d/README.md`). Then write the "Upgrading from X.Y.Z" notes by
+   hand at the top of that section, and commit. The preflight fails while a
+   fragment is left or `[Unreleased]` holds text.
 3. From a clean working tree, run the complete local gate:
 
    ```sh
