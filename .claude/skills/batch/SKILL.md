@@ -17,6 +17,8 @@ Phase 2 only: the issues were planned with `/story` in the main session. Every r
 
 ## 2. Launch
 
+Protected files (`.claude/`, `scripts/dev/`, `scripts/ci-local.sh`, `scripts/check-*.sh`) are never written by a batch session. If an issue's Files list names any, tell me before launching: the session does the rest and leaves them pending in its pull request, and I do that part from the main session on the same branch. Add "Leave <files>: the main session does them." to its brief.
+
 At most 3 sessions at once (one builds, the shared target serializes the rest); start the next issue when one ends. For issue `<n>`:
 
 ```sh
